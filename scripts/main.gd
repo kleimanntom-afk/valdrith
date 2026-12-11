@@ -106,6 +106,7 @@ void fragment() {
 	Game.skill_gained.connect(_on_skill_gained)
 	load_map("world", "start")
 	hud.show_title()
+	Game.play_music("title")
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--test=") and ResourceLoader.exists("res://tests/%s.gd" % a.substr(7)):
 			add_child(load("res://tests/%s.gd" % a.substr(7)).new())
@@ -404,6 +405,7 @@ func _discover(delta: float) -> void:
 			var cy := clampi(t.y / 8 + dy, 0, 63)
 			Game.explored[cy * 64 + cx] = 1
 	var town := in_town(t, 8)
+	_update_music_context(t, town)
 	if town != "" and not Game.flags.get("town_" + town, false):
 		Game.flags["town_" + town] = true
 		hud.banner(town)
@@ -458,6 +460,27 @@ func map_texture() -> ImageTexture:
 		img.fill_rect(Rect2i(int(Game.flags["return_x"]) - 3, int(Game.flags["return_y"]) - 3, 7, 7), Color.WHITE)
 	_map_tex = ImageTexture.create_from_image(img)
 	return _map_tex
+
+
+func _update_music_context(t: Vector2i, town: String) -> void:
+	if hud.title:
+		Game.play_music("title")
+		return
+	var ctx := "world"
+	var c := world.get_c(t.x, t.y)
+	if town != "":
+		ctx = "town"
+	elif day_time > 0.66 and day_time < 0.92:
+		ctx = "night"
+	elif c in ["n", "p"]:
+		ctx = "snow"
+	elif c in ["S", "y"]:
+		ctx = "desert"
+	elif c in [",", "%", "j", "m", "q", "d"]:
+		ctx = "moor"
+	if Game._music_name in ["victory"] and Game.music_player.playing:
+		return
+	Game.play_music(ctx)
 
 
 func travel_to(town_name: String) -> void:
@@ -738,7 +761,7 @@ func _on_skill_gained(s: String, amount: float, value: float) -> void:
 
 func boss_intro(b: Entity) -> void:
 	Game.play_sfx("roar", 0.0)
-	Game.play_music("music_dungeon", 1.25)
+	Game.play_music("final" if b.variant == "schatten" else "boss")
 	shake(4.0)
 	var bv: String = b.variant
 	if bv == "kaldor":
@@ -756,7 +779,7 @@ func boss_intro(b: Entity) -> void:
 
 
 func boss_defeated() -> void:
-	Game.play_music("music_dungeon", 1.0)
+	Game.play_music("victory")
 	Game.toast.emit(boss.display_name.split(",")[0] + " ist besiegt!" if is_instance_valid(boss) else "Besiegt!", Color("ffe080"))
 	Game.save_game()
 

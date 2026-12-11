@@ -130,6 +130,22 @@ func run() -> void:
 	hud.menu_tab = "gear"
 	hud._build_menu()
 	await shot("05_gear")
+	for k in Game.inv:
+		if Items.is_gear(k) and int(Items.def(k).get("rarity", 0)) > 0 and Game.inv[k] > 0:
+			hud.menu_sel = k
+			break
+	hud._build_menu()
+	await shot("05b_detail")
+	print(Game.salvage(hud.menu_sel), " | ", Game.salvage_all_junk())
+	Game.equip_item("plattenruestung:3") if Game.inv.has("plattenruestung:3") else null
+	Game.inv["zweihaender:4:wolf"] = 1
+	Game.equip_item("zweihaender:4:wolf")
+	Game.inv["turmschild:2"] = 1
+	Game.equip_item("turmschild:2")
+	Game.inv["kettenhemd:2"] = 1
+	Game.equip_item("kettenhemd:2")
+	Game.inv["visierhelm:1"] = 1
+	Game.equip_item("visierhelm:1")
 	hud.menu_tab = "char"
 	hud._build_menu()
 	await shot("06_char")

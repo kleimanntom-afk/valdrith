@@ -175,7 +175,7 @@ const SHOPS := {
 	"reinhold": ["trank", "pfeile", "langschwert:3", "zweihaender:3", "armbrust:3", "plattenruestung:3", "visierhelm:3", "turmschild:3", "panzerstiefel:3", "amulett:3:eule", "ring:3:baer", "streitkolben:4:wolf"],
 }
 ## Prices for consumables / materials (buy price; selling gives 40%).
-const GOODS := {"trank": 25, "pfeile": 15, "holz": 5, "erz": 15, "felle": 10, "kraeuter": 8, "pilze": 12}
+const GOODS := {"essenz": 40, "trank": 25, "pfeile": 15, "holz": 5, "erz": 15, "felle": 10, "kraeuter": 8, "pilze": 12}
 
 ## Legacy loot tiers (still used by a few hand-placed chests).
 const LOOT := [

@@ -8,7 +8,7 @@ var font: Font
 
 
 func _ready() -> void:
-	font = ThemeDB.fallback_font
+	font = Ui.body_font()
 
 
 func _process(_delta: float) -> void:
@@ -16,7 +16,7 @@ func _process(_delta: float) -> void:
 
 
 func _draw() -> void:
-	if view == null or view.world == null or main.player == null or not is_instance_valid(main.player):
+	if main.hud.title or view == null or view.world == null or main.player == null or not is_instance_valid(main.player):
 		return
 	var fx: Fx = main.fx
 	for pt in fx.parts:

@@ -13,7 +13,7 @@ const SKILL_NAMES := {
 }
 const ITEM_NAMES := {
 	"gold": "Gold", "holz": "Holz", "kraeuter": "Kräuter", "erz": "Erz",
-	"pfeile": "Pfeile", "trank": "Heiltränke", "schluessel": "Schlüssel", "splitter": "Kronensplitter", "pilze": "Moorpilze", "felle": "Felle",
+	"pfeile": "Pfeile", "trank": "Heiltränke", "schluessel": "Schlüssel", "splitter": "Kronensplitter", "pilze": "Moorpilze", "felle": "Felle", "essenz": "Magische Essenz",
 }
 const RECIPES := [
 	{"id": "pfeile", "name": "Pfeile schnitzen", "skill": "handwerk", "cost": {"holz": 1}},
@@ -36,6 +36,10 @@ const RECIPES := [
 	{"id": "visierhelm:1", "name": "Stahl-Visierhelm", "skill": "schmieden", "cost": {"erz": 10}, "min": 50.0},
 	{"id": "langschwert:2", "name": "Mithril-Langschwert", "skill": "schmieden", "cost": {"erz": 20, "holz": 3}, "min": 65.0},
 	{"id": "plattenruestung:2", "name": "Mithril-Plattenrüstung", "skill": "schmieden", "cost": {"erz": 30}, "min": 80.0},
+	{"id": "langschwert:3", "name": "Runen-Langschwert", "skill": "schmieden", "cost": {"erz": 28, "essenz": 4}, "min": 75.0},
+	{"id": "ring:2:baer", "name": "Mithril-Ring des Bären", "skill": "schmieden", "cost": {"erz": 8, "essenz": 3}, "min": 55.0},
+	{"id": "amulett:2:eule", "name": "Mithril-Amulett der Eule", "skill": "schmieden", "cost": {"erz": 8, "essenz": 3}, "min": 55.0},
+	{"id": "umhang:2:wind", "name": "Mithril-Umhang des Windes", "skill": "handwerk", "cost": {"felle": 12, "essenz": 3}, "min": 60.0},
 	{"id": "kompositbogen:2", "name": "Mithril-Kompositbogen", "skill": "handwerk", "cost": {"holz": 15, "felle": 4, "erz": 4}, "min": 70.0},
 ]
 const SAVE_PATH := "user://valdrith_save.json"
@@ -54,6 +58,23 @@ var _sfx_players: Array[AudioStreamPlayer] = []
 var _sfx_next := 0
 var music_player: AudioStreamPlayer
 var _music_name := ""
+var _music_players: Array[AudioStreamPlayer] = []
+var _music_track := ""
+const MUSIC_VOL := -7.0
+## Orchestral tracks by Tanner Helland (CC BY 4.0), see music/LICENSE*.
+const MUSIC_SETS := {
+	"title": ["find_you"],
+	"world": ["home", "the_journey", "from_here", "remember", "forest_awakes"],
+	"town": ["home", "remember"],
+	"night": ["hidden_tears", "the_haunting"],
+	"snow": ["the_journey", "hidden_tears"],
+	"desert": ["nevermore", "cyarons_gate"],
+	"moor": ["the_haunting", "nevermore"],
+	"dungeon": ["halls_of_despair", "the_haunting"],
+	"boss": ["dark_knight", "mist_castle"],
+	"final": ["zargansk"],
+	"victory": ["now_or_never"],
+}
 
 
 func _ready() -> void:
@@ -67,10 +88,13 @@ func _ready() -> void:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		_sfx_players.append(p)
-	music_player = AudioStreamPlayer.new()
-	music_player.volume_db = -6.0
-	add_child(music_player)
-	music_player.finished.connect(func(): music_player.play())
+	for i in 2:
+		var mp := AudioStreamPlayer.new()
+		mp.volume_db = -80.0
+		add_child(mp)
+		mp.finished.connect(_on_music_finished.bind(mp))
+		_music_players.append(mp)
+	music_player = _music_players[0]
 
 
 func reset_state() -> void:
@@ -188,10 +212,63 @@ func sell(id: String) -> String:
 	return "%s für %d Gold verkauft." % [Items.item_name(id), g]
 
 
+const METAL_BASES := ["dolch", "kurzschwert", "saebel", "langschwert", "streitkolben", "kriegsaxt", "zweihaender",
+	"kettenhemd", "schuppenpanzer", "plattenruestung", "eisenhelm", "visierhelm", "eisenschild", "turmschild",
+	"panzerhandschuhe", "panzerstiefel", "armbrust"]
+const WOOD_BASES := ["kampfstab", "zauberstab", "kurzbogen", "jagdbogen", "langbogen", "kompositbogen", "holzschild", "rundschild"]
+
+
+## What salvaging an item yields: {material: amount}.
+func salvage_yield(id: String) -> Dictionary:
+	var d := Items.def(id)
+	if d.is_empty():
+		return {}
+	var base: String = str(d.get("base", ""))
+	var tier := int(d.get("tier", 0))
+	var rarity := int(d.get("rarity", 0))
+	var mat := "felle"
+	if base in METAL_BASES or (base == "" and d["slot"] in ["waffe", "ruestung", "helm", "schild", "handschuhe"]):
+		mat = "erz"
+	elif base in WOOD_BASES or d["slot"] == "bogen":
+		mat = "holz"
+	elif d["slot"] in ["ring", "amulett"]:
+		mat = "erz"
+	var out := {mat: 1 + tier + int(skills["schmieden"] / 40.0)}
+	if rarity > 0:
+		out["essenz"] = rarity + (2 if rarity >= 3 else 0)
+	return out
+
+
+func salvage(id: String) -> String:
+	if int(inv.get(id, 0)) <= 0 or not Items.is_gear(id):
+		return "Nichts zum Zerlegen."
+	var y := salvage_yield(id)
+	inv[id] -= 1
+	if inv[id] <= 0:
+		inv.erase(id)
+	var parts := []
+	for k in y:
+		inv[k] = int(inv.get(k, 0)) + int(y[k])
+		parts.append("%d %s" % [y[k], ITEM_NAMES.get(k, k)])
+	use_skill("schmieden")
+	return "%s zerlegt: %s" % [Items.item_name(id), ", ".join(parts)]
+
+
+func salvage_all_junk() -> String:
+	## Salvages every unequipped plain (no affix) item.
+	var n := 0
+	for k in inv.keys():
+		if Items.is_gear(k) and int(Items.def(k).get("rarity", 0)) == 0:
+			while int(inv.get(k, 0)) > 0:
+				salvage(k)
+				n += 1
+	return "%d einfache Gegenstände zerlegt." % n if n > 0 else "Keine einfachen Gegenstände im Gepäck."
+
+
 func sellables() -> Array:
 	var out := []
 	for k in inv:
-		if int(inv[k]) > 0 and (Items.is_gear(k) or k in ["holz", "erz", "felle", "kraeuter", "pilze"]):
+		if int(inv[k]) > 0 and (Items.is_gear(k) or k in ["holz", "erz", "felle", "kraeuter", "pilze", "essenz"]):
 			out.append(k)
 	return out
 
@@ -322,10 +399,44 @@ func play_sfx(n: String, pitch_var := 0.08) -> void:
 	p.play()
 
 
-func play_music(n: String, pitch := 1.0) -> void:
-	music_player.pitch_scale = pitch
+func play_music(n: String, _pitch := 1.0) -> void:
+	# legacy names
+	n = {"music_overworld": "world", "music_dungeon": "dungeon"}.get(n, n)
+	if not MUSIC_SETS.has(n):
+		return
 	if n == _music_name and music_player.playing:
 		return
 	_music_name = n
-	music_player.stream = load("res://audio/%s.wav" % n)
-	music_player.play()
+	var tracks: Array = MUSIC_SETS[n]
+	var pick: String = tracks[randi() % tracks.size()]
+	if tracks.has(_music_track) and tracks.size() == 1:
+		pick = _music_track
+	_crossfade(pick)
+
+
+func _crossfade(track: String) -> void:
+	_music_track = track
+	var old := music_player
+	var nw: AudioStreamPlayer = _music_players[1] if old == _music_players[0] else _music_players[0]
+	nw.stream = load("res://music/%s.ogg" % track)
+	nw.volume_db = -40.0
+	nw.play()
+	music_player = nw
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(nw, "volume_db", MUSIC_VOL, 1.8)
+	if old.playing:
+		tw.tween_property(old, "volume_db", -60.0, 1.8)
+		tw.chain().tween_callback(old.stop)
+
+
+func _on_music_finished(p: AudioStreamPlayer) -> void:
+	if p != music_player:
+		return
+	if _music_name == "victory":
+		_music_name = "dungeon"
+	var tracks: Array = MUSIC_SETS.get(_music_name, ["home"])
+	var pick: String = tracks[randi() % tracks.size()]
+	if tracks.size() > 1 and pick == _music_track:
+		pick = tracks[(tracks.find(pick) + 1) % tracks.size()]
+	_crossfade(pick)

@@ -975,6 +975,8 @@ func _humanoid(path: String, s: float, tint := Color.WHITE) -> Dictionary:
 	root.add_child(n)
 	if tint != Color.WHITE:
 		_tint_tree(n, tint)
+	if path.contains("Rogue"):
+		_rogue_recolor(n)
 	var ap := _find_ap(n)
 	if ap:
 		_loopify(ap)
@@ -1148,8 +1150,9 @@ func _creature(kind: String, tint: Color) -> Dictionary:
 
 func _make_proxy(e: Node) -> Dictionary:
 	if e is Player:
-		var px := _humanoid("res://assets/chars/Knight.glb", 0.55)
+		var px := _humanoid("res://assets/chars/Rogue.glb", 0.55)
 		px["gear_key"] = ""
+		px["body_path"] = "res://assets/chars/Rogue.glb"
 		return px
 	if e is Npc:
 		var id: String = e.npc_id
@@ -1340,50 +1343,160 @@ func _play(px: Dictionary, a: String, oneshot := false, speed := 1.0) -> void:
 		ap.speed_scale = 1.0
 
 
+const TIER_TINT := [Color(1, 1, 1), Color(0.86, 0.9, 1.0), Color(0.72, 0.88, 1.15), Color(1.15, 0.95, 0.55),
+	Color(1.1, 0.78, 0.68), Color(0.85, 0.7, 1.2)]
+const WEAPON_MODELS := {
+	"dolch": ["res://assets/weapons/dagger.gltf", 1.0], "kurzschwert": ["res://assets/weapons/sword_1handed.gltf", 0.8],
+	"saebel": ["res://assets/skel/Skeleton_Blade.gltf", 1.0], "langschwert": ["res://assets/weapons/sword_1handed.gltf", 1.0],
+	"streitkolben": ["res://assets/weapons/axe_1handed.gltf", 1.0], "kriegsaxt": ["res://assets/weapons/axe_2handed.gltf", 1.0],
+	"zweihaender": ["res://assets/weapons/sword_2handed.gltf", 1.0], "kampfstab": ["res://assets/weapons/staff.gltf", 1.0],
+	"zauberstab": ["res://assets/weapons/wand.gltf", 1.2], "runenklinge": ["res://assets/weapons/sword_2handed_color.gltf", 0.85],
+	"frostklinge": ["res://assets/weapons/sword_2handed.gltf", 1.1],
+}
+const SHIELD_MODELS := {
+	"holzschild": "res://assets/weapons/shield_round.gltf", "rundschild": "res://assets/weapons/shield_round_color.gltf",
+	"eisenschild": "res://assets/weapons/shield_badge.gltf", "turmschild": "res://assets/weapons/shield_square.gltf",
+}
+
+
+func _body_for_gear() -> String:
+	var abase := Items.base_of(str(Game.equip.get("ruestung", "")))
+	var hbase := Items.base_of(str(Game.equip.get("helm", "")))
+	if abase == "robe" or hbase in ["knochenkrone"] and abase == "":
+		return "res://assets/chars/Mage.glb"
+	if abase in ["lederwams", "nietenleder"] or (abase == "" and hbase == "kapuze"):
+		return "res://assets/chars/Rogue_Hooded.glb" if hbase == "kapuze" else "res://assets/chars/Rogue.glb"
+	if abase in ["kettenhemd", "schuppenpanzer"]:
+		return "res://assets/chars/Barbarian.glb"
+	if abase in ["plattenruestung", "schattenplatte"]:
+		return "res://assets/chars/Knight.glb"
+	return "res://assets/chars/Rogue.glb"
+
+
+func _slot_node(model: Node, nm: String) -> Node3D:
+	var r := model.find_children(nm, "BoneAttachment3D", true, false)
+	return r[0] if not r.is_empty() else null
+
+
+var _brown_tex: Texture2D
+
+
+## KayKit's rogue outfit is green; recolour it to leather brown so our hero looks like no one else's.
+func _rogue_recolor(model: Node) -> void:
+	if _brown_tex == null:
+		_brown_tex = load("res://assets/chars/rogue_texture_brown.png")
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		var m: MeshInstance3D = mi
+		if m.mesh == null:
+			continue
+		var mat := m.material_override if m.material_override else m.mesh.surface_get_material(0)
+		if mat is BaseMaterial3D and (mat as BaseMaterial3D).albedo_texture and str((mat as BaseMaterial3D).albedo_texture.resource_path).contains("rogue"):
+			var md: BaseMaterial3D = mat.duplicate()
+			md.albedo_texture = _brown_tex
+			m.material_override = md
+
+
+func _tint_mesh(m: MeshInstance3D, tint: Color, emit := 0.0) -> void:
+	if m.mesh == null:
+		return
+	var base_mat := m.mesh.surface_get_material(0)
+	if base_mat is BaseMaterial3D:
+		var md: BaseMaterial3D = base_mat.duplicate()
+		if _brown_tex and md.albedo_texture and str(md.albedo_texture.resource_path).contains("rogue"):
+			md.albedo_texture = _brown_tex
+		md.albedo_color = tint
+		if emit > 0.0:
+			md.emission_enabled = true
+			md.emission = tint * 0.6
+			md.emission_energy_multiplier = emit
+		m.material_override = md
+
+
 func _update_player_gear(px: Dictionary) -> void:
 	var key := str(Game.equip)
 	if key == px.get("gear_key", ""):
 		return
 	px["gear_key"] = key
+	var body := _body_for_gear()
+	if px.get("body_path", "") != body:
+		px["body_path"] = body
+		var old: Node3D = px["model"]
+		old.queue_free()
+		var n := _inst(body)
+		n.scale = Vector3.ONE * 0.55
+		px["node"].add_child(n)
+		px["model"] = n
+		px["ap"] = _find_ap(n)
+		if px["ap"]:
+			_loopify(px["ap"])
+		px["anim"] = ""
+		px["oneshot"] = 0.0
+		px["flashing"] = false
 	var model: Node3D = px["model"]
-	var wbase := Items.base_of(str(Game.equip.get("waffe", "kurzschwert")))
-	var sbase := Items.base_of(str(Game.equip.get("schild", "")))
-	var vis := {
-		"1H_Sword": not (wbase in ["zweihaender", "kriegsaxt", "kampfstab", "zauberstab"]),
-		"2H_Sword": wbase in ["zweihaender", "kriegsaxt"],
-		"1H_Sword_Offhand": false,
-		"Round_Shield": sbase in ["holzschild", "rundschild"],
-		"Badge_Shield": sbase == "eisenschild",
-		"Rectangle_Shield": sbase == "turmschild",
-		"Spike_Shield": sbase != "" and not (sbase in ["holzschild", "rundschild", "eisenschild", "turmschild"]),
-		"Knight_Helmet": Game.equip.has("helm"),
-		"Knight_Cape": Game.equip.has("umhang"),
-	}
+	var hbase := Items.base_of(str(Game.equip.get("helm", "")))
+	# hide every built-in prop, then show what is equipped
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
-		if vis.has(str(mi.name)):
-			mi.visible = vis[str(mi.name)]
-	if px.has("staff") and is_instance_valid(px["staff"]):
-		px["staff"].queue_free()
-		px.erase("staff")
-	if wbase in ["kampfstab", "zauberstab"]:
-		px["staff"] = _attach(model, "res://assets/weapons/staff.gltf")
-	# armor tint
-	var abase := Items.base_of(str(Game.equip.get("ruestung", "")))
-	var tint: Color = {"": Color(0.85, 0.8, 0.75), "robe": Color(0.6, 0.5, 0.85), "lederwams": Color(0.85, 0.7, 0.55),
-		"nietenleder": Color(0.75, 0.62, 0.5), "kettenhemd": Color(0.9, 0.92, 0.95), "schuppenpanzer": Color(0.75, 0.9, 0.8),
-		"plattenruestung": Color(1.05, 1.05, 1.1), "schattenplatte": Color(0.55, 0.45, 0.75)}.get(abase, Color.WHITE)
-	var tier := int(Items.def(str(Game.equip.get("ruestung", ""))).get("tier", 0))
-	if tier >= 3:
-		tint = tint * Color(1.0, 0.92, 0.7)
+		var nm := str(mi.name)
+		var parent_name := str(mi.get_parent().name)
+		if parent_name.begins_with("handslot") or nm in ["Mug", "Throwable"]:
+			mi.visible = false
+		elif nm.contains("Helmet") or nm.contains("Hat"):
+			mi.visible = Game.equip.has("helm") and hbase != "kapuze"
+		elif nm.contains("Cape"):
+			mi.visible = Game.equip.has("umhang")
+	for k in ["weapon_node", "shield_node"]:
+		if px.has(k) and is_instance_valid(px[k]):
+			px[k].queue_free()
+		px.erase(k)
+	var wid := str(Game.equip.get("waffe", "kurzschwert"))
+	var wdef := Items.def(wid)
+	var wkey := wid if WEAPON_MODELS.has(wid) else Items.base_of(wid)
+	var wm: Array = WEAPON_MODELS.get(wkey, WEAPON_MODELS["langschwert"])
+	var rs := _slot_node(model, "handslot_r")
+	if rs:
+		var w := _inst(wm[0])
+		w.scale = Vector3.ONE * float(wm[1])
+		rs.add_child(w)
+		px["weapon_node"] = w
+		var wt := int(wdef.get("tier", 0))
+		var wtint: Color = TIER_TINT[wt]
+		if wid == "frostklinge":
+			wtint = Color(0.6, 0.85, 1.4)
+		elif wid == "runenklinge":
+			wtint = Color(1.1, 0.9, 1.2)
+		var glow := 0.0
+		if wt >= 4 or int(wdef.get("rarity", 0)) >= 3:
+			glow = 0.6
+		if wtint != Color(1, 1, 1) or glow > 0.0:
+			for m in w.find_children("*", "MeshInstance3D", true, false):
+				_tint_mesh(m, wtint, glow)
+	var sid := str(Game.equip.get("schild", ""))
+	var ls := _slot_node(model, "handslot_l")
+	if sid != "" and ls:
+		var sp: String = SHIELD_MODELS.get(Items.base_of(sid), "res://assets/weapons/shield_spikes.gltf")
+		var sh := _inst(sp)
+		ls.add_child(sh)
+		px["shield_node"] = sh
+		var st := int(Items.def(sid).get("tier", 0))
+		if st > 0:
+			for m2 in sh.find_children("*", "MeshInstance3D", true, false):
+				_tint_mesh(m2, TIER_TINT[st])
+	# armor colour by material tier (and dark plate for the unique)
+	if body.contains("Rogue"):
+		_rogue_recolor(model)
+	var aid := str(Game.equip.get("ruestung", ""))
+	var at := int(Items.def(aid).get("tier", 0))
+	var tint: Color = TIER_TINT[at]
+	if aid == "schattenplatte":
+		tint = Color(0.5, 0.42, 0.72)
+	elif aid == "":
+		tint = Color(0.72, 0.6, 0.5)
+	if Items.base_of(aid) in ["lederwams", "nietenleder"]:
+		tint = tint * Color(1.0, 0.85, 0.72)
 	for mi2 in model.find_children("*", "MeshInstance3D", true, false):
-		var nm := str(mi2.name)
-		if nm.begins_with("Knight_Body") or nm.begins_with("Knight_Arm") or nm.begins_with("Knight_Leg") or nm == "Knight_Helmet":
-			var m: MeshInstance3D = mi2
-			var base_mat := m.mesh.surface_get_material(0)
-			if base_mat is BaseMaterial3D:
-				var md: BaseMaterial3D = base_mat.duplicate()
-				md.albedo_color = tint
-				m.material_override = md
+		var nm2 := str(mi2.name)
+		if nm2.contains("Body") or nm2.contains("Arm") or nm2.contains("Leg") or nm2.contains("Helmet") or nm2.contains("Cape") or nm2.contains("Hooded"):
+			_tint_mesh(mi2, tint, 0.35 if at >= 4 else 0.0)
 
 
 func _sync_entities(delta: float) -> void:

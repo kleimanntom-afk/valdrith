@@ -25,7 +25,7 @@ var confirm_new := false
 
 
 func _ready() -> void:
-	font = ThemeDB.fallback_font
+	font = Ui.body_font()
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var th := Theme.new()
@@ -45,8 +45,8 @@ func _layout() -> void:
 		{"id": "shoot", "label": "Bogen", "pos": Vector2(W - 100, H - 30), "r": 18.0, "col": Color("3a7a3a")},
 		{"id": "cast", "label": "Magie", "pos": Vector2(W - 34, H - 102), "r": 18.0, "col": Color("6a3a9a")},
 		{"id": "interact", "label": "Aktion", "pos": Vector2(W - 90, H - 84), "r": 17.0, "col": Color("a8802a")},
-		{"id": "potion", "label": "Trank", "pos": Vector2(W - 54, 20), "r": 13.0, "col": Color("a03048")},
-		{"id": "menu", "label": "Menü", "pos": Vector2(W - 22, 20), "r": 13.0, "col": Color("4a4a5a")},
+		{"id": "potion", "label": "Trank", "pos": Vector2(W - 92, 46), "r": 12.0, "col": Color("a03048")},
+		{"id": "menu", "label": "Menü", "pos": Vector2(W - 92, 17), "r": 12.0, "col": Color("4a4a5a")},
 	]
 
 
@@ -206,50 +206,136 @@ func _draw() -> void:
 		var a := clampf(3.2 - tt["t"], 0.0, 1.0)
 		var c: Color = tt["c"]
 		c.a = a
-		_text_c(tt["s"], Vector2(s.x / 2.0, y), 9, c)
+		_text_f(tt["s"], Vector2(s.x / 2.0, y), 9, c, true)
 		y += 11.0
 	if banner_t > 0.0:
 		var a2 := clampf(banner_t, 0.0, 1.0)
-		_text_c(banner_text, Vector2(s.x / 2.0, s.y * 0.32), 18, Color(1, 0.92, 0.7, a2))
+		var tf2 := Ui.title_font()
+		var bw2 := tf2.get_string_size(banner_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
+		draw_string_outline(tf2, Vector2((s.x - bw2) / 2.0, s.y * 0.3), banner_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, 5, Color(0, 0, 0, a2 * 0.7))
+		draw_string(tf2, Vector2((s.x - bw2) / 2.0, s.y * 0.3), banner_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(1, 0.9, 0.68, a2))
+		draw_line(Vector2(s.x / 2.0 - bw2 / 2.0, s.y * 0.3 + 5), Vector2(s.x / 2.0 + bw2 / 2.0, s.y * 0.3 + 5), Color(Ui.GOLD.r, Ui.GOLD.g, Ui.GOLD.b, a2 * 0.6), 1.0)
 	if main and main.boss != null and is_instance_valid(main.boss) and main.boss.active:
 		var b = main.boss
 		var bw := 200.0
 		var bx := (s.x - bw) / 2.0
-		draw_rect(Rect2(bx - 1, 31, bw + 2, 7), Color("1a1424"))
-		draw_rect(Rect2(bx, 32, bw * maxf(0.0, b.hp / b.max_hp), 5), Color("a03ad0"))
-		_text_c(b.display_name, Vector2(s.x / 2.0, 28), 8, Color("e8d0ff"))
+		_bar(Rect2(bx, 30, bw, 6), maxf(0.0, b.hp / b.max_hp), Color("a03ad0"))
+		var tf3 := Ui.title_font()
+		var nw := tf3.get_string_size(b.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x
+		draw_string_outline(tf3, Vector2((s.x - nw) / 2.0, 26), b.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, 3, Color(0, 0, 0, 0.8))
+		draw_string(tf3, Vector2((s.x - nw) / 2.0, 26), b.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color("e8d0ff"))
 	if dialog_active():
 		_draw_dialog(s)
 
 
-func _bar(r: Rect2, frac: float, col: Color) -> void:
-	draw_rect(r.grow(1.5), Color(0.05, 0.03, 0.1, 0.75))
-	draw_rect(r, Color(0.15, 0.12, 0.22, 0.9))
-	var f := Rect2(r.position, Vector2(r.size.x * clampf(frac, 0.0, 1.0), r.size.y))
-	draw_rect(f, col)
-	draw_rect(Rect2(f.position, Vector2(f.size.x, r.size.y * 0.4)), col.lightened(0.35))
-	draw_rect(Rect2(f.position + Vector2(0, r.size.y * 0.75), Vector2(f.size.x, r.size.y * 0.25)), col.darkened(0.3))
+func _bar(r: Rect2, frac: float, col: Color, ghost := -1.0) -> void:
+	draw_style_box(Ui.box(Color(0, 0, 0, 0.7), Color(1, 1, 1, 0.12), 1, 2, 0), r.grow(1.0))
+	frac = clampf(frac, 0.0, 1.0)
+	if ghost > frac:
+		draw_rect(Rect2(r.position, Vector2(r.size.x * ghost, r.size.y)), Color(1, 0.9, 0.7, 0.35))
+	var f := Rect2(r.position, Vector2(r.size.x * frac, r.size.y))
+	if f.size.x > 0.5:
+		draw_rect(f, col.darkened(0.15))
+		draw_rect(Rect2(f.position, Vector2(f.size.x, r.size.y * 0.45)), col.lightened(0.18))
+		draw_rect(Rect2(f.end.x - 1.0, f.position.y, 1.0, r.size.y), Color(1, 1, 1, 0.5))
+
+
+var _hp_ghost := 1.0
+var _mini_tex: ImageTexture
+var _mini_t := 0.0
+var _mini_img_map := ""
+var _mini_src: Image
 
 
 func _draw_bars() -> void:
 	var mh := Game.max_hp()
 	var mm := Game.max_mana()
-	draw_rect(Rect2(3, 3, 156, 48), Color(0.04, 0.03, 0.08, 0.35))
-	_heart(Vector2(10, 11), Color("e04848"))
-	_bar(Rect2(18, 7, 84, 8), Game.hp / mh, Color("d03838"))
-	_text("%d/%d" % [ceili(Game.hp), ceili(mh)], Vector2(106, 15), 8, Color.WHITE)
-	draw_circle(Vector2(10, 22), 3.0, Color("4a80f0"))
-	draw_circle(Vector2(9, 21), 1.0, Color("c0d8ff"))
-	_bar(Rect2(18, 19, 84, 5), Game.mana / mm, Color("3a70e0"))
-	_text("%d" % floori(Game.mana), Vector2(106, 25), 7, Color("b0c8ff"))
-	_text("Pfeile %d   Tränke %d   Gold %d" % [Game.inv["pfeile"], Game.inv["trank"], Game.inv["gold"]], Vector2(7, 37), 8, Color("f0e0c0"))
+	var frame := Rect2(4, 4, 150, 40)
+	draw_style_box(Ui.box(Color(0.03, 0.035, 0.05, 0.72), Color(Ui.GOLD_DIM.r, Ui.GOLD_DIM.g, Ui.GOLD_DIM.b, 0.6), 1, 4, 0), frame)
+	# emblem
+	draw_circle(Vector2(20, 20), 12.5, Color(0.02, 0.02, 0.03, 0.9))
+	draw_arc(Vector2(20, 20), 12.5, 0, TAU, 32, Ui.GOLD, 1.2, true)
+	Ui.draw_icon(self, "helm", Rect2(9, 9, 22, 22), Color(0.82, 0.82, 0.88))
+	var hf := Game.hp / mh
+	_hp_ghost = maxf(hf, _hp_ghost - get_process_delta_time() * 0.35)
+	_bar(Rect2(37, 9, 92, 8), hf, Color("c83434"), _hp_ghost)
+	_text_f("%d / %d" % [ceili(Game.hp), ceili(mh)], Vector2(83, 16), 7, Color.WHITE, true)
+	_bar(Rect2(37, 21, 92, 5), Game.mana / mm, Color("3a6ee0"))
+	var line := "◆ %d   ➶ %d   ✚ %d" % [Game.inv["gold"], Game.inv["pfeile"], Game.inv["trank"]]
+	_text_f(line, Vector2(37, 37), 8, Color("e8dcc0"))
 	var extra := []
 	if Game.inv["schluessel"] > 0:
 		extra.append("Schlüssel %d" % Game.inv["schluessel"])
 	if Game.flags.get("moorstiefel", false):
 		extra.append("Moorstiefel")
 	if not extra.is_empty():
-		_text("   ".join(extra), Vector2(7, 47), 8, Color("ffe060"))
+		_text_f("   ".join(extra), Vector2(8, 53), 7, Ui.GOLD)
+	_draw_minimap()
+
+
+func _draw_minimap() -> void:
+	if main == null or main.player == null or not is_instance_valid(main.player):
+		return
+	var s := get_viewport_rect().size
+	var sz := 64.0
+	var r := Rect2(s.x - sz - 6, 6, sz, sz)
+	_mini_t -= get_process_delta_time()
+	var span := 44 if main.map_name == "world" else 30
+	var pt: Vector2i = main.world.tile_at(main.player.position)
+	if _mini_t <= 0.0 or _mini_img_map != main.map_name:
+		_mini_t = 0.25
+		if _mini_img_map != main.map_name or _mini_src == null:
+			_mini_img_map = main.map_name
+			if main.map_name == "world":
+				main.map_texture()
+				_mini_src = main._map_img
+			else:
+				var w: int = main.world.w
+				var h: int = main.world.h
+				_mini_src = Image.create(w, h, false, Image.FORMAT_RGB8)
+				for y in h:
+					for x in w:
+						var c: String = main.world.get_c(x, y)
+						_mini_src.set_pixel(x, y, Color(0.08, 0.07, 0.1) if c in ["#", "t"] else Color(0.42, 0.4, 0.38))
+		var img := Image.create(span, span, false, Image.FORMAT_RGB8)
+		img.fill(Color(0.03, 0.03, 0.05))
+		img.blit_rect(_mini_src, Rect2i(pt.x - span / 2, pt.y - span / 2, span, span), Vector2i.ZERO)
+		if main.map_name == "world":
+			for key in main.wdata["entrances"]:
+				var parts := str(key).split(",")
+				var ep := Vector2i(int(parts[0]), int(parts[1])) - pt + Vector2i(span / 2, span / 2)
+				if ep.x >= 1 and ep.y >= 1 and ep.x < span - 1 and ep.y < span - 1:
+					img.fill_rect(Rect2i(ep.x - 1, ep.y - 1, 3, 3), Color("ff8a30"))
+		if _mini_tex == null or _mini_tex.get_width() != span:
+			_mini_tex = ImageTexture.create_from_image(img)
+		else:
+			_mini_tex.update(img)
+	draw_style_box(Ui.box(Color(0, 0, 0, 0.7), Ui.GOLD_DIM, 1, 4, 0), r.grow(2))
+	draw_texture_rect(_mini_tex, r, false, Color(0.85, 0.85, 0.85))
+	var k := sz / span
+	for e in main.entities.get_children():
+		if not (e is Entity) or e == main.player:
+			continue
+		var d: Vector2 = (e.position / 16.0 - Vector2(pt) - Vector2(0.5, 0.5)) * k + r.get_center() + Vector2(k / 2, k / 2)
+		if not r.grow(-1).has_point(d):
+			continue
+		if e is Npc:
+			draw_circle(d, 1.6, Color("ffe060"))
+		elif e is Enemy or e is Boss or e is Witch:
+			draw_circle(d, 1.3 if not (e is Boss or e is Witch) else 2.4, Color("ff4040"))
+	var c := r.get_center()
+	var f: Vector2 = main.player.facing.normalized()
+	draw_colored_polygon(PackedVector2Array([c + f * 4.0, c + f.orthogonal() * 2.5 - f * 2.0, c - f.orthogonal() * 2.5 - f * 2.0]), Color.WHITE)
+	var nm: String = main._region_name() if main.map_name == "world" else main.map_title(main.map_name)
+	_text_c(nm, Vector2(r.get_center().x, r.end.y + 10), 7, Color("e8dcc0"))
+
+
+func _text_f(str_: String, p: Vector2, size: int, c: Color, center := false) -> void:
+	var f := Ui.body_font()
+	if center:
+		p.x -= f.get_string_size(str_, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x / 2.0
+	draw_string_outline(f, p, str_, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 2, Color(0, 0, 0, c.a * 0.85))
+	draw_string(f, p, str_, HORIZONTAL_ALIGNMENT_LEFT, -1, size, c)
 
 
 func _heart(c: Vector2, col: Color) -> void:
@@ -274,13 +360,15 @@ func _draw_controls(s: Vector2) -> void:
 		var c: Color = b["col"]
 		var r: float = b["r"] * (0.92 if pressed else 1.0)
 		var p: Vector2 = b["pos"]
-		draw_circle(p + Vector2(0, 1.5), r, Color(0, 0, 0, 0.3))
-		draw_circle(p, r, Color(c.r, c.g, c.b, 0.8 if pressed else 0.55))
-		draw_circle(p + Vector2(0, -r * 0.25), r * 0.7, Color(1, 1, 1, 0.08))
-		draw_arc(p, r, 0, TAU, 40, Color(1, 1, 1, 0.55), 1.2, true)
+		draw_circle(p + Vector2(0, 1.5), r + 1.0, Color(0, 0, 0, 0.35))
+		draw_circle(p, r, Color(0.04, 0.04, 0.06, 0.78))
+		draw_circle(p, r * 0.86, Color(c.r, c.g, c.b, 0.55 if pressed else 0.32))
+		draw_circle(p + Vector2(0, -r * 0.3), r * 0.55, Color(1, 1, 1, 0.05))
+		draw_arc(p, r, 0, TAU, 48, Color(Ui.GOLD.r, Ui.GOLD.g, Ui.GOLD.b, 0.95 if pressed else 0.7), 1.3, true)
+		draw_arc(p, r * 0.86, 0, TAU, 48, Color(0, 0, 0, 0.5), 0.8, true)
 		_icon(b["id"], p + Vector2(0, -2 if r > 15.0 else 0), r * 0.5)
 		if r > 15.0:
-			_text_c(b["label"], p + Vector2(0, r * 0.72), 6, Color(1, 1, 1, 0.85))
+			_text_f(b["label"], p + Vector2(0, r * 0.74), 6, Color(1, 1, 1, 0.85), true)
 	if Game.flags.get("feuerball", false):
 		var mb = buttons[2]
 		_text_c("%d" % ceili(Game.spell_cost()), mb["pos"] + Vector2(mb["r"] * 0.75, -mb["r"] * 0.6), 6, Color("b0c8ff"))
@@ -317,28 +405,35 @@ func _icon(id: String, p: Vector2, s: float) -> void:
 
 
 func _draw_dialog(s: Vector2) -> void:
-	var r := Rect2(16, s.y - 82, s.x - 32, 74)
-	draw_rect(r.grow(4), Color(0, 0, 0, 0.35))
-	draw_rect(r.grow(1), Color("c8a868"))
-	draw_rect(r, Color(0.08, 0.06, 0.14, 0.95))
-	var y := r.position.y + 14
+	var r := Rect2(40, s.y - 78, s.x - 80, 70)
+	draw_rect(Rect2(0, s.y - 96, s.x, 96), Color(0, 0, 0, 0.35))
+	draw_style_box(Ui.box(Color(0.035, 0.04, 0.055, 0.95), Ui.GOLD_DIM, 1, 4, 0), r)
+	draw_line(r.position + Vector2(10, 18), Vector2(r.end.x - 10, r.position.y + 18), Color(Ui.GOLD_DIM.r, Ui.GOLD_DIM.g, Ui.GOLD_DIM.b, 0.4), 1.0)
+	var y := r.position.y + 13
 	if dialog_name != "":
-		_text(dialog_name, Vector2(r.position.x + 8, y), 9, Color("ffd860"))
-		y += 13
-	draw_multiline_string(font, Vector2(r.position.x + 8, y), dialog_lines[dialog_i], HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 22, 9, 4, Color.WHITE)
+		draw_string(Ui.title_font(), Vector2(r.position.x + 10, y), dialog_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Ui.GOLD)
+	y += 17
+	draw_multiline_string(Ui.body_font(), Vector2(r.position.x + 10, y), dialog_lines[dialog_i], HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 26, 10, 4, Ui.TEXT)
 	if int(t * 3.0) % 2 == 0:
 		var p := r.end - Vector2(12, 8)
 		draw_colored_polygon(PackedVector2Array([p, p + Vector2(6, 0), p + Vector2(3, 4)]), Color("ffd860"))
 
 
 func _draw_title(s: Vector2) -> void:
-	draw_rect(Rect2(Vector2.ZERO, s), Color(0.05, 0.04, 0.1, 0.82))
-	_text_c("VALDRITH", Vector2(s.x / 2.0, s.y * 0.36), 40, Color("e8c040"))
-	_text_c("Die Splitterkrone", Vector2(s.x / 2.0, s.y * 0.36 + 22), 14, Color("e8e0c8"))
-	var a := 0.5 + 0.5 * sin(t * 4.0)
-	_text_c("Tippe, um zu beginnen", Vector2(s.x / 2.0, s.y * 0.66), 11, Color(1, 1, 1, a))
-	_text_c("Links: bewegen   ·   Rechts: Schwert, Bogen, Magie, Aktion", Vector2(s.x / 2.0, s.y * 0.82), 8, Color(0.8, 0.8, 0.9))
-	_text_c("Alles, was du tust, verbessert deine Fähigkeiten.", Vector2(s.x / 2.0, s.y * 0.82 + 12), 8, Color(0.8, 0.8, 0.9))
+	draw_rect(Rect2(Vector2.ZERO, s), Color(0.02, 0.02, 0.04, 0.55))
+	for i in 24:
+		draw_rect(Rect2(0, s.y * 0.2 + i * 3, s.x, 3), Color(0, 0, 0, 0.25 * (1.0 - absf(i - 12) / 12.0)))
+	var tf := Ui.title_font()
+	var tw := tf.get_string_size("VALDRITH", HORIZONTAL_ALIGNMENT_LEFT, -1, 44).x
+	draw_string_outline(tf, Vector2((s.x - tw) / 2.0, s.y * 0.4), "VALDRITH", HORIZONTAL_ALIGNMENT_LEFT, -1, 44, 6, Color(0, 0, 0, 0.7))
+	draw_string(tf, Vector2((s.x - tw) / 2.0, s.y * 0.4), "VALDRITH", HORIZONTAL_ALIGNMENT_LEFT, -1, 44, Ui.GOLD)
+	var sw := tf.get_string_size("DIE SPLITTERKRONE", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+	draw_string(tf, Vector2((s.x - sw) / 2.0, s.y * 0.4 + 20), "DIE SPLITTERKRONE", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("e8e0c8"))
+	draw_line(Vector2(s.x / 2.0 - 90, s.y * 0.4 + 28), Vector2(s.x / 2.0 + 90, s.y * 0.4 + 28), Color(Ui.GOLD.r, Ui.GOLD.g, Ui.GOLD.b, 0.5), 1.0)
+	var a := 0.5 + 0.5 * sin(t * 3.0)
+	_text_f("Tippe, um zu beginnen", Vector2(s.x / 2.0, s.y * 0.68), 11, Color(1, 1, 1, a), true)
+	_text_f("Links: bewegen  ·  Rechts: Schwert, Bogen, Magie, Aktion  ·  PC: WASD, J K L E Q, Tab", Vector2(s.x / 2.0, s.y * 0.84), 8, Color(0.8, 0.8, 0.85), true)
+	_text_f("Musik: Tanner Helland (CC BY 4.0)  ·  3D-Modelle: KayKit (CC0)", Vector2(s.x / 2.0, s.y * 0.84 + 12), 7, Color(0.6, 0.6, 0.65), true)
 
 
 func _text(str_: String, p: Vector2, size: int, c: Color) -> void:
@@ -380,33 +475,46 @@ func close_menu() -> void:
 		get_tree().paused = false
 
 
+var menu_sel := ""
+var menu_sel_slot := ""
+
+
 func _build_menu() -> void:
 	if menu:
 		menu.queue_free()
 	var s := get_viewport_rect().size
+	var root_ctl := Control.new()
+	root_ctl.set_anchors_preset(Control.PRESET_FULL_RECT)
+
+	root_ctl.mouse_filter = Control.MOUSE_FILTER_STOP
+	root_ctl.theme = Ui.theme()
+	add_child(root_ctl)
+	menu = root_ctl
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.55)
+	dim.size = s
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root_ctl.add_child(dim)
 	var panel := PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.07, 0.06, 0.12, 0.94)
-	sb.border_color = Color("c8a868")
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(6)
-	sb.shadow_color = Color(0, 0, 0, 0.5)
-	sb.shadow_size = 6
-	sb.set_content_margin_all(8)
+	var sb := Ui.box(Ui.PANEL, Ui.GOLD_DIM, 1, 4, 7)
+	sb.shadow_color = Color(0, 0, 0, 0.6)
+	sb.shadow_size = 10
 	panel.add_theme_stylebox_override("panel", sb)
-	panel.position = Vector2(14, 8)
-	panel.size = Vector2(s.x - 28, s.y - 16)
+	panel.position = Vector2(10, 7)
+	panel.size = Vector2(s.x - 20, s.y - 14)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(panel)
-	menu = panel
+	root_ctl.add_child(panel)
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 5)
 	panel.add_child(root)
-	# tab bar
+	# header: title + tabs + gold + close
 	var tabs := HBoxContainer.new()
-	tabs.add_theme_constant_override("separation", 4)
+	tabs.add_theme_constant_override("separation", 3)
 	root.add_child(tabs)
-	var tab_list := [["char", "Charakter"], ["gear", "Ausrüstung"], ["craft", "Herstellen"], ["map", "Karte"]]
+	var ttl := Ui.label("VALDRITH", 11, Ui.GOLD, true)
+	ttl.custom_minimum_size = Vector2(62, 0)
+	tabs.add_child(ttl)
+	var tab_list := [["char", "Charakter"], ["gear", "Inventar"], ["craft", "Herstellen"], ["map", "Karte"]]
 	if menu_shop != "":
 		tab_list.append(["shop", "Handel"])
 	if menu_at_stone:
@@ -417,18 +525,23 @@ func _build_menu() -> void:
 			menu_msg = ""
 			_build_menu())
 		if menu_tab == tdef[0]:
-			tb.add_theme_color_override("font_color", Color("ffd860"))
-			tb.add_theme_color_override("font_hover_color", Color("ffd860"))
+			tb.add_theme_stylebox_override("normal", Ui.box(Color(0.26, 0.21, 0.13, 1.0), Ui.GOLD, 1, 3, 3))
+			tb.add_theme_color_override("font_color", Ui.GOLD)
 		tabs.add_child(tb)
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tabs.add_child(sp)
-	tabs.add_child(_label("Gold: %d" % Game.inv["gold"], 9, Color("ffd860")))
-	var close := _button("  Weiter  ", close_menu)
-	tabs.add_child(close)
+	var coin := Ui.label("● %d" % Game.inv["gold"], 10, Color("ffd860"))
+	coin.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	tabs.add_child(coin)
+	tabs.add_child(_button("✕", close_menu))
+	var line := ColorRect.new()
+	line.color = Color(Ui.GOLD_DIM.r, Ui.GOLD_DIM.g, Ui.GOLD_DIM.b, 0.45)
+	line.custom_minimum_size = Vector2(0, 1)
+	root.add_child(line)
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation", 12)
+	body.add_theme_constant_override("separation", 8)
 	root.add_child(body)
 	match menu_tab:
 		"char":
@@ -444,15 +557,28 @@ func _build_menu() -> void:
 		"travel":
 			_tab_travel(body)
 	if menu_msg != "":
-		root.add_child(_label(menu_msg, 9, Color("a0ffa0")))
+		var ml := Ui.label(menu_msg, 9, Color("b8f0a0"))
+		ml.autowrap_mode = TextServer.AUTOWRAP_WORD
+		root.add_child(ml)
 
 
-func _column(parent: Control, title_text: String, scroll := true) -> VBoxContainer:
-	var outer := VBoxContainer.new()
-	outer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	outer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	parent.add_child(outer)
-	outer.add_child(_label(title_text, 11, Color("ffd860")))
+func _card(parent: Control, title_text: String, min_w := 0.0, expand := true) -> VBoxContainer:
+	var pc := PanelContainer.new()
+	if expand:
+		pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pc.custom_minimum_size = Vector2(min_w, 0)
+	parent.add_child(pc)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 3)
+	pc.add_child(v)
+	if title_text != "":
+		v.add_child(Ui.label(title_text, 9, Ui.GOLD, true))
+	return v
+
+
+func _column(parent: Control, title_text: String, scroll := true, min_w := 0.0) -> VBoxContainer:
+	var outer := _card(parent, title_text, min_w)
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 2)
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -468,51 +594,61 @@ func _column(parent: Control, title_text: String, scroll := true) -> VBoxContain
 	return col
 
 
+func _skill_bar(v: float) -> Control:
+	var bar := ProgressBar.new()
+	bar.show_percentage = false
+	bar.custom_minimum_size = Vector2(70, 5)
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.max_value = 100.0
+	bar.value = v
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Ui.GOLD
+	fill.set_corner_radius_all(2)
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0, 0, 0, 0.5)
+	bg.border_color = Color(1, 1, 1, 0.08)
+	bg.set_border_width_all(1)
+	bg.set_corner_radius_all(2)
+	bar.add_theme_stylebox_override("fill", fill)
+	bar.add_theme_stylebox_override("background", bg)
+	return bar
+
+
 func _tab_char(body: Control) -> void:
 	var left := _column(body, "Fähigkeiten")
 	for k in Game.SKILL_ORDER:
 		var row := HBoxContainer.new()
-		var l := _label(Game.SKILL_NAMES[k], 9, Color.WHITE)
-		l.custom_minimum_size = Vector2(92, 0)
+		row.add_theme_constant_override("separation", 5)
+		var l := Ui.label(Game.SKILL_NAMES[k], 9)
+		l.custom_minimum_size = Vector2(80, 0)
 		row.add_child(l)
-		var bar := ProgressBar.new()
-		bar.show_percentage = false
-		bar.custom_minimum_size = Vector2(60, 6)
-		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		bar.max_value = 100.0
-		bar.value = Game.skills[k]
-		var fill := StyleBoxFlat.new()
-		fill.bg_color = Color("e8c040")
-		fill.set_corner_radius_all(3)
-		var bg := StyleBoxFlat.new()
-		bg.bg_color = Color("2a2440")
-		bg.set_corner_radius_all(3)
-		bar.add_theme_stylebox_override("fill", fill)
-		bar.add_theme_stylebox_override("background", bg)
-		row.add_child(bar)
-		row.add_child(_label(" %.1f" % Game.skills[k], 9, Color("ffe080")))
+		row.add_child(_skill_bar(Game.skills[k]))
+		var vl := Ui.label("%.1f" % Game.skills[k], 9, Ui.GOLD)
+		vl.custom_minimum_size = Vector2(26, 0)
+		vl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		row.add_child(vl)
 		left.add_child(row)
-	var right := _column(body, "Werte")
-	for line in [
-		"Lebenspunkte: %d" % roundi(Game.max_hp()),
-		"Mana: %d" % roundi(Game.max_mana()),
-		"Schwertschaden: %.1f" % Game.sword_damage(),
-		"Bogenschaden: %.1f" % Game.bow_damage(),
-		"Rüstung: %d  (-%d%% Schaden)" % [roundi(Game.defense()), roundi(minf(0.6, Game.defense() * 0.03) * 100.0)],
-		"Blockchance: %d%%" % roundi(Game.block_chance() * 100.0),
-		"Heiltrank heilt: %d" % roundi(Game.potion_heal()),
-		("Feuerball: %.1f Schaden, %.1f Mana" % [Game.spell_damage(), Game.spell_cost()]) if Game.flags.get("feuerball", false) else "Feuerball: noch nicht erlernt",
-		"Kronensplitter: %d / 5" % Game.inv.get("splitter", 0)]:
-		right.add_child(_label(line, 9, Color("d0d0e0")))
-	var inv_text := ""
-	for k in ["holz", "erz", "felle", "kraeuter", "pilze", "pfeile", "trank", "schluessel"]:
-		if int(Game.inv.get(k, 0)) > 0:
-			inv_text += "%s: %d   " % [Items.item_name(k), Game.inv[k]]
-	right.add_child(_label("Beutel", 11, Color("ffd860")))
-	var il := _label(inv_text if inv_text != "" else "leer", 8, Color.WHITE)
-	il.autowrap_mode = TextServer.AUTOWRAP_WORD
-	il.custom_minimum_size = Vector2(150, 0)
-	right.add_child(il)
+	var right := _column(body, "Werte", true, 170)
+	var stats := [
+		["Lebenspunkte", "%d" % roundi(Game.max_hp())],
+		["Mana", "%d" % roundi(Game.max_mana())],
+		["Nahkampf", "%.1f" % Game.sword_damage()],
+		["Fernkampf", "%.1f" % Game.bow_damage()],
+		["Kritisch", "%d%%" % roundi(Game.crit_chance() * 100.0)],
+		["Rüstung", "%d  (-%d%%)" % [roundi(Game.defense()), roundi(minf(0.6, Game.defense() * 0.03) * 100.0)]],
+		["Blocken", "%d%%" % roundi(Game.block_chance() * 100.0)],
+		["Tempo", "%d" % roundi(Game.move_speed())],
+		["Feuerball", ("%.0f Schaden" % Game.spell_damage()) if Game.flags.get("feuerball", false) else "nicht erlernt"],
+		["Kronensplitter", "%d / 5" % Game.inv.get("splitter", 0)],
+	]
+	for st in stats:
+		var row2 := HBoxContainer.new()
+		var a := Ui.label(st[0], 9, Ui.TEXT_DIM)
+		a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row2.add_child(a)
+		row2.add_child(Ui.label(st[1], 9, Ui.TEXT))
+		right.add_child(row2)
 	var newb := _button("Wirklich neu starten?" if confirm_new else "Neues Spiel", func():
 		if confirm_new:
 			Game.new_game()
@@ -521,200 +657,298 @@ func _tab_char(body: Control) -> void:
 		else:
 			confirm_new = true
 			_build_menu())
+	right.add_child(Control.new())
 	right.add_child(newb)
+	right.add_child(Ui.label("Musik: Tanner Helland (CC BY 4.0)", 7, Ui.TEXT_DIM))
 
 
 func _tab_map(body: Control) -> void:
 	var tex: Texture2D = main.map_texture()
-	var holder := Control.new()
-	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_child(holder)
-	var side := 210.0
+	var holder := _card(body, "", 0, true)
 	var tr := TextureRect.new()
 	tr.texture = tex
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	tr.stretch_mode = TextureRect.STRETCH_SCALE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	tr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	tr.size = Vector2(side, side)
+	tr.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	holder.add_child(tr)
-	var info := _column(body, "Valdrith", false)
-	info.custom_minimum_size = Vector2(170, 0)
-	var known := 0
+	var info := _column(body, "Valdrith", false, 150)
 	for town in main.wdata["towns"]:
 		var nm: String = town["name"]
 		var seen: bool = Game.flags.get("town_" + nm, false) or nm == "Hollerbrunn"
-		if seen:
-			known += 1
-		info.add_child(_label(("● " if seen else "○ ") + (nm if seen else "???"), 9, Color("a0e0ff") if seen else Color(0.5, 0.5, 0.6)))
+		info.add_child(Ui.label(("◆ " if seen else "◇ ") + (nm if seen else "???"), 9, Color("a0d8ff") if seen else Ui.TEXT_DIM))
 	var dg := 0
 	for key in main.wdata["entrances"]:
 		if Game.flags.get("found_" + key, false):
 			dg += 1
-	info.add_child(_label("Dungeons entdeckt: %d / %d" % [dg, main.wdata["entrances"].size()], 9, Color("ffb080")))
-	info.add_child(_label("Kronensplitter: %d / 5" % Game.inv.get("splitter", 0), 9, Color("ffd860")))
-	var hint := _label("Weiß = du, Blau = Städte, Orange = Dungeons. Unerforschtes Land bleibt dunkel.", 8, Color("c0c0d0"))
+	info.add_child(Control.new())
+	info.add_child(Ui.label("Dungeons entdeckt: %d / %d" % [dg, main.wdata["entrances"].size()], 9, Color("ffb080")))
+	info.add_child(Ui.label("Kronensplitter: %d / 5" % Game.inv.get("splitter", 0), 9, Ui.GOLD))
+	var hint := Ui.label("Weiß: du · Blau: Städte · Orange: Dungeons", 8, Ui.TEXT_DIM)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD
 	info.add_child(hint)
 
 
 func _tab_travel(body: Control) -> void:
-	var col := _column(body, "Wegstein: Reise zu einem bekannten Ort")
+	var col := _column(body, "Wegstein")
+	col.add_child(Ui.label("Reise zu einem Ort, den du schon kennst:", 9, Ui.TEXT_DIM))
 	for town in main.wdata["towns"]:
 		var nm: String = town["name"]
 		if not (Game.flags.get("town_" + nm, false) or nm == "Hollerbrunn"):
 			continue
 		var tn := nm
-		col.add_child(_button("Reise nach " + nm, func():
+		col.add_child(_button("➜  " + nm, func():
 			close_menu()
 			main.travel_to(tn)))
-	var l := _label("Neue Orte schaltest du frei, indem du sie zu Fuß erreichst.", 8, Color("c0c0d0"))
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD
-	col.add_child(l)
 
 
+## Inventory: paper doll, bag grid and item details with compare / salvage.
 func _tab_gear(body: Control) -> void:
-	var left := _column(body, "Angelegt")
-	for slot in Items.SLOTS:
-		var row := HBoxContainer.new()
-		var l := _label(Items.SLOT_NAMES[slot] + ":", 9, Color("c0c0d0"))
-		l.custom_minimum_size = Vector2(48, 0)
-		row.add_child(l)
-		if Game.equip.has(slot):
-			var id: String = Game.equip[slot]
-			var txt := Items.item_name(id)
-			var desc := Items.describe(id)
-			if desc != "":
-				txt += "  (" + desc + ")"
-			var el := _label(txt, 8, Items.rarity_color(id))
-			el.autowrap_mode = TextServer.AUTOWRAP_WORD
-			el.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			row.add_child(el)
-			if slot != "waffe" and slot != "bogen":
-				var sl: String = slot
-				row.add_child(_button("Ablegen", func():
-					Game.unequip(sl)
-					_build_menu()))
-		else:
-			row.add_child(_label("-", 9, Color(0.6, 0.6, 0.6)))
-		left.add_child(row)
-	if Game.weapon_bonus > 0:
-		left.add_child(_label("Klinge geschärft: +%d" % Game.weapon_bonus, 8, Color("c0c0d0")))
-	var right := _column(body, "Im Gepäck")
-	var any := false
+	var doll := _card(body, "Ausgerüstet", 0, false)
+	var grid_eq := GridContainer.new()
+	grid_eq.columns = 2
+	grid_eq.add_theme_constant_override("h_separation", 3)
+	grid_eq.add_theme_constant_override("v_separation", 3)
+	doll.add_child(grid_eq)
+	for slot in ["helm", "amulett", "ruestung", "umhang", "waffe", "schild", "handschuhe", "ring", "stiefel", "bogen"]:
+		var id: String = str(Game.equip.get(slot, ""))
+		var sl := Ui.Slot.new(id, slot, 0, 26.0)
+		sl.selected = (menu_sel_slot == slot and id != "")
+		sl.tooltip_text = Items.SLOT_NAMES[slot] + (": " + Items.item_name(id) if id != "" else " (leer)")
+		var slot_c: String = slot
+		sl.pressed.connect(func():
+			menu_sel = str(Game.equip.get(slot_c, ""))
+			menu_sel_slot = slot_c if menu_sel != "" else ""
+			Game.play_sfx("select", 0.0)
+			_build_menu())
+		grid_eq.add_child(sl)
+	doll.add_child(Ui.label("Angriff %.0f" % Game.sword_damage(), 8, Ui.TEXT_DIM))
+	doll.add_child(Ui.label("Rüstung %d" % roundi(Game.defense()), 8, Ui.TEXT_DIM))
+	doll.add_child(Ui.label("Leben %d" % roundi(Game.max_hp()), 8, Ui.TEXT_DIM))
+	# bag
+	var bag := _card(body, "Gepäck")
+	var sc := ScrollContainer.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	bag.add_child(sc)
+	var grid := GridContainer.new()
+	grid.columns = 7
+	grid.add_theme_constant_override("h_separation", 3)
+	grid.add_theme_constant_override("v_separation", 3)
+	sc.add_child(grid)
+	var keys: Array = []
 	for k in Game.inv:
 		if Items.is_gear(k) and int(Game.inv[k]) > 0:
-			any = true
-			var row := HBoxContainer.new()
-			var id2: String = k
-			row.add_child(_button("Anlegen", func():
-				Game.equip_item(id2)
-				Game.play_sfx("select", 0.0)
+			keys.append(k)
+	keys.sort_custom(func(x, y): return Items.def(x).get("rarity", 0) * 10 + Items.def(x).get("tier", 0) > Items.def(y).get("rarity", 0) * 10 + Items.def(y).get("tier", 0))
+	for k in ["trank", "pfeile", "holz", "erz", "felle", "kraeuter", "pilze", "essenz", "schluessel"]:
+		if int(Game.inv.get(k, 0)) > 0:
+			keys.append(k)
+	var shown := 0
+	for k in keys:
+		var kk: String = k
+		var sl2 := Ui.Slot.new(kk, "", int(Game.inv[kk]), 24.0)
+		sl2.selected = menu_sel == kk and menu_sel_slot == ""
+		sl2.pressed.connect(func():
+			menu_sel = kk
+			menu_sel_slot = ""
+			Game.play_sfx("select", 0.0)
+			_build_menu())
+		grid.add_child(sl2)
+		shown += 1
+	for i in maxi(0, 28 - shown):
+		grid.add_child(Ui.Slot.new("", "", 0, 24.0))
+	var junk := _button("Alles Einfache zerlegen", func():
+		menu_msg = Game.salvage_all_junk()
+		menu_sel = ""
+		Game.play_sfx("craft", 0.0)
+		_build_menu())
+	bag.add_child(junk)
+	# details
+	var det := _card(body, "", 150, false)
+	if menu_sel == "" or (menu_sel_slot == "" and int(Game.inv.get(menu_sel, 0)) <= 0):
+		var h := Ui.label("Tippe auf einen Gegenstand, um ihn anzusehen, anzulegen oder zu zerlegen.", 8, Ui.TEXT_DIM)
+		h.autowrap_mode = TextServer.AUTOWRAP_WORD
+		h.custom_minimum_size = Vector2(140, 0)
+		det.add_child(h)
+		return
+	var id2 := menu_sel
+	var is_gear := Items.is_gear(id2)
+	var nmcol: Color = Items.rarity_color(id2) if is_gear else Ui.TEXT
+	var nl := Ui.label(Items.item_name(id2), 10, nmcol, false)
+	nl.autowrap_mode = TextServer.AUTOWRAP_WORD
+	nl.custom_minimum_size = Vector2(140, 0)
+	det.add_child(nl)
+	if not is_gear:
+		det.add_child(Ui.label("Material / Verbrauchsgut", 8, Ui.TEXT_DIM))
+		det.add_child(Ui.label("Anzahl: %d" % int(Game.inv.get(id2, 0)), 9))
+		return
+	var d := Items.def(id2)
+	var rar: String = ["Gewöhnlich", "Magisch", "Selten", "Einzigartig"][int(d.get("rarity", 0))]
+	det.add_child(Ui.label("%s · %s" % [Items.SLOT_NAMES[d["slot"]], rar], 8, Ui.TEXT_DIM))
+	var cur := ""
+	if menu_sel_slot == "":
+		cur = str(Game.equip.get(d["slot"], ""))
+	var cd := Items.def(cur) if cur != "" else {}
+	var names := {"atk": "Angriff", "bow": "Bogen", "spell": "Magie", "def": "Rüstung", "block": "Block", "crit": "Kritisch", "hp": "Leben", "mana": "Mana", "regen": "Manaregen", "speed": "Tempo"}
+	for st in names:
+		var v := float(d.get(st, 0.0))
+		var cv := float(cd.get(st, 0.0))
+		if v == 0.0 and cv == 0.0:
+			continue
+		var row := HBoxContainer.new()
+		var a := Ui.label(names[st], 9, Ui.TEXT_DIM)
+		a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(a)
+		var pct: bool = st in ["block", "crit"]
+		row.add_child(Ui.label(("%d%%" % roundi(v * 100)) if pct else ("%+.0f" % v if st == "speed" else ("%.1f" % v if st == "regen" else "%d" % roundi(v))), 9, Ui.TEXT))
+		if menu_sel_slot == "" and (cur != "" or v != 0.0):
+			var diff := v - cv
+			if absf(diff) > 0.001:
+				var dt := ("%+d%%" % roundi(diff * 100)) if pct else ("%+.1f" % diff if st == "regen" else "%+d" % roundi(diff))
+				var dl := Ui.label("  " + dt, 8, Ui.GOOD if diff > 0 else Ui.BAD)
+				row.add_child(dl)
+		det.add_child(row)
+	if menu_sel_slot == "" and cur != "":
+		var cl := Ui.label("Vergleich mit: " + Items.item_name(cur), 7, Ui.TEXT_DIM)
+		cl.autowrap_mode = TextServer.AUTOWRAP_WORD
+		cl.custom_minimum_size = Vector2(140, 0)
+		det.add_child(cl)
+	det.add_child(Ui.label("Wert: %d Gold" % maxi(1, int(Items.price(id2) * 0.4)), 8, Color("ffd860")))
+	var sp2 := Control.new()
+	sp2.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	det.add_child(sp2)
+	if menu_sel_slot != "":
+		if menu_sel_slot != "waffe" and menu_sel_slot != "bogen":
+			var sl_name := menu_sel_slot
+			det.add_child(_button("Ablegen", func():
+				Game.unequip(sl_name)
+				menu_sel = ""
+				menu_sel_slot = ""
 				_build_menu()))
-			var cnt := " x%d" % Game.inv[k] if int(Game.inv[k]) > 1 else ""
-			var cur: String = str(Game.equip.get(Items.def(k)["slot"], ""))
-			var gl := _label("%s%s  [%s]  (%s)" % [Items.item_name(k), cnt, Items.SLOT_NAMES[Items.def(k)["slot"]], Items.describe(k)], 8, Items.rarity_color(k))
-			gl.autowrap_mode = TextServer.AUTOWRAP_WORD
-			gl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			gl.tooltip_text = "Angelegt: " + (Items.item_name(cur) + " (" + Items.describe(cur) + ")" if cur != "" else "nichts")
-			row.add_child(gl)
-			right.add_child(row)
-	if not any:
-		var l2 := _label("Keine weitere Ausrüstung. Monster lassen manchmal etwas fallen, Händler verkaufen sie und an der Werkbank kannst du sie herstellen.", 8, Color("c0c0d0"))
-		l2.autowrap_mode = TextServer.AUTOWRAP_WORD
-		right.add_child(l2)
+		return
+	det.add_child(_button("Anlegen", func():
+		Game.equip_item(id2)
+		Game.play_sfx("select", 0.0)
+		menu_sel = ""
+		_build_menu()))
+	var y := Game.salvage_yield(id2)
+	var yt := []
+	for k in y:
+		yt.append("%d %s" % [y[k], Game.ITEM_NAMES.get(k, k)])
+	var sb := _button("Zerlegen → " + ", ".join(yt), func():
+		menu_msg = Game.salvage(id2)
+		Game.play_sfx("craft", 0.0)
+		if int(Game.inv.get(id2, 0)) <= 0:
+			menu_sel = ""
+		_build_menu())
+	sb.add_theme_font_size_override("font_size", 8)
+	det.add_child(sb)
+	if menu_shop != "":
+		det.add_child(_button("Verkaufen (+%d)" % maxi(1, int(Items.price(id2) * 0.4)), func():
+			menu_msg = Game.sell(id2)
+			if int(Game.inv.get(id2, 0)) <= 0:
+				menu_sel = ""
+			_build_menu()))
+
+
+func _item_row(id: String, n := 0) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 5)
+	var sl := Ui.Slot.new(id, "", n, 20.0)
+	sl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(sl)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 0)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(v)
+	var nm := Items.item_name(id) if id != "pfeile" else "10 Pfeile"
+	var l := Ui.label(nm, 9, Items.rarity_color(id) if Items.is_gear(id) else Ui.TEXT)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD
+	v.add_child(l)
+	var d := Items.describe(id)
+	if d != "":
+		var dl := Ui.label(d, 7, Ui.TEXT_DIM)
+		dl.autowrap_mode = TextServer.AUTOWRAP_WORD
+		v.add_child(dl)
+	return row
 
 
 func _tab_craft(body: Control) -> void:
-	var col := _column(body, "Werkbank" if menu_at_bench else "Herstellen")
+	var col := _column(body, "Werkbank" if menu_at_bench else "Rezepte")
 	if not menu_at_bench:
-		var hint := _label("Stell dich an die Werkbank in Hollerbrunn (beim Schmied) und drücke Aktion.", 8, Color("ffb080"))
+		var hint := Ui.label("Stell dich an eine Werkbank (in jeder Stadt) und drücke Aktion, um herzustellen.", 8, Color("ffb080"))
 		hint.autowrap_mode = TextServer.AUTOWRAP_WORD
 		col.add_child(hint)
 	for r in Game.RECIPES:
 		var cost_txt := ""
 		for c in r["cost"]:
 			cost_txt += "%d %s, " % [r["cost"][c], Items.item_name(c)]
-		var row := HBoxContainer.new()
 		var rid: String = r["id"]
-		var btn := _button(r["name"], func():
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 5)
+		var sl := Ui.Slot.new(rid, "", 0, 20.0)
+		sl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(sl)
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 0)
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(v)
+		var ok := Game.has_cost(r["cost"])
+		v.add_child(Ui.label(r["name"], 9, Items.rarity_color(rid) if Items.is_gear(rid) else Ui.TEXT))
+		var info := "%s  ·  %s%s" % [cost_txt.trim_suffix(", "), Game.SKILL_NAMES[r["skill"]], (" ab %d" % roundi(r["min"])) if r.has("min") else ""]
+		v.add_child(Ui.label(info, 7, Ui.TEXT_DIM if ok else Color(0.75, 0.5, 0.45)))
+		var btn := _button("Herstellen", func():
 			menu_msg = Game.craft(rid)
 			Game.play_sfx("craft", 0.05)
 			_build_menu())
-		btn.custom_minimum_size = Vector2(104, 0)
-		btn.disabled = not menu_at_bench or not Game.has_cost(r["cost"])
+		btn.disabled = not menu_at_bench or not ok
+		btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(btn)
-		var info := "%s  ·  %s" % [cost_txt.trim_suffix(", "), Game.SKILL_NAMES[r["skill"]]]
-		if r.has("min"):
-			info += " ab %d" % roundi(r["min"])
-		if Items.is_gear(rid):
-			info += "  ·  " + Items.describe(rid)
-		row.add_child(_label(info, 8, Color("d0d0e0")))
 		col.add_child(row)
 
 
 func _tab_shop(body: Control) -> void:
 	var left := _column(body, menu_shop_name + " verkauft")
 	for id in Items.SHOPS.get(menu_shop, []):
-		var row := HBoxContainer.new()
 		var iid: String = id
 		var p := Items.price(id)
+		var row := _item_row(iid)
 		var b := _button("%d G" % p, func():
 			menu_msg = Game.buy(iid)
 			Game.play_sfx("pickup", 0.0)
 			_build_menu())
-		b.custom_minimum_size = Vector2(40, 0)
+		b.custom_minimum_size = Vector2(46, 0)
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		b.disabled = int(Game.inv["gold"]) < p
 		row.add_child(b)
-		var nm := Items.item_name(id) if id != "pfeile" else "10 Pfeile"
-		var d := Items.describe(id)
-		var sl := _label(nm + ("  (" + d + ")" if d != "" else ""), 8, Items.rarity_color(id) if Items.is_gear(id) else Color.WHITE)
-		sl.autowrap_mode = TextServer.AUTOWRAP_WORD
-		sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(sl)
 		left.add_child(row)
 	var right := _column(body, "Verkaufen")
 	var items := Game.sellables()
 	if items.is_empty():
-		right.add_child(_label("Du hast nichts zu verkaufen.", 8, Color("c0c0d0")))
+		right.add_child(Ui.label("Du hast nichts zu verkaufen.", 8, Ui.TEXT_DIM))
 	for id in items:
-		var row := HBoxContainer.new()
 		var sid: String = id
 		var g := maxi(1, int(Items.price(id) * 0.4))
-		row.add_child(_button("+%d G" % g, func():
+		var row2 := _item_row(sid, int(Game.inv[sid]))
+		var b2 := _button("+%d G" % g, func():
 			menu_msg = Game.sell(sid)
 			Game.play_sfx("pickup", 0.0)
-			_build_menu()))
-		row.add_child(_label("%s x%d" % [Items.item_name(id), Game.inv[id]], 8, Items.rarity_color(id) if Items.is_gear(id) else Color.WHITE))
-		right.add_child(row)
+			_build_menu())
+		b2.custom_minimum_size = Vector2(46, 0)
+		b2.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row2.add_child(b2)
+		right.add_child(row2)
 
 
 func _button(text_: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = text_
 	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_size_override("font_size", 9)
-	var n := StyleBoxFlat.new()
-	n.bg_color = Color("2e2848")
-	n.set_corner_radius_all(4)
-	n.set_content_margin_all(3)
-	n.content_margin_left = 6
-	n.content_margin_right = 6
-	var h := n.duplicate()
-	h.bg_color = Color("443a68")
-	var d := n.duplicate()
-	d.bg_color = Color("1e1a2e")
-	b.add_theme_stylebox_override("normal", n)
-	b.add_theme_stylebox_override("hover", h)
-	b.add_theme_stylebox_override("pressed", h)
-	b.add_theme_stylebox_override("disabled", d)
 	b.pressed.connect(cb)
 	return b
 
 
 func _label(s: String, size: int, c: Color) -> Label:
-	var l := Label.new()
-	l.text = s
-	l.add_theme_font_size_override("font_size", size)
-	l.add_theme_color_override("font_color", c)
-	return l
+	return Ui.label(s, size, c)
