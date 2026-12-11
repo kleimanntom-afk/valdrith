@@ -3,7 +3,7 @@
 import random, sys
 from collections import deque
 
-SOLID = set("TR~oxHrDWFM#cOLPtIK")
+SOLID = set("TR~oxHrDWFM#cOLPtIKdq%")
 
 def overworld():
     W, H = 64, 48
@@ -119,6 +119,10 @@ def overworld():
             if g[y][x] not in 'M~':
                 put(x, y, 'T')
     # river exits are water at map edge: keep
+    # south exit to the moor
+    rect(17, 43, 18, 45, '=')
+    for y in (46, 47):
+        put(17, y, 'Z'); put(18, y, 'Z')
     # NPCs and start
     put(13, 30, '3')   # elder in front of his house
     put(22, 30, '2')   # mage
@@ -191,8 +195,145 @@ def dungeon():
     return W, H, g
 
 
+def moor():
+    W, H = 64, 48
+    rnd = random.Random(11)
+    g = [[','] * W for _ in range(H)]
+
+    def put(x, y, c):
+        if 0 <= x < W and 0 <= y < H:
+            g[y][x] = c
+
+    def rect(x1, y1, x2, y2, c):
+        for y in range(y1, y2 + 1):
+            for x in range(x1, x2 + 1):
+                put(x, y, c)
+
+    def blob(cx, cy, rx, ry, c, only=None):
+        for y in range(cy - ry - 1, cy + ry + 2):
+            for x in range(cx - rx - 1, cx + rx + 2):
+                if 0 <= x < W and 0 <= y < H and ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 < 1.0:
+                    if only is None or g[y][x] in only:
+                        put(x, y, c)
+    # bog pools
+    for _ in range(14):
+        blob(rnd.randrange(4, 38), rnd.randrange(8, 44), rnd.randrange(2, 5), rnd.randrange(1, 4), 'q')
+    # dead trees, reeds
+    for _ in range(90):
+        x, y = rnd.randrange(2, W - 2), rnd.randrange(2, H - 2)
+        if g[y][x] == ',':
+            put(x, y, 'd' if rnd.random() < 0.55 else 'j')
+    # temple island: bog ring, shallow swamp ring, island
+    blob(48, 35, 12, 10, 'q')
+    blob(48, 35, 10, 8, '%')
+    blob(48, 35, 7, 5, ',')
+    blob(30, 35, 9, 3, '%', only=',jdq')   # shallow ford leading towards the island
+    # temple entrance with ruins
+    put(48, 33, 'Q')
+    for (x, y) in [(46, 33), (50, 33), (45, 36), (51, 36), (47, 31), (49, 31)]:
+        put(x, y, 'R')
+    rect(47, 34, 49, 38, ',')
+    # hermit hut
+    rect(5, 5, 14, 14, ',')
+    rect(7, 6, 11, 7, 'r'); rect(7, 8, 11, 9, 'H'); put(9, 9, 'D'); put(8, 8, 'I'); put(10, 8, 'I')
+    # path from the north entrance
+    rect(30, 0, 31, 6, '=')
+    for y in range(6, 12):
+        put(30, y, '='); put(31, y, '=')
+    rect(10, 10, 31, 11, '=')
+    put(30, 0, 'Y'); put(31, 0, 'Y')
+    put(9, 12, '4')
+    # border
+    for x in range(W):
+        for y in (0, 1, H - 2, H - 1):
+            if g[y][x] not in 'Y=':
+                put(x, y, 'd')
+    for y in range(H):
+        for x in (0, 1, W - 2, W - 1):
+            put(x, y, 'd')
+    put(30, 2, '@')
+    # mushrooms outside the island
+    n = 0
+    while n < 14:
+        x, y = rnd.randrange(2, 38), rnd.randrange(3, H - 2)
+        if g[y][x] == ',':
+            put(x, y, 'm'); n += 1
+    def spawn(c, k, x1, y1, x2, y2):
+        i = 0
+        while i < k:
+            x, y = rnd.randrange(x1, x2), rnd.randrange(y1, y2)
+            if g[y][x] == ',':
+                put(x, y, c); i += 1
+    spawn('f', 8, 3, 14, 40, 46)
+    spawn('i', 4, 3, 14, 40, 46)
+    spawn('f', 2, 44, 36, 53, 40)
+    spawn('i', 2, 44, 36, 53, 40)
+    return W, H, g
+
+
+def temple():
+    W, H = 44, 34
+    g = [['#'] * W for _ in range(H)]
+
+    def rect(x1, y1, x2, y2, c='_'):
+        for y in range(y1, y2 + 1):
+            for x in range(x1, x2 + 1):
+                g[y][x] = c
+    rect(18, 27, 25, 31)           # entry
+    rect(21, 22, 22, 26)
+    rect(14, 14, 29, 21)           # flooded hall
+    rect(8, 17, 13, 18)
+    rect(2, 12, 7, 23)             # west wing
+    rect(30, 17, 35, 18)
+    rect(36, 12, 41, 23)           # east wing
+    rect(21, 9, 22, 12)
+    rect(10, 1, 33, 8)             # boss arena
+    g[13][21] = 'L'; g[13][22] = 'L'
+    g[30][21] = 'U'; g[30][22] = 'U'
+    g[29][21] = '@'
+    for (x, y) in [(16, 15), (17, 15), (26, 19), (27, 19), (27, 20), (16, 20), (4, 18), (5, 18), (39, 15), (38, 15)]:
+        g[y][x] = 'q'
+    for (x, y) in [(13, 2), (30, 2), (13, 7), (30, 7), (18, 4), (25, 4), (19, 15), (24, 15), (19, 20), (24, 20)]:
+        g[y][x] = 'P'
+    g[13][3] = 'K'
+    g[22][40] = 'c'
+    g[28][24] = 'c'
+    for (x, y) in [(20, 26), (23, 26), (16, 13), (27, 13), (15, 0), (28, 0), (4, 11), (39, 11), (21, 0)]:
+        if g[y][x] == '#':
+            g[y][x] = 't'
+    rnd = random.Random(5)
+    for _ in range(20):
+        x, y = rnd.randrange(W), rnd.randrange(H)
+        if g[y][x] == '_':
+            g[y][x] = 'g'
+    for (x, y, c) in [(23, 29, 'f'), (15, 17, 'i'), (28, 16, 'i'), (22, 19, 'f'), (17, 18, 'k'),
+                      (3, 20, 'k'), (6, 14, 'k'), (5, 22, 'i'), (37, 13, 'f'), (40, 18, 'f'), (38, 21, 'k'), (36, 16, 'i')]:
+        g[y][x] = c
+    g[4][21] = 'B'
+    return W, H, g
+
+
+def reach(W, H, g, start, passable_extra=""):
+    seen = {start}
+    q = deque([start])
+    while q:
+        x, y = q.popleft()
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nx, ny = x + dx, y + dy
+            if 0 <= nx < W and 0 <= ny < H and (nx, ny) not in seen:
+                c = g[ny][nx]
+                if c not in SOLID or c in passable_extra:
+                    seen.add((nx, ny)); q.append((nx, ny))
+    return seen
+
+
+def find(W, H, g, ch):
+    return [(x, y) for y in range(H) for x in range(W) if g[y][x] == ch]
+
+
 def check(name, W, H, g, passable_extra=""):
     start = None
+    SOL = SOLID
     for y in range(H):
         for x in range(W):
             if g[y][x] == '@':
@@ -211,7 +352,7 @@ def check(name, W, H, g, passable_extra=""):
     for y in range(H):
         for x in range(W):
             c = g[y][x]
-            if c in "CUBe wkv123h".replace(' ', ''):
+            if c in "CUBewkv1234hmfiQZY":
                 if (x, y) not in seen:
                     bad.append((c, x, y))
             if c in "cKW":  # must have reachable neighbour
@@ -232,13 +373,29 @@ def main(out):
     assert not bad, bad
     W2, H2, d = dungeon()
     assert not check("dungeon", W2, H2, d, passable_extra="L")
+    W3, H3, m = moor()
+    bad = check("moor", W3, H3, m, passable_extra="%")
+    for (c, x, y) in bad:
+        if c in "fim":
+            m[y][x] = ','
+    assert not check("moor", W3, H3, m, passable_extra="%")
+    st = find(W3, H3, m, '@')[0]
+    no_boots = reach(W3, H3, m, st)
+    assert find(W3, H3, m, 'Q')[0] not in no_boots, "temple must need boots"
+    assert find(W3, H3, m, '4')[0] in no_boots
+    shrooms = [p for p in find(W3, H3, m, 'm') if p in no_boots]
+    assert len(shrooms) >= 7, shrooms
+    W4, H4, tp = temple()
+    assert not check("temple", W4, H4, tp, passable_extra="L")
     ow = "\n".join("".join(r) for r in g)
     dg = "\n".join("".join(r) for r in d)
     with open(out, "w") as f:
         f.write("# Generated by tools/gen_maps.py\nclass_name Maps\n\n")
         f.write('const OVERWORLD := """\n' + ow + '\n"""\n\n')
-        f.write('const DUNGEON := """\n' + dg + '\n"""\n')
-    print(ow); print(); print(dg)
+        f.write('const DUNGEON := """\n' + dg + '\n"""\n\n')
+        f.write('const MOOR := """\n' + "\n".join("".join(r) for r in m) + '\n"""\n\n')
+        f.write('const TEMPLE := """\n' + "\n".join("".join(r) for r in tp) + '\n"""\n')
+    print(ow); print(); print(dg); print(); print('\n'.join(''.join(r) for r in m)); print(); print('\n'.join(''.join(r) for r in tp))
 
 
 if __name__ == "__main__":

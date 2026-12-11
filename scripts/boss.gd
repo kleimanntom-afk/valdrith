@@ -9,6 +9,7 @@ var mode_t := 2.5
 var charge_dir := Vector2.ZERO
 var anim := 0.0
 var next_attack := 0
+var display_name := "Morgrath, der Knochenfürst"
 
 
 func _ready() -> void:

@@ -216,7 +216,7 @@ func _draw() -> void:
 		var bx := (s.x - bw) / 2.0
 		draw_rect(Rect2(bx - 1, 31, bw + 2, 7), Color("1a1424"))
 		draw_rect(Rect2(bx, 32, bw * maxf(0.0, b.hp / b.max_hp), 5), Color("a03ad0"))
-		_text_c("Morgrath, der Knochenfürst", Vector2(s.x / 2.0, 28), 8, Color("e8d0ff"))
+		_text_c(b.display_name, Vector2(s.x / 2.0, 28), 8, Color("e8d0ff"))
 	if dialog_active():
 		_draw_dialog(s)
 
@@ -227,11 +227,13 @@ func _draw_bars() -> void:
 	draw_rect(Rect2(6, 6, 92, 9), Color("1a1424"))
 	draw_rect(Rect2(7, 7, 90.0 * clampf(Game.hp / mh, 0, 1), 7), Color("d03838"))
 	draw_rect(Rect2(7, 7, 90.0 * clampf(Game.hp / mh, 0, 1), 2), Color("f07070"))
-	_text("LP %d/%d" % [ceili(Game.hp), roundi(mh)], Vector2(102, 14), 8, Color.WHITE)
+	_text("LP %d/%d" % [ceili(Game.hp), ceili(mh)], Vector2(102, 14), 8, Color.WHITE)
 	draw_rect(Rect2(6, 17, 92, 6), Color("1a1424"))
 	draw_rect(Rect2(7, 18, 90.0 * clampf(Game.mana / mm, 0, 1), 4), Color("3a70e0"))
 	_text("Mana %d" % floori(Game.mana), Vector2(102, 24), 7, Color("b0c8ff"))
 	_text("Pfeile %d   Tränke %d   Gold %d" % [Game.inv["pfeile"], Game.inv["trank"], Game.inv["gold"]], Vector2(7, 35), 8, Color("f0e0c0"))
+	if Game.flags.get("moorstiefel", false):
+		_text("Moorstiefel", Vector2(7, 55 if Game.inv["schluessel"] > 0 else 45), 8, Color("a0e080"))
 	if Game.inv["schluessel"] > 0:
 		_text("Schlüssel %d" % Game.inv["schluessel"], Vector2(7, 45), 8, Color("ffe060"))
 
@@ -362,7 +364,7 @@ func _build_menu() -> void:
 	if Game.flags.get("feuerball", false):
 		left.add_child(_label("Feuerball %.1f (Kosten %.1f Mana)" % [Game.spell_damage(), Game.spell_cost()], 8, Color("c0c0d0")))
 	var inv_text := ""
-	for k in ["holz", "kraeuter", "erz", "pfeile", "trank", "gold", "schluessel", "splitter"]:
+	for k in ["holz", "kraeuter", "erz", "pilze", "pfeile", "trank", "gold", "schluessel", "splitter"]:
 		if Game.inv.get(k, 0) > 0 or k in ["holz", "kraeuter", "erz"]:
 			inv_text += "%s: %d   " % [Game.ITEM_NAMES[k], Game.inv[k]]
 	left.add_child(_label("Inventar", 11, Color("ffd860")))

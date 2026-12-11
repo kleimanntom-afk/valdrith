@@ -158,6 +158,43 @@ const BOSS := [
 	"................",
 ]
 
+const WITCH := [
+	".......kk.......",
+	"......kEEk......",
+	".....kEEEk......",
+	"....kEEEEEk.....",
+	"..kkEyEEEEEkk...",
+	".kEEEEEEEEEEEk..",
+	"...kNlllllNk....",
+	"...kNrlllrNk....",
+	"...kNlllllNk....",
+	"....kklllkk.....",
+	"...kGGkkkGGk....",
+	"..klGGGGGGGlk...",
+	"..kGGGgGgGGGk...",
+	"..kGGGGGGGGGk...",
+	"...kGGGGGGGk....",
+	"....kkkkkkk.....",
+]
+const TOAD := [
+	"................",
+	"................",
+	"................",
+	"................",
+	"................",
+	"................",
+	"....kk....kk....",
+	"...kwkk..kkwk...",
+	"...kkgkkkkgkk...",
+	"..kggggggggggk..",
+	".kgggGggggGgggk.",
+	".kggggggggggggk.",
+	".kgyyyyyyyyyygk.",
+	"kGGkyyyyyyyykGGk",
+	"kk.kkkkkkkkkk.kk",
+	"................",
+]
+
 static var _cache := {}
 
 
@@ -168,6 +205,7 @@ static func sprite(name: String, overrides := {}) -> ImageTexture:
 	var rows: Array = {
 		"hero_down": HERO_DOWN, "hero_up": HERO_UP, "hero_side": HERO_SIDE,
 		"slime": SLIME, "wolf": WOLF, "skeleton": SKELETON, "bat": BAT, "boss": BOSS,
+		"witch": WITCH, "toad": TOAD,
 	}[name]
 	var img := Image.create(T, T, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
@@ -190,7 +228,8 @@ const TILE_NAMES := [
 	"path", "sand", "rock", "ore", "logs", "hwall", "roof", "door",
 	"bench", "fence", "bridge", "cave", "mountain", "dwall", "dfloor0", "dfloor1",
 	"stairs", "chest", "chest_open", "locked", "pillar", "torch0", "torch1", "bones",
-	"window", "stump",
+	"window", "stump", "moorgrass0", "moorgrass1", "swamp", "deadtree", "reeds", "mushroom",
+	"temple", "bog0", "bog1",
 ]
 const ATLAS_COLS := 8
 
@@ -391,6 +430,54 @@ static func _paint(p: _Painter, n: String) -> void:
 			p.dfloor(true)
 			for v in [Vector2i(4, 9), Vector2i(5, 9), Vector2i(6, 10), Vector2i(7, 10), Vector2i(10, 5), Vector2i(10, 6), Vector2i(11, 7), Vector2i(9, 12), Vector2i(10, 12)]:
 				p.px(v.x, v.y, Color("d8d0b8"))
+		"moorgrass0", "moorgrass1":
+			p.moor(n == "moorgrass1")
+		"swamp":
+			p.fill(Color("4a5e3a"))
+			p.circle(5, 5, 4, Color("3e5a50"))
+			p.circle(11, 10, 5, Color("3e5a50"))
+			p.circle(4, 12, 3, Color("3e5a50"))
+			p.speckle(Color("6a8a5a"), 10, Rect2i(0, 0, 16, 16))
+			p.rect(9, 9, 3, 1, Color("7aa08a")); p.rect(3, 4, 3, 1, Color("7aa08a"))
+		"deadtree":
+			p.moor(false)
+			p.rect(7, 5, 2, 11, Color("3a2a1e"))
+			p.rect(6, 14, 4, 2, Color("3a2a1e"))
+			for v in [Vector2i(5, 4), Vector2i(4, 3), Vector2i(3, 2), Vector2i(9, 6), Vector2i(10, 5), Vector2i(11, 4), Vector2i(12, 4), Vector2i(8, 2), Vector2i(8, 3), Vector2i(8, 4), Vector2i(6, 5), Vector2i(7, 1)]:
+				p.px(v.x, v.y, Color("3a2a1e"))
+			p.px(7, 6, Color("5a4630")); p.px(7, 9, Color("5a4630"))
+		"reeds":
+			p.moor(true)
+			for xx in [3, 6, 8, 11, 13]:
+				var top: int = 3 + (xx * 7) % 5
+				p.rect(xx, top, 1, 15 - top, Color("7a8a3a"))
+				p.rect(xx, top, 1, 2, Color("6a3a1a"))
+		"mushroom":
+			p.moor(false)
+			for v in [Vector2i(5, 10), Vector2i(10, 8), Vector2i(8, 12)]:
+				p.rect(v.x, v.y + 1, 1, 3, Color("e8e0c8"))
+				p.rect(v.x - 2, v.y - 1, 5, 2, Color("a03ad0"))
+				p.rect(v.x - 1, v.y - 2, 3, 1, Color("a03ad0"))
+				p.px(v.x - 1, v.y - 1, Color("f4f0e8"))
+				p.px(v.x + 1, v.y, Color("f4f0e8"))
+		"temple":
+			p.fill(Color("5a6a5a"))
+			p.speckle(Color("4a7a3a"), 20, Rect2i(0, 0, 16, 16))
+			p.rect(2, 2, 12, 14, Color("1a1424"))
+			p.rect(3, 3, 10, 13, Color("0a0810"))
+			for i in 3:
+				p.rect(4, 8 + i * 3, 8, 1, Color("3a3a44").lightened(i * 0.1))
+			p.rect(2, 1, 12, 2, Color("7a8a7a"))
+			p.px(5, 2, Color("6aaa4a")); p.px(10, 1, Color("6aaa4a"))
+		"bog0", "bog1":
+			p.fill(Color("2a4a3a"))
+			p.speckle(Color("24403a"), 20, Rect2i(0, 0, 16, 16))
+			var f2 := 0 if n == "bog0" else 1
+			for yy in [4, 11]:
+				var off2: int = (yy * 5 + f2 * 3) % 12
+				for xx in range(3):
+					p.px((off2 + xx) % 16, yy, Color("4a7a5a"))
+			p.px(6 + f2 * 3, 8, Color("6a9a6a"))
 		"stump":
 			p.grass(2)
 			p.circle(8, 10, 4, Color("4a2a12"))
@@ -446,6 +533,13 @@ class _Painter:
 				var y := rng.randi() % 14 + 1
 				px(x, y, Color("f4f0e8") if i % 2 == 0 else Color("f0d050"))
 		rng = saved
+
+	func moor(alt: bool) -> void:
+		fill(Color("4a6a3a"))
+		speckle(Color("3c5a30"), 16, Rect2i(0, 0, 16, 16))
+		speckle(Color("5a7a44"), 10, Rect2i(0, 0, 16, 16))
+		if alt:
+			speckle(Color("6a5a3a"), 6, Rect2i(0, 0, 16, 16))
 
 	func mountain() -> void:
 		fill(Color("7a6a5a"))

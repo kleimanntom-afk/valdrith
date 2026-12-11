@@ -48,6 +48,8 @@ func _impact(direct_hit: Node = null) -> void:
 				e.take_hit(dmg * 0.5, (e.position - position).normalized() * 80.0)
 	elif kind == "bone":
 		main.fx.burst(position, Color("e8e0c8"), 4)
+	elif kind == "poison" or kind == "orb":
+		main.fx.burst(position, Color("90e060") if kind == "poison" else Color("a0f0ff"), 5)
 	queue_free()
 
 
@@ -66,6 +68,13 @@ func _draw() -> void:
 			draw_circle(Vector2.ZERO, r, Color("e86a20"))
 			draw_circle(Vector2.ZERO, r * 0.6, Color("ffd040"))
 			draw_circle(Vector2.ZERO, r * 0.25, Color.WHITE)
+		"poison":
+			draw_circle(Vector2.ZERO, 3.5, Color("1a1424"))
+			draw_circle(Vector2.ZERO, 2.6, Color("90e060"))
+			draw_circle(Vector2(-0.8, -0.8), 1.0, Color("e0ffc0"))
+		"orb":
+			draw_circle(Vector2.ZERO, 5.0, Color(0.6, 0.95, 1.0, 0.25))
+			draw_circle(Vector2.ZERO, 2.5, Color("a0f0ff"))
 		"bone":
 			draw_set_transform(Vector2.ZERO, t * 14.0, Vector2.ONE)
 			draw_rect(Rect2(-4, -1, 8, 2), Color("e8e0c8"))

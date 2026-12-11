@@ -8,9 +8,10 @@ var t := 0.0
 const LOOKS := {
 	"elder": {"h": Color("e8e8e8"), "u": Color("7a5a3a"), "U": Color("5a3a22"), "r": Color("3a6a3a"), "y": Color("c8a060")},
 	"mage": {"h": Color("2a1a3a"), "u": Color("6a2a9a"), "U": Color("4a1a68"), "r": Color("e8c040"), "y": Color("60d0e8")},
+	"hermit": {"h": Color("8a8a8a"), "u": Color("4a6a3a"), "U": Color("3a4a2a"), "r": Color("6a4a2a"), "y": Color("a03ad0")},
 	"smith": {"h": Color("3a2a1a"), "u": Color("6a6a76"), "U": Color("3a3a44"), "r": Color("8a5a2a"), "y": Color("3a3a44"), "s": Color("d8a070")},
 }
-const NAMES := {"elder": "Ältester Bertolt", "mage": "Ysara die Weberin", "smith": "Schmied Hagen"}
+const NAMES := {"hermit": "Einsiedler Corvin", "elder": "Ältester Bertolt", "mage": "Ysara die Weberin", "smith": "Schmied Hagen"}
 
 
 func setup(id: String) -> void:
@@ -45,9 +46,13 @@ func dialog() -> Array:
 	var f := Game.flags
 	match npc_id:
 		"elder":
+			if f.get("boss2_dead", false):
+				return ["Zwei Splitter vereint! Ich spüre, wie das Land aufatmet.",
+					"Drei Splitter fehlen noch. Man munkelt von den eisigen Höhen jenseits der Berge... Doch das ist eine Geschichte für ein anderes Kapitel."]
 			if f.get("boss_dead", false):
 				return ["Du hast Morgrath bezwungen! Ganz Hollerbrunn steht in deiner Schuld.",
-					"Der Splitter leuchtet... Vier weitere sind über Valdrith verstreut. Doch das ist eine Geschichte für ein anderes Kapitel."]
+					"Doch der Splitter regt sich und zeigt nach Süden: ins Nebelmoor, hinter dem Südtor des Dorfes.",
+					"Dort soll ein alter Tempel im Sumpf versunken sein. Der Einsiedler Corvin kennt das Moor wie kein anderer."]
 			if not f.get("quest", false):
 				f["quest"] = true
 				return ["Willkommen in Hollerbrunn, Wanderer.",
@@ -81,4 +86,18 @@ func dialog() -> Array:
 			return ["Ich bin Ysara. Ich webe die Fäden der Magie.",
 				"Bring mir 3 Blaukräuter, dann lehre ich dich den Feuerball. Sie wachsen im Wald und auf den Wiesen.",
 				"Du hast %d von 3." % Game.inv["kraeuter"]]
+		"hermit":
+			if f.get("moorstiefel", false):
+				return ["Mit den Moorstiefeln trägt dich der flache Sumpf. Der Tempel liegt im Südosten auf der Insel.",
+					"Hüte dich vor Ulgra. Sie verschwindet und taucht plötzlich hinter dir wieder auf."]
+			if Game.inv.get("pilze", 0) >= 5:
+				Game.inv["pilze"] -= 5
+				f["moorstiefel"] = true
+				Game.play_sfx("victory", 0.0)
+				return ["Fünf Moorpilze! Daraus koche ich mir einen Wintervorrat.",
+					"Hier, nimm meine alten MOORSTIEFEL. Damit kannst du durch flaches Sumpfwasser waten.",
+					"Der versunkene Tempel liegt auf der Insel im Südosten. Dort haust Ulgra, die Moorhexe."]
+			return ["Besuch? Hier draußen? Ich bin Corvin. Seit Jahren lebe ich im Nebelmoor.",
+				"Die Insel im Südosten erreichst du nur durch den Sumpf. Mit nackten Füßen versinkst du darin.",
+				"Bring mir 5 Moorpilze, die violetten. Dann gebe ich dir meine Moorstiefel. Du hast %d." % Game.inv.get("pilze", 0)]
 	return ["..."]

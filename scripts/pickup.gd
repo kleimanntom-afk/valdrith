@@ -45,6 +45,11 @@ func _draw() -> void:
 			for i in 3:
 				draw_line(Vector2(-4, 3 - i * 2), Vector2(4, -3 - i * 2 + 2), Color("c8a060"), 1.0)
 			draw_line(Vector2(2, -3), Vector2(4, -3), Color("d0d8e0"), 2.0)
+		"pilze":
+			draw_rect(Rect2(-0.5, -1, 1, 4), Color("e8e0c8"))
+			draw_rect(Rect2(-3, -3, 6, 2), Color("a03ad0"))
+			draw_rect(Rect2(-2, -4, 4, 1), Color("a03ad0"))
+			draw_rect(Rect2(-1, -3, 1, 1), Color.WHITE)
 		"splitter":
 			var pts := PackedVector2Array([Vector2(0, -8), Vector2(5, -1), Vector2(0, 6), Vector2(-5, -1)])
 			draw_colored_polygon(pts, Color("60d0e8"))

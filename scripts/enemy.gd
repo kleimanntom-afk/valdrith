@@ -5,6 +5,8 @@ const TYPES := {
 	"slime": {"hp": 10.0, "speed": 40.0, "dmg": 4.0, "aggro": 90.0, "sprite": "slime", "gold": 2, "herb": 0.3, "name": "Schleim"},
 	"wolf": {"hp": 18.0, "speed": 60.0, "dmg": 6.0, "aggro": 115.0, "sprite": "wolf", "gold": 3, "herb": 0.0, "name": "Grauwolf"},
 	"skeleton": {"hp": 24.0, "speed": 34.0, "dmg": 7.0, "aggro": 130.0, "sprite": "skeleton", "gold": 5, "herb": 0.0, "name": "Gerippe"},
+	"toad": {"hp": 16.0, "speed": 55.0, "dmg": 5.0, "aggro": 110.0, "sprite": "toad", "gold": 3, "herb": 0.0, "name": "Moorkröte"},
+	"wisp": {"hp": 10.0, "speed": 45.0, "dmg": 4.0, "aggro": 150.0, "sprite": "", "gold": 2, "herb": 0.0, "name": "Irrlicht"},
 	"bat": {"hp": 7.0, "speed": 56.0, "dmg": 3.0, "aggro": 140.0, "sprite": "bat", "gold": 1, "herb": 0.0, "name": "Gruftflatterer"},
 }
 
@@ -22,7 +24,8 @@ func setup(k: String) -> void:
 	cfg = TYPES[k]
 	max_hp = cfg["hp"]
 	hp = max_hp
-	tex = Art.sprite(cfg["sprite"])
+	if cfg["sprite"] != "":
+		tex = Art.sprite(cfg["sprite"])
 	radius = 5.0
 	state_t = randf() * 1.5
 	add_to_group("enemies")
@@ -40,7 +43,7 @@ func _process(delta: float) -> void:
 	var speed: float = cfg["speed"]
 	var moving := true
 	match kind:
-		"slime":
+		"slime", "toad":
 			if state_t <= 0.0:
 				state_t = randf_range(0.9, 1.4)
 				move_t = 0.45
@@ -48,7 +51,13 @@ func _process(delta: float) -> void:
 			move_t -= delta
 			moving = move_t > 0.0
 			bob = -sin(clampf(move_t / 0.45, 0.0, 1.0) * PI) * 4.0 if moving else 0.0
-		"bat":
+			if kind == "toad" and not moving and d < 100.0 and throw_cd <= 0.0:
+				throw_cd = randf_range(2.0, 3.2)
+				main.spawn_projectile("poison", position, to_p.normalized() * 95.0, 5.0, "enemy", "")
+		"bat", "wisp":
+			if kind == "wisp" and d < 110.0 and throw_cd <= 0.0:
+				throw_cd = randf_range(2.5, 3.5)
+				main.spawn_projectile("orb", position, to_p.normalized() * 80.0, 4.0, "enemy", "")
 			if state_t <= 0.0:
 				state_t = 0.3
 				var jitter := Vector2.from_angle(randf() * TAU) * 0.9
@@ -89,7 +98,8 @@ func take_hit(dmg: float, kb: Vector2, crit := false) -> void:
 
 func die() -> void:
 	Game.play_sfx("enemy_die")
-	main.fx.burst(position, Color("e8e0c8") if kind == "skeleton" else Color("78c850") if kind == "slime" else Color("9090a0"), 12)
+	var bc := {"skeleton": Color("e8e0c8"), "slime": Color("78c850"), "toad": Color("78c850"), "wisp": Color("a0f0ff")}
+	main.fx.burst(position, bc.get(kind, Color("9090a0")), 12)
 	var g: int = cfg["gold"]
 	if randf() < 0.7:
 		main.spawn_pickup("gold", randi_range(1, g), position)
@@ -97,13 +107,22 @@ func die() -> void:
 		main.spawn_pickup("kraeuter", 1, position + Vector2(4, 0))
 	if randf() < 0.08:
 		main.spawn_pickup("trank", 1, position + Vector2(-4, 0))
+	if kind == "toad" and randf() < 0.35:
+		main.spawn_pickup("pilze", 1, position + Vector2(4, 4))
 	if kind == "skeleton" and randf() < 0.4:
 		main.spawn_pickup("pfeile", 3, position + Vector2(0, 4))
 	queue_free()
 
 
 func _draw() -> void:
-	draw_sprite()
+	if kind == "wisp":
+		var r := 4.0 + sin(anim * 8.0) * 0.8
+		var c := Color(1.0, 0.4, 0.4) if flash > 0.0 else Color("a0f0ff")
+		draw_circle(Vector2(0, bob), r * 2.2, Color(c.r, c.g, c.b, 0.18))
+		draw_circle(Vector2(0, bob), r, c)
+		draw_circle(Vector2(0, bob), r * 0.45, Color.WHITE)
+	else:
+		draw_sprite()
 	if hp < max_hp:
 		draw_rect(Rect2(-7, -15, 14, 2), Color(0, 0, 0, 0.6))
 		draw_rect(Rect2(-7, -15, 14.0 * hp / max_hp, 2), Color("e04040"))

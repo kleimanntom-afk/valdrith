@@ -10,14 +10,12 @@ var camera: Camera2D
 var hud: Hud
 var tint: CanvasModulate
 var player: Player
-var boss: Boss
+var boss: Entity
 var map_name := ""
 var npcs: Array = []
 var on_trigger := true
 var shake_amt := 0.0
 var tile_hits := {}
-var cave_pos := Vector2i(54, 10)
-var stairs_pos := Vector2i(6, 30)
 
 
 func _ready() -> void:
@@ -51,6 +49,37 @@ func _ready() -> void:
 
 
 # ------------------------------------------------------------------ maps
+const MAPS := {
+	"overworld": {"base": ".", "music": "music_overworld", "tint": Color(1, 1, 1), "title": "Hollerbrunn-Tal"},
+	"dungeon": {"base": "_", "music": "music_dungeon", "tint": Color(0.82, 0.78, 0.92), "title": "Gruft von Morvenhall"},
+	"moor": {"base": ",", "music": "music_overworld", "tint": Color(0.82, 0.92, 0.82), "title": "Nebelmoor"},
+	"temple": {"base": "_", "music": "music_dungeon", "tint": Color(0.72, 0.9, 0.78), "title": "Versunkener Tempel"},
+}
+## trigger tile per map -> [target map, spawn id]
+const EXITS := {
+	"overworld": {"C": ["dungeon", "stairs"], "Z": ["moor", "north"]},
+	"dungeon": {"U": ["overworld", "cave"]},
+	"moor": {"Y": ["overworld", "south"], "Q": ["temple", "stairs"]},
+	"temple": {"U": ["moor", "temple"]},
+}
+## spawn id -> [tile char to look for, tile offset]
+const SPAWNS := {
+	"cave": ["C", Vector2(0, 1)], "south": ["Z", Vector2(0.5, -1.2)], "stairs": ["U", Vector2(0.5, -1.2)],
+	"north": ["Y", Vector2(0.5, 2)], "temple": ["Q", Vector2(0, 1.2)],
+}
+
+
+func _map_text(n: String) -> String:
+	match n:
+		"dungeon":
+			return Maps.DUNGEON
+		"moor":
+			return Maps.MOOR
+		"temple":
+			return Maps.TEMPLE
+	return Maps.OVERWORLD
+
+
 func load_map(n: String, spawn: String) -> void:
 	for c in entities.get_children():
 		c.queue_free()
@@ -60,24 +89,23 @@ func load_map(n: String, spawn: String) -> void:
 	fx.clear()
 	tile_hits.clear()
 	map_name = n
-	var markers: Array
-	if n == "overworld":
-		markers = world.load_text(Maps.OVERWORLD, ".")
-		tint.color = Color.WHITE
-		Game.play_music("music_overworld")
-	else:
-		markers = world.load_text(Maps.DUNGEON, "_")
-		tint.color = Color(0.82, 0.78, 0.92)
-		Game.play_music("music_dungeon")
-		if Game.flags.get("door_open", false):
-			for y in world.h:
-				for x in world.w:
-					if world.get_c(x, y) == "L":
-						world.set_c(x, y, "_")
-		for k in Game.flags.keys():
-			if str(k).begins_with("chest_"):
-				var parts := str(k).split("_")
+	var info: Dictionary = MAPS[n]
+	var markers: Array = world.load_text(_map_text(n), info["base"])
+	tint.color = info["tint"]
+	Game.play_music(info["music"])
+	if Game.flags.get("door_open_" + n, false) or (n == "dungeon" and Game.flags.get("door_open", false)):
+		for y in world.h:
+			for x in world.w:
+				if world.get_c(x, y) == "L":
+					world.set_c(x, y, "_")
+	for k in Game.flags.keys():
+		var ks := str(k)
+		if ks.begins_with("chest_"):
+			var parts := ks.split("_")
+			if parts.size() == 3 and n == "dungeon":
 				world.set_c(int(parts[1]), int(parts[2]), "O")
+			elif parts.size() == 4 and parts[1] == n:
+				world.set_c(int(parts[2]), int(parts[3]), "O")
 	player = Player.new()
 	player.main = self
 	var start := Vector2.ZERO
@@ -94,25 +122,33 @@ func load_map(n: String, spawn: String) -> void:
 				spawn_enemy("skeleton", pos)
 			"v":
 				spawn_enemy("bat", pos)
+			"f":
+				spawn_enemy("toad", pos)
+			"i":
+				spawn_enemy("wisp", pos)
 			"B":
-				if not Game.flags.get("boss_dead", false):
+				if n == "dungeon" and not Game.flags.get("boss_dead", false):
 					boss = Boss.new()
+				elif n == "temple" and not Game.flags.get("boss2_dead", false):
+					boss = Witch.new()
+				if boss != null:
 					boss.main = self
 					boss.position = pos
 					entities.add_child(boss)
-			"1", "2", "3":
+			"1", "2", "3", "4":
 				var npc := Npc.new()
 				npc.main = self
-				npc.setup({"1": "smith", "2": "mage", "3": "elder"}[m["c"]])
+				npc.setup({"1": "smith", "2": "mage", "3": "elder", "4": "hermit"}[m["c"]])
 				npc.position = pos
 				entities.add_child(npc)
 				npcs.append(npc)
-	if spawn == "cave":
-		start = Vector2(cave_pos.x * T + 8, (cave_pos.y + 1) * T + 10)
-		player.facing = Vector2.DOWN
-	elif spawn == "stairs":
-		start = Vector2(stairs_pos.x * T + 16, (stairs_pos.y - 1) * T + 6)
-		player.facing = Vector2.UP
+	if SPAWNS.has(spawn):
+		var sp: Array = SPAWNS[spawn]
+		var found := _find_tile(sp[0])
+		if found.x >= 0:
+			var off: Vector2 = sp[1]
+			start = Vector2((found.x + 0.5 + off.x) * T, (found.y + 0.5 + off.y) * T)
+		player.facing = Vector2.UP if off_is_up(sp[1]) else Vector2.DOWN
 	player.position = start
 	entities.add_child(player)
 	on_trigger = true
@@ -123,8 +159,21 @@ func load_map(n: String, spawn: String) -> void:
 	camera.limit_bottom = int(sz.y)
 	camera.position = player.position
 	camera.reset_smoothing()
-	hud.banner("Hollerbrunn-Tal" if n == "overworld" else "Gruft von Morvenhall")
+	hud.banner(info["title"])
+	Game.flags["last_map"] = n
 	Game.save_game()
+
+
+func off_is_up(v: Vector2) -> bool:
+	return v.y < 0.0
+
+
+func _find_tile(ch: String) -> Vector2i:
+	for y in world.h:
+		for x in world.w:
+			if world.get_c(x, y) == ch:
+				return Vector2i(x, y)
+	return Vector2i(-1, -1)
 
 
 func spawn_enemy(kind: String, pos: Vector2) -> Enemy:
@@ -202,18 +251,17 @@ func _process(delta: float) -> void:
 func _check_tile_under_player() -> void:
 	var t := world.tile_at(player.position)
 	var c := world.get_c(t.x, t.y)
-	if c == "h":
-		world.set_c(t.x, t.y, ".")
-		Game.add_item("kraeuter", 1)
+	if c == "h" or c == "m":
+		world.set_c(t.x, t.y, world.base)
+		Game.add_item("kraeuter" if c == "h" else "pilze", 1)
 		Game.play_sfx("pickup")
-	var trig := c == "C" or c == "U"
+	var exits: Dictionary = EXITS.get(map_name, {})
+	var trig := exits.has(c)
 	if trig and not on_trigger:
 		on_trigger = true
 		Game.play_sfx("door")
-		if c == "C":
-			load_map("dungeon", "stairs")
-		else:
-			load_map("overworld", "cave")
+		var ex: Array = exits[c]
+		load_map(ex[0], ex[1])
 		return
 	if not trig:
 		on_trigger = false
@@ -251,7 +299,7 @@ func do_interact() -> void:
 				return
 			"c", "K":
 				world.set_c(t.x, t.y, "O")
-				Game.flags["chest_%d_%d" % [t.x, t.y]] = true
+				Game.flags["chest_%s_%d_%d" % [map_name, t.x, t.y]] = true
 				Game.play_sfx("chest", 0.0)
 				if c == "K":
 					Game.add_item("schluessel", 1)
@@ -265,7 +313,7 @@ func do_interact() -> void:
 			"L":
 				if Game.inv["schluessel"] > 0:
 					Game.inv["schluessel"] -= 1
-					Game.flags["door_open"] = true
+					Game.flags["door_open_" + map_name] = true
 					for y in world.h:
 						for x in world.w:
 							if world.get_c(x, y) == "L":
@@ -324,26 +372,35 @@ func _on_skill_gained(s: String, amount: float, value: float) -> void:
 	hud.add_toast("%s +%.1f  (%.1f)" % [Game.SKILL_NAMES[s], amount, value], Color("ffe080"))
 
 
-func boss_intro(b: Boss) -> void:
+func boss_intro(b: Entity) -> void:
 	Game.play_sfx("roar", 0.0)
 	Game.play_music("music_dungeon", 1.25)
 	shake(4.0)
-	hud.show_dialog("Morgrath", ["Wer wagt es, meinen Schlaf zu stören?",
-		"Der Splitter der Krone gehört MIR. Deine Knochen werden meine Gruft schmücken!"])
+	if b is Witch:
+		hud.show_dialog("Ulgra", ["Hihihi... Frisches Fleisch für meinen Sumpf!",
+			"Morgrath war ein Narr. Mein Splitter bleibt hier unten, bei mir und meinen Irrlichtern!"])
+	else:
+		hud.show_dialog("Morgrath", ["Wer wagt es, meinen Schlaf zu stören?",
+			"Der Splitter der Krone gehört MIR. Deine Knochen werden meine Gruft schmücken!"])
 
 
 func boss_defeated() -> void:
 	Game.play_music("music_dungeon", 1.0)
-	Game.toast.emit("Morgrath zerfällt zu Staub!", Color("ffe080"))
+	Game.toast.emit("Ulgra vergeht in grünem Nebel!" if map_name == "temple" else "Morgrath zerfällt zu Staub!", Color("ffe080"))
 	Game.save_game()
 
 
 func shard_collected() -> void:
 	Game.play_sfx("victory", 0.0)
 	Game.save_game()
-	hud.show_dialog("Kronensplitter", ["Du hältst den ersten Splitter der Krone von Valdrith in Händen. Er pulsiert in kaltem Licht.",
-		"KAPITEL 1 ABGESCHLOSSEN! Kehre zum Ältesten Bertolt nach Hollerbrunn zurück.",
-		"Du kannst weiterspielen und deine Fähigkeiten verbessern."])
+	if Game.inv["splitter"] >= 2:
+		hud.show_dialog("Kronensplitter", ["Der zweite Splitter! Als er den ersten berührt, verschmelzen beide mit einem hellen Klang.",
+			"KAPITEL 2 ABGESCHLOSSEN! Bring Bertolt die Nachricht nach Hollerbrunn.",
+			"Du kannst weiterspielen und deine Fähigkeiten verbessern."])
+	else:
+		hud.show_dialog("Kronensplitter", ["Du hältst den ersten Splitter der Krone von Valdrith in Händen. Er pulsiert in kaltem Licht.",
+			"KAPITEL 1 ABGESCHLOSSEN! Kehre zum Ältesten Bertolt nach Hollerbrunn zurück.",
+			"Du kannst weiterspielen und deine Fähigkeiten verbessern."])
 
 
 func player_died() -> void:

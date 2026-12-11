@@ -3,8 +3,8 @@ extends Node2D
 ## Tile map storage, rendering and collision.
 
 const T := 16
-const SOLID := "TR~oxHrDWFM#cOLPtIK"
-const MARKERS := "@ewkvB123"
+const SOLID := "TR~oxHrDWFM#cOLPtIKdq"
+const MARKERS := "@ewkvB1234fi"
 
 var w := 0
 var h := 0
@@ -53,7 +53,10 @@ func tile_at(p: Vector2) -> Vector2i:
 
 
 func is_solid(x: int, y: int) -> bool:
-	return SOLID.contains(get_c(x, y))
+	var c := get_c(x, y)
+	if c == "%":
+		return not Game.flags.get("moorstiefel", false)
+	return SOLID.contains(c)
 
 
 func blocked(p: Vector2, r: float) -> bool:
@@ -106,6 +109,14 @@ func _tile_name(c: String, x: int, y: int) -> String:
 		"P": return "pillar"
 		"t": return "torch0" if int(anim_t * 5.0 + x) % 2 == 0 else "torch1"
 		"g": return "bones"
+		",": return "moorgrass1" if absi(hsh) % 5 == 0 else "moorgrass0"
+		"%": return "swamp"
+		"d": return "deadtree"
+		"j": return "reeds"
+		"m": return "mushroom"
+		"Q": return "temple"
+		"q": return "bog0" if int(anim_t * 1.5 + (x + y) * 0.3) % 2 == 0 else "bog1"
+		"Z", "Y": return "path"
 	return "grass0"
 
 

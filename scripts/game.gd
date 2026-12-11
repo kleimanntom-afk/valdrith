@@ -11,7 +11,7 @@ const SKILL_NAMES := {
 }
 const ITEM_NAMES := {
 	"gold": "Gold", "holz": "Holz", "kraeuter": "Kräuter", "erz": "Erz",
-	"pfeile": "Pfeile", "trank": "Heiltränke", "schluessel": "Schlüssel", "splitter": "Kronensplitter",
+	"pfeile": "Pfeile", "trank": "Heiltränke", "schluessel": "Schlüssel", "splitter": "Kronensplitter", "pilze": "Moorpilze",
 }
 const RECIPES := [
 	{"id": "pfeile", "name": "Pfeile schnitzen", "cost": {"holz": 1}},
@@ -53,7 +53,7 @@ func _ready() -> void:
 
 func reset_state() -> void:
 	skills = {"schwert": 5.0, "bogen": 2.0, "magie": 0.0, "handwerk": 0.0, "zaehigkeit": 0.0}
-	inv = {"gold": 0, "holz": 0, "kraeuter": 0, "erz": 0, "pfeile": 15, "trank": 2, "schluessel": 0, "splitter": 0}
+	inv = {"gold": 0, "holz": 0, "kraeuter": 0, "erz": 0, "pfeile": 15, "trank": 2, "schluessel": 0, "splitter": 0, "pilze": 0}
 	flags = {}
 	weapon_bonus = 0
 	hp = max_hp()

@@ -1,0 +1,150 @@
+class_name Witch
+extends Entity
+## Ulgra, die Moorhexe – end boss of the Versunkener Tempel.
+
+var active := false
+var phase := 1
+var mode := "float"
+var mode_t := 2.0
+var anim := 0.0
+var next_attack := 0
+var alpha := 1.0
+var orbit := 1.0
+var display_name := "Ulgra, die Moorhexe"
+
+
+func _ready() -> void:
+	max_hp = 320.0
+	hp = max_hp
+	radius = 9.0
+	draw_scale = 2.0
+	tex = Art.sprite("witch")
+	add_to_group("enemies")
+
+
+func _process(delta: float) -> void:
+	tick_common(delta)
+	anim += delta
+	var p: Player = main.player
+	var to_p := p.position - position
+	var d := to_p.length()
+	if not active:
+		if d < 120.0:
+			active = true
+			main.boss_intro(self)
+		queue_redraw()
+		return
+	mode_t -= delta
+	bob = sin(anim * 3.0) * 3.0 - 4.0
+	match mode:
+		"float":
+			# keep distance and circle around the player
+			var want := to_p.normalized() * (d - 70.0) * 0.8
+			var side := to_p.normalized().orthogonal() * orbit * (30.0 if phase == 1 else 45.0)
+			if move((want + side + knock) * delta):
+				orbit = -orbit
+			if mode_t <= 0.0:
+				_pick_attack()
+		"vanish":
+			alpha = clampf(mode_t / 0.4, 0.0, 1.0)
+			if mode_t <= 0.0:
+				_reappear()
+		"appear":
+			alpha = 1.0 - clampf(mode_t / 0.3, 0.0, 1.0)
+			if mode_t <= 0.0:
+				alpha = 1.0
+				_ring()
+				mode = "float"
+				mode_t = 1.8 if phase == 1 else 1.2
+		"cast":
+			if mode_t <= 0.0:
+				mode = "float"
+				mode_t = 1.8 if phase == 1 else 1.2
+	flip = to_p.x < 0.0
+	if alpha > 0.5 and d < radius + p.radius + 3.0:
+		p.take_damage(8.0, to_p.normalized())
+	queue_redraw()
+
+
+func _pick_attack() -> void:
+	next_attack += 1
+	if phase == 2 and next_attack % 4 == 0 and main.count_enemies() < 5:
+		mode = "cast"
+		mode_t = 0.8
+		for i in 2:
+			var off := Vector2.from_angle(randf() * TAU) * 24.0
+			main.spawn_enemy("wisp", position + off)
+			main.fx.burst(position + off, Color("a0f0ff"), 12)
+		Game.play_sfx("roar", 0.3)
+		return
+	if next_attack % 3 == 0 or (phase == 2 and next_attack % 2 == 0):
+		mode = "vanish"
+		mode_t = 0.4
+		Game.play_sfx("fireball", 0.3)
+		return
+	mode = "cast"
+	mode_t = 0.6
+	var p: Player = main.player
+	var base := (p.position - position).angle()
+	var n := 3 if phase == 1 else 5
+	for i in n:
+		var a := base + (i - (n - 1) / 2.0) * 0.28
+		main.spawn_projectile("poison", position + Vector2(0, -6), Vector2.from_angle(a) * 120.0, 6.0, "enemy", "")
+	Game.play_sfx("arrow", 0.2)
+
+
+func _reappear() -> void:
+	var p: Player = main.player
+	for i in 20:
+		var cand := p.position + Vector2.from_angle(randf() * TAU) * randf_range(55.0, 100.0)
+		if not main.world.blocked(cand, radius + 2.0):
+			position = cand
+			break
+	mode = "appear"
+	mode_t = 0.3
+	main.fx.burst(position, Color("90e060"), 16)
+
+
+func _ring() -> void:
+	var n := 8 if phase == 1 else 12
+	var off := randf() * TAU
+	for i in n:
+		main.spawn_projectile("orb", position, Vector2.from_angle(off + TAU * i / n) * 80.0, 5.0, "enemy", "")
+
+
+func take_hit(dmg: float, kb: Vector2, crit := false) -> void:
+	if alpha < 0.5:
+		return
+	if not active:
+		active = true
+		main.boss_intro(self)
+	hp -= dmg
+	flash = 0.12
+	knock = kb * 0.3
+	Game.play_sfx("hit")
+	main.fx.text(position + Vector2(0, -30), ("%d!" if crit else "%d") % roundi(dmg), Color("ffe060") if crit else Color.WHITE)
+	if phase == 1 and hp < max_hp * 0.5:
+		phase = 2
+		Game.toast.emit("Ulgra kreischt vor Wut!", Color("a0ff80"))
+		Game.play_sfx("roar", 0.0)
+		main.shake(6.0)
+	if hp <= 0.0:
+		die()
+
+
+func die() -> void:
+	Game.play_sfx("explode")
+	main.shake(8.0)
+	for i in 4:
+		main.fx.burst(position + Vector2(randf_range(-12, 12), randf_range(-16, 8)), Color("90e060") if i % 2 == 0 else Color("a0f0ff"), 20)
+	Game.flags["boss2_dead"] = true
+	main.spawn_pickup("splitter", 1, position)
+	main.spawn_pickup("gold", 80, position + Vector2(12, 0))
+	main.boss_defeated()
+	queue_free()
+
+
+func _draw() -> void:
+	if mode == "vanish" or mode == "appear":
+		draw_circle(Vector2(0, 0), 14.0 * (1.0 - alpha) + 4.0, Color(0.5, 0.9, 0.4, 0.25))
+	draw_sprite(Color(1, 1, 1, alpha))

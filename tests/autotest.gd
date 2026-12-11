@@ -180,5 +180,66 @@ func run() -> void:
 	main.player.take_damage(50, Vector2.RIGHT)
 	await wait(0.3)
 	print("after death map ", main.map_name, " hp ", Game.hp)
+	while hud.dialog_active():
+		await tap(Vector2(240, 135))
+	# --- moor
+	tp(17, 45, Vector2.DOWN)
+	await wait(0.1)
+	tp(17, 46, Vector2.DOWN)
+	await wait(0.4)
+	print("map moor: ", main.map_name, " player ", main.player.position / 16)
+	await wait(1.0)
+	await shot("13_moor")
+	print("swamp solid w/o boots: ", main.world.is_solid(40, 33))
+	tp(9, 13, Vector2.UP)
+	main.do_interact()
+	while hud.dialog_active():
+		await tap(Vector2(240, 135))
+	Game.inv["pilze"] = 5
+	main.do_interact()
+	await shot("14_hermit")
+	while hud.dialog_active():
+		await tap(Vector2(240, 135))
+	print("boots: ", Game.flags.get("moorstiefel", false), " swamp solid: ", main.world.is_solid(40, 33))
+	tp(46, 38)
+	await wait(1.0)
+	await shot("15_island")
+	tp(48, 34, Vector2.UP)
+	await wait(0.1)
+	tp(48, 33, Vector2.UP)
+	await wait(0.4)
+	print("map temple: ", main.map_name)
+	await shot("16_temple")
+	tp(4, 13, Vector2.LEFT)
+	main.do_interact()
+	print("key2: ", Game.inv["schluessel"])
+	tp(21, 14, Vector2.UP)
+	main.do_interact()
+	print("door2 tile: ", main.world.get_c(21, 13))
+	tp(21, 8, Vector2.UP)
+	await wait(0.3)
+	while hud.dialog_active():
+		await tap(Vector2(240, 135))
+	await wait(3.0)
+	await shot("17_witch")
+	var w = main.boss
+	guard = 0
+	while is_instance_valid(w) and guard < 2000:
+		guard += 1
+		Game.hp = Game.max_hp()
+		main.player.position = w.position + Vector2(0, 16)
+		main.player.facing = Vector2.UP
+		main.player.attack_cd = 0
+		main.do_attack()
+		await wait(0.05)
+	print("witch dead: ", Game.flags.get("boss2_dead", false), " after ", guard)
+	await wait(0.5)
+	for p2 in main.entities.get_children():
+		if p2 is Pickup:
+			main.player.position = p2.position
+			await wait(0.1)
+	await wait(0.3)
+	await shot("18_victory2")
+	print("splitter: ", Game.inv["splitter"])
 	print("AUTOTEST DONE")
 	get_tree().quit()
