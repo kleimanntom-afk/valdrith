@@ -12,8 +12,29 @@ var next_attack := 0
 var display_name := "Morgrath, der Knochenfürst"
 
 
+const VARIANTS := {
+	"kaldor": {"name": "Kaldor, der Frostwächter", "hp": 480.0, "tint": Color(0.65, 0.85, 1.3), "flag": "boss3_dead", "drop": "frostklinge", "gold": 120},
+	"zirra": {"name": "Zirra, die Sandseherin", "hp": 560.0, "tint": Color(1.25, 1.0, 0.65), "flag": "boss4_dead", "drop": "sonnenamulett", "gold": 150},
+	"schatten": {"name": "Der Schattenkönig", "hp": 800.0, "tint": Color(0.55, 0.45, 0.8), "flag": "boss5_dead", "drop": "schattenplatte", "gold": 250},
+}
+var variant := ""
+var tint := Color.WHITE
+var dmg_mult := 1.0
+
+
+func set_variant(v: String) -> void:
+	variant = v
+	var d: Dictionary = VARIANTS[v]
+	display_name = d["name"]
+	tint = d["tint"]
+	dmg_mult = 1.0 + (d["hp"] - 400.0) / 500.0
+	set_meta("hp_override", d["hp"])
+
+
 func _ready() -> void:
 	max_hp = 260.0
+	if has_meta("hp_override"):
+		max_hp = get_meta("hp_override")
 	hp = max_hp
 	radius = 10.0
 	draw_scale = 2.0
@@ -70,7 +91,7 @@ func _process(delta: float) -> void:
 	if to_p.x != 0.0:
 		flip = to_p.x < 0.0
 	if d < radius + p.radius + 4.0:
-		p.take_damage(10.0 if mode == "charge" else 7.0, to_p.normalized())
+		p.take_damage((10.0 if mode == "charge" else 7.0) * dmg_mult, to_p.normalized())
 	queue_redraw()
 
 
@@ -112,7 +133,7 @@ func take_hit(dmg: float, kb: Vector2, crit := false) -> void:
 	main.fx.text(position + Vector2(0, -30), ("%d!" if crit or mult > 1.0 else "%d") % roundi(dmg * mult), Color("ffe060") if crit or mult > 1.0 else Color.WHITE)
 	if phase == 1 and hp < max_hp * 0.5:
 		phase = 2
-		Game.toast.emit("Morgrath rast vor Zorn!", Color("ff6060"))
+		Game.toast.emit(display_name.split(",")[0] + " rast vor Zorn!", Color("ff6060"))
 		Game.play_sfx("roar", 0.0)
 		main.shake(6.0)
 	if hp <= 0.0:
@@ -125,10 +146,11 @@ func die() -> void:
 	main.shake(8.0)
 	for i in 4:
 		main.fx.burst(position + Vector2(randf_range(-12, 12), randf_range(-16, 8)), Color("e8e0c8") if i % 2 == 0 else Color("a060ff"), 20)
-	Game.flags["boss_dead"] = true
+	var vd: Dictionary = VARIANTS.get(variant, {"flag": "boss_dead", "drop": "ring_leben", "gold": 50})
+	Game.flags[vd["flag"]] = true
 	main.spawn_pickup("splitter", 1, position)
-	main.spawn_pickup("gold", 50, position + Vector2(12, 0))
-	main.spawn_pickup("ring_leben", 1, position + Vector2(-12, 0))
+	main.spawn_pickup("gold", vd["gold"], position + Vector2(12, 0))
+	main.spawn_pickup(vd["drop"], 1, position + Vector2(-12, 0))
 	main.boss_defeated()
 	queue_free()
 
@@ -140,4 +162,4 @@ func _draw() -> void:
 		for i in 3:
 			var a := anim * 4.0 + TAU * i / 3.0
 			draw_circle(Vector2(cos(a) * 10.0, -30 + sin(a) * 3.0), 1.5, Color("ffe060"))
-	draw_sprite()
+	draw_sprite(tint)

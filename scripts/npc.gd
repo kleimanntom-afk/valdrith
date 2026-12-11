@@ -10,9 +10,13 @@ const LOOKS := {
 	"mage": {"h": Color("2a1a3a"), "u": Color("6a2a9a"), "U": Color("4a1a68"), "r": Color("e8c040"), "y": Color("60d0e8")},
 	"merchant": {"h": Color("c87a30"), "u": Color("c8a040"), "U": Color("6a4a22"), "r": Color("3a8a3a"), "y": Color("8a5a2a")},
 	"hermit": {"h": Color("8a8a8a"), "u": Color("4a6a3a"), "U": Color("3a4a2a"), "r": Color("6a4a2a"), "y": Color("a03ad0")},
+	"hild": {"h": Color("d8d0c0"), "u": Color("5a6a80"), "U": Color("3a4458"), "r": Color("8a5a2a"), "y": Color("3a3a44"), "s": Color("e8c0a0")},
+	"omarin": {"h": Color("f0e8d8"), "u": Color("c89040"), "U": Color("8a5a20"), "r": Color("a02a2a"), "y": Color("e8c040"), "s": Color("a06a40")},
+	"elva": {"h": Color("c86a30"), "u": Color("3a6a3a"), "U": Color("2a4a2a"), "r": Color("6a4a2a"), "y": Color("8a5a2a")},
+	"reinhold": {"h": Color("5a5a5a"), "u": Color("a0a8b8"), "U": Color("6a7080"), "r": Color("8a2a2a"), "y": Color("d0c040")},
 	"smith": {"h": Color("3a2a1a"), "u": Color("6a6a76"), "U": Color("3a3a44"), "r": Color("8a5a2a"), "y": Color("3a3a44"), "s": Color("d8a070")},
 }
-const NAMES := {"merchant": "Krämerin Lotte", "hermit": "Einsiedler Corvin", "elder": "Ältester Bertolt", "mage": "Ysara die Weberin", "smith": "Schmied Hagen"}
+const NAMES := {"hild": "Schmiedin Hild", "omarin": "Omarin der Händler", "elva": "Jägerin Elva", "reinhold": "Waffenmeister Reinhold", "merchant": "Krämerin Lotte", "hermit": "Einsiedler Corvin", "elder": "Ältester Bertolt", "mage": "Ysara die Weberin", "smith": "Schmied Hagen"}
 
 
 func setup(id: String) -> void:
@@ -47,9 +51,14 @@ func dialog() -> Array:
 	var f := Game.flags
 	match npc_id:
 		"elder":
+			var n_shards := int(Game.inv.get("splitter", 0))
+			if n_shards >= 5:
+				return ["Die Krone von Valdrith... vollständig! Ich hätte nie gedacht, dass ich diesen Tag erlebe.",
+					"Das Land ist frei. Doch Valdrith ist groß, und seine Gruften sind tief. Zieh weiter, Held, wohin du willst."]
 			if f.get("boss2_dead", false):
-				return ["Zwei Splitter vereint! Ich spüre, wie das Land aufatmet.",
-					"Drei Splitter fehlen noch. Man munkelt von den eisigen Höhen jenseits der Berge... Doch das ist eine Geschichte für ein anderes Kapitel."]
+				return ["%d Splitter vereint! Ich spüre, wie das Land aufatmet." % n_shards,
+					"Die übrigen Splitter liegen weit verstreut: bei Kaldor im ewigen Eis des Nordens, bei Zirra in der Wüste des Südens, und beim Schattenkönig.",
+					"Besuche die anderen Städte: Eisenwacht, Sandhafen, Tannfurt und Westmark. Dort weiß man mehr. Und nutze die Wegsteine zum Reisen."]
 			if f.get("boss_dead", false):
 				return ["Du hast Morgrath bezwungen! Ganz Hollerbrunn steht in deiner Schuld.",
 					"Doch der Splitter regt sich und zeigt nach Süden: ins Nebelmoor, hinter dem Südtor des Dorfes.",
@@ -87,6 +96,26 @@ func dialog() -> Array:
 			return ["Ich bin Ysara. Ich webe die Fäden der Magie.",
 				"Bring mir 3 Blaukräuter, dann lehre ich dich den Feuerball. Sie wachsen im Wald und auf den Wiesen.",
 				"Du hast %d von 3." % Game.inv["kraeuter"]]
+		"hild":
+			f["hild_talk"] = true
+			return ["Willkommen in Eisenwacht, Fremder. Hier oben überlebt nur, wer gutes Eisen trägt.",
+				"Ich schmiede Stahl und Mithril. Und tief im Eis, im Nordosten, wacht Kaldor über einen Splitter der Krone.",
+				"Seine Frostklinge ist berühmt. Wer sie ihm abnimmt, braucht keine andere Waffe mehr. Sprich mich wieder an, um zu handeln."]
+		"omarin":
+			f["omarin_talk"] = true
+			return ["Sandhafen grüßt dich! Omarin handelt mit allem, was funkelt und zaubert.",
+				"Stäbe, Roben, Amulette... Die Seherin Zirra hat sich in einer Gruft der Wüste verschanzt. Sie hütet einen Kronensplitter.",
+				"Bring mir Gold, und ich mache dich mächtig. Sprich mich wieder an, um zu handeln."]
+		"elva":
+			f["elva_talk"] = true
+			return ["Psst, du verscheuchst das Wild. Ich bin Elva, Jägerin von Tannfurt.",
+				"Ich verkaufe Bögen und Lederzeug. Felle kaufe ich dir gerne ab.",
+				"Am Wegstein mitten im Ort kannst du zu jedem Ort reisen, den du schon kennst."]
+		"reinhold":
+			f["reinhold_talk"] = true
+			return ["Westmark, das letzte Bollwerk. Ich bin Reinhold, Waffenmeister des Königs, der nicht mehr ist.",
+				"Der Schattenkönig hält den letzten Splitter. Seine Festung liegt irgendwo in den dunklen Landen.",
+				"Ohne Runen- oder Drachenstahl brauchst du gar nicht erst anzuklopfen. Sprich mich wieder an, um zu handeln."]
 		"merchant":
 			f["merchant_talk"] = true
 			return ["Willkommen in Lottes Laden! Tränke, Pfeile, Lederzeug... und für die feinen Herrschaften ein Ring des Mondes.",

@@ -229,7 +229,7 @@ const TILE_NAMES := [
 	"bench", "fence", "bridge", "cave", "mountain", "dwall", "dfloor0", "dfloor1",
 	"stairs", "chest", "chest_open", "locked", "pillar", "torch0", "torch1", "bones",
 	"window", "stump", "moorgrass0", "moorgrass1", "swamp", "deadtree", "reeds", "mushroom",
-	"temple", "bog0", "bog1", "trunk", "rock_moor",
+	"temple", "bog0", "bog1", "trunk", "rock_moor", "snow", "pine", "desert", "cactus", "cobble", "wegstein",
 ]
 const ATLAS_COLS := 8
 
@@ -540,6 +540,36 @@ static func _paint(p: _Painter, n: String) -> void:
 			p.rect(6, 7, 1, 8, Color("7a4e28"))
 			p.rect(9, 7, 1, 8, Color("3e2410"))
 			p.px(5, 14, Color("5a3618")); p.px(10, 14, Color("5a3618"))
+		"snow", "pine":
+			p.fill(Color("e4e8f0"))
+			p.speckle(Color("cdd4e2"), 16, Rect2i(0, 0, 16, 16))
+			p.speckle(Color("ffffff"), 8, Rect2i(0, 0, 16, 16))
+			if n == "pine":
+				p.circle(8, 13, 4, Color("b8c0d4"))
+				p.rect(7, 8, 2, 7, Color("4a3018"))
+		"desert", "cactus":
+			p.fill(Color("e2c482"))
+			p.speckle(Color("c8a868"), 14, Rect2i(0, 0, 16, 16))
+			p.speckle(Color("f0d898"), 8, Rect2i(0, 0, 16, 16))
+			if n == "cactus":
+				p.rect(7, 3, 3, 12, Color("3a7a3a"))
+				p.rect(4, 6, 2, 4, Color("3a7a3a"))
+				p.rect(4, 9, 3, 1, Color("3a7a3a"))
+				p.rect(11, 5, 2, 4, Color("3a7a3a"))
+				p.rect(10, 8, 2, 1, Color("3a7a3a"))
+				p.rect(8, 3, 1, 12, Color("5a9a4a"))
+		"cobble":
+			p.fill(Color("8a8490"))
+			for yy in range(0, 16, 4):
+				for xx in range(0, 16, 5):
+					p.rect((xx + (yy / 4 % 2) * 2) % 16, yy, 4, 3, Color("a29cab"))
+		"wegstein":
+			p.fill(Color("8a8490"))
+			p.rect(4, 1, 8, 15, Color("1a1424"))
+			p.rect(5, 2, 6, 13, Color("5a5a6a"))
+			p.rect(5, 2, 2, 13, Color("7a7a8a"))
+			p.rect(7, 5, 2, 6, Color("60d0e8"))
+			p.px(6, 7, Color("a0f0ff")); p.px(9, 8, Color("a0f0ff"))
 		"stump":
 			p.grass(2)
 			p.circle(8, 10, 4, Color("4a2a12"))

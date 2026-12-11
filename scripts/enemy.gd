@@ -17,11 +17,31 @@ var state_t := 0.0
 var move_t := 0.0
 var throw_cd := 2.0
 var anim := 0.0
+var level := 1
+var variant := ""
+var elite := false
+var tint := Color.WHITE
+var display_name := ""
+
+const VARIANTS := {
+	"frost": {"tint": Color(0.7, 0.85, 1.25), "prefix": "Frost"},
+	"sand": {"tint": Color(1.2, 1.0, 0.7), "prefix": "Wüsten"},
+}
 
 
-func setup(k: String) -> void:
+func setup(k: String, lvl := 1, var_name := "") -> void:
 	kind = k
-	cfg = TYPES[k]
+	level = lvl
+	variant = var_name
+	cfg = TYPES[k].duplicate()
+	var mult := 1.0 + 0.45 * (level - 1)
+	cfg["hp"] = cfg["hp"] * mult
+	cfg["dmg"] = cfg["dmg"] * (1.0 + 0.3 * (level - 1))
+	cfg["gold"] = int(cfg["gold"] * (1.0 + 0.5 * (level - 1)))
+	display_name = cfg["name"]
+	if VARIANTS.has(variant):
+		tint = VARIANTS[variant]["tint"]
+		display_name = VARIANTS[variant]["prefix"] + display_name.to_lower()
 	max_hp = cfg["hp"]
 	hp = max_hp
 	if cfg["sprite"] != "":
@@ -29,6 +49,19 @@ func setup(k: String) -> void:
 	radius = 5.0
 	state_t = randf() * 1.5
 	add_to_group("enemies")
+
+
+func make_elite() -> void:
+	elite = true
+	max_hp *= 2.5
+	hp = max_hp
+	cfg["dmg"] = cfg["dmg"] * 1.5
+	cfg["gold"] = cfg["gold"] * 4
+	cfg["speed"] = cfg["speed"] * 1.1
+	draw_scale = 1.35
+	radius = 6.5
+	tint = tint * Color(1.25, 0.85, 0.85)
+	display_name = "Elite-" + display_name
 
 
 func _process(delta: float) -> void:
@@ -109,10 +142,8 @@ func die() -> void:
 		main.spawn_pickup("trank", 1, position + Vector2(-4, 0))
 	if kind == "wolf" and randf() < 0.6:
 		main.spawn_pickup("felle", 1, position + Vector2(-3, 3))
-	var tier := 0 if main.map_name == "overworld" else (1 if main.map_name in ["dungeon", "moor"] else 2)
-	if randf() < 0.05:
-		var pool: Array = Items.LOOT[tier]
-		main.spawn_pickup(pool[randi() % pool.size()], 1, position + Vector2(0, -4))
+	if randf() < (0.5 if elite else 0.07):
+		main.spawn_pickup(Items.roll_loot(level, elite), 1, position + Vector2(0, -4))
 	if kind == "toad" and randf() < 0.35:
 		main.spawn_pickup("pilze", 1, position + Vector2(4, 4))
 	if kind == "skeleton" and randf() < 0.4:
@@ -128,7 +159,9 @@ func _draw() -> void:
 		draw_circle(Vector2(0, bob), r, c)
 		draw_circle(Vector2(0, bob), r * 0.45, Color.WHITE)
 	else:
-		draw_sprite()
+		draw_sprite(tint)
+	if elite:
+		draw_arc(Vector2(0, 4), 9.0, 0, TAU, 16, Color(1, 0.5, 0.2, 0.6), 1.0)
 	if hp < max_hp:
 		draw_rect(Rect2(-7, -15, 14, 2), Color(0, 0, 0, 0.6))
 		draw_rect(Rect2(-7, -15, 14.0 * hp / max_hp, 2), Color("e04040"))

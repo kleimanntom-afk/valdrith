@@ -27,6 +27,16 @@ const RECIPES := [
 	{"id": "langschwert", "name": "Langschwert", "skill": "schmieden", "cost": {"erz": 5, "holz": 1}, "min": 15.0},
 	{"id": "eisenschild", "name": "Eisenschild", "skill": "schmieden", "cost": {"erz": 6}, "min": 20.0},
 	{"id": "kettenhemd", "name": "Kettenhemd", "skill": "schmieden", "cost": {"erz": 8}, "min": 25.0},
+	{"id": "lederstiefel", "name": "Lederstiefel", "skill": "handwerk", "cost": {"felle": 3}, "min": 12.0},
+	{"id": "lederhandschuhe", "name": "Lederhandschuhe", "skill": "handwerk", "cost": {"felle": 2}, "min": 6.0},
+	{"id": "umhang", "name": "Umhang", "skill": "handwerk", "cost": {"felle": 3, "kraeuter": 1}, "min": 15.0},
+	{"id": "kampfstab", "name": "Kampfstab", "skill": "handwerk", "cost": {"holz": 5}, "min": 18.0},
+	{"id": "saebel:1", "name": "Stahl-Säbel", "skill": "schmieden", "cost": {"erz": 10, "holz": 2}, "min": 35.0},
+	{"id": "kettenhemd:1", "name": "Stahl-Kettenhemd", "skill": "schmieden", "cost": {"erz": 14}, "min": 45.0},
+	{"id": "visierhelm:1", "name": "Stahl-Visierhelm", "skill": "schmieden", "cost": {"erz": 10}, "min": 50.0},
+	{"id": "langschwert:2", "name": "Mithril-Langschwert", "skill": "schmieden", "cost": {"erz": 20, "holz": 3}, "min": 65.0},
+	{"id": "plattenruestung:2", "name": "Mithril-Plattenrüstung", "skill": "schmieden", "cost": {"erz": 30}, "min": 80.0},
+	{"id": "kompositbogen:2", "name": "Mithril-Kompositbogen", "skill": "handwerk", "cost": {"holz": 15, "felle": 4, "erz": 4}, "min": 70.0},
 ]
 const SAVE_PATH := "user://valdrith_save.json"
 
@@ -37,6 +47,7 @@ var hp := 40.0
 var mana := 20.0
 var weapon_bonus := 0
 var equip := {}
+var explored := PackedByteArray()
 
 var _sfx := {}
 var _sfx_players: Array[AudioStreamPlayer] = []
@@ -69,6 +80,8 @@ func reset_state() -> void:
 	skills["schwert"] = 5.0
 	skills["bogen"] = 2.0
 	equip = {"waffe": "kurzschwert", "bogen": "kurzbogen"}
+	explored = PackedByteArray()
+	explored.resize(4096)
 	inv = {"gold": 0, "holz": 0, "kraeuter": 0, "erz": 0, "pfeile": 15, "trank": 2, "schluessel": 0, "splitter": 0, "pilze": 0, "felle": 0}
 	flags = {}
 	weapon_bonus = 0
@@ -81,13 +94,20 @@ func gear_stat(stat: String) -> float:
 	var total := 0.0
 	for slot in equip:
 		var id: String = equip[slot]
-		if Items.DB.has(id):
-			total += float(Items.DB[id].get(stat, 0))
+		total += float(Items.def(id).get(stat, 0))
 	return total
 
 
 func max_hp() -> float:
 	return 40.0 + skills["zaehigkeit"] * 0.6 + gear_stat("hp")
+
+
+func crit_chance() -> float:
+	return skills["schwert"] / 300.0 + gear_stat("crit")
+
+
+func move_speed() -> float:
+	return 78.0 + gear_stat("speed")
 
 
 func max_mana() -> float:
@@ -117,7 +137,7 @@ func potion_heal() -> float:
 
 
 func spell_damage() -> float:
-	return 8.0 + skills["magie"] * 0.18
+	return 8.0 + skills["magie"] * 0.18 + gear_stat("spell") * 1.5
 
 
 func spell_cost() -> float:
@@ -130,9 +150,9 @@ func damage_taken(d: float) -> float:
 
 # ------------------------------------------------------------------ gear & trade
 func equip_item(id: String) -> void:
-	if not Items.DB.has(id) or int(inv.get(id, 0)) <= 0:
+	if not Items.is_gear(id) or int(inv.get(id, 0)) <= 0:
 		return
-	var slot: String = Items.DB[id]["slot"]
+	var slot: String = Items.def(id)["slot"]
 	if equip.has(slot):
 		add_item(equip[slot], 1, false)
 	inv[id] -= 1
@@ -171,7 +191,7 @@ func sell(id: String) -> String:
 func sellables() -> Array:
 	var out := []
 	for k in inv:
-		if int(inv[k]) > 0 and (Items.DB.has(k) or k in ["holz", "erz", "felle", "kraeuter", "pilze"]):
+		if int(inv[k]) > 0 and (Items.is_gear(k) or k in ["holz", "erz", "felle", "kraeuter", "pilze"]):
 			out.append(k)
 	return out
 
@@ -246,7 +266,7 @@ func craft(id: String) -> String:
 
 # ------------------------------------------------------------------ save
 func save_game() -> void:
-	var data := {"skills": skills, "inv": inv, "flags": flags, "weapon_bonus": weapon_bonus, "hp": hp, "equip": equip}
+	var data := {"skills": skills, "inv": inv, "flags": flags, "weapon_bonus": weapon_bonus, "hp": hp, "equip": equip, "explored": Marshalls.raw_to_base64(explored)}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(data))
@@ -267,6 +287,10 @@ func load_game() -> bool:
 		inv[k] = int(data["inv"][k])
 	flags = data.get("flags", {})
 	weapon_bonus = int(data.get("weapon_bonus", 0))
+	if data.has("explored"):
+		var ex := Marshalls.base64_to_raw(str(data["explored"]))
+		if ex.size() == 4096:
+			explored = ex
 	var eq = data.get("equip", null)
 	if typeof(eq) == TYPE_DICTIONARY:
 		equip = {}

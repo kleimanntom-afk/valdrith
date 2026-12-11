@@ -4,16 +4,24 @@ extends Node2D
 
 const T := 16
 const SOLID := "TR~oxHrDWFM#cOLPtIKdq"
-const MARKERS := "@ewkvB12345fi"
+const MARKERS := "@ewkvAB12345fi"
 
 var w := 0
 var h := 0
-var grid: Array = []  # Array of Array[String]
+var grid := PackedByteArray()
 var base := "."
 var view_rect := Rect2()
 var anim_t := 0.0
 var noise := FastNoiseLite.new()
 var canopy_layer: Node2D
+var solid_lut := PackedByteArray()
+const SWAMP := 37  # "%"
+
+
+func _init() -> void:
+	solid_lut.resize(256)
+	for ch in SOLID + "pyG":
+		solid_lut[ch.unicode_at(0)] = 1
 
 
 func _ready() -> void:
@@ -24,35 +32,50 @@ func _ready() -> void:
 func load_text(text: String, base_char: String) -> Array:
 	## Returns list of markers: [{c, x, y}]
 	base = base_char
-	grid.clear()
 	var markers := []
 	var lines := text.strip_edges().split("\n")
 	h = lines.size()
 	w = 0
 	for line in lines:
 		w = maxi(w, line.length())
+	grid = PackedByteArray()
+	grid.resize(w * h)
+	grid.fill(35)
 	for y in h:
-		var row: Array = []
 		var line: String = lines[y]
-		for x in w:
-			var c: String = line[x] if x < line.length() else "#"
+		for x in mini(w, line.length()):
+			var c := line[x]
 			if MARKERS.contains(c):
 				markers.append({"c": c, "x": x, "y": y})
 				c = base
-			row.append(c)
-		grid.append(row)
+			grid[y * w + x] = c.unicode_at(0)
 	return markers
 
 
-func get_c(x: int, y: int) -> String:
+func load_bytes(width: int, height: int, data: PackedByteArray, base_char: String) -> void:
+	base = base_char
+	w = width
+	h = height
+	grid = data.duplicate()
+
+
+func code(x: int, y: int) -> int:
 	if x < 0 or y < 0 or x >= w or y >= h:
-		return "#"
-	return grid[y][x]
+		return 35
+	return grid[y * w + x]
+
+
+func get_c(x: int, y: int) -> String:
+	return String.chr(code(x, y))
 
 
 func set_c(x: int, y: int, c: String) -> void:
 	if x >= 0 and y >= 0 and x < w and y < h:
-		grid[y][x] = c
+		grid[y * w + x] = c.unicode_at(0)
+		tile_changed.emit(x, y)
+
+
+signal tile_changed(x: int, y: int)
 
 
 func tile_at(p: Vector2) -> Vector2i:
@@ -60,10 +83,10 @@ func tile_at(p: Vector2) -> Vector2i:
 
 
 func is_solid(x: int, y: int) -> bool:
-	var c := get_c(x, y)
-	if c == "%":
+	var c := code(x, y)
+	if c == SWAMP:
 		return not Game.flags.get("moorstiefel", false)
-	return SOLID.contains(c)
+	return solid_lut[c] == 1
 
 
 func blocked(p: Vector2, r: float) -> bool:
@@ -124,6 +147,12 @@ func _tile_name(c: String, x: int, y: int) -> String:
 		"Q": return "temple"
 		"q": return "bog0" if int(anim_t * 1.5 + (x + y) * 0.3) % 2 == 0 else "bog1"
 		"Z", "Y": return "path"
+		"n": return "snow"
+		"p": return "pine"
+		"S": return "desert"
+		"y": return "cactus"
+		":": return "cobble"
+		"G": return "wegstein"
 	return "grass0"
 
 
@@ -133,11 +162,10 @@ func _draw() -> void:
 	var x1 := mini(w - 1, ceili(view_rect.end.x / T) + 1)
 	var y1 := mini(h - 1, ceili(view_rect.end.y / T) + 1)
 	for y in range(y0, y1 + 1):
-		var row: Array = grid[y]
 		for x in range(x0, x1 + 1):
-			var c: String = row[x]
+			var c: String = String.chr(grid[y * w + x])
 			var mod := Color.WHITE
-			if c == "." or c == "," or c == "T" or c == "h" or c == "x" or c == "F":
+			if c == "." or c == "," or c == "T" or c == "h" or c == "x" or c == "F" or c == "n" or c == "p":
 				var nv := noise.get_noise_2d(x, y)
 				mod = Color(1.0 + nv * 0.12, 1.0 + nv * 0.08, 1.0 - nv * 0.06)
 			draw_texture_rect_region(Art.atlas, Rect2(x * T, y * T, T, T), Art.tile_rect(_tile_name(c, x, y)), mod)
@@ -162,12 +190,15 @@ class CanopyLayer:
 		var y1 := mini(world.h - 1, ceili(vr.end.y / 16) + 3)
 		var tex := Art.canopy()
 		for y in range(y0, y1 + 1):
-			var row: Array = world.grid[y]
 			for x in range(x0, x1 + 1):
-				if row[x] != "T":
+				var cc: int = world.grid[y * world.w + x]
+				if cc != 84 and cc != 112:
 					continue
 				var sway := sin(t * 1.3 + x * 0.7 + y * 0.4) * 0.8
 				var pos := Vector2(x * 16 - 8 + sway, y * 16 - 21)
 				var near := Rect2(pos + Vector2(4, 2), Vector2(24, 26)).has_point(player_pos + Vector2(0, -6))
 				var nv := world.noise.get_noise_2d(x, y)
-				draw_texture(tex, pos, Color(1.0 + nv * 0.15, 1.0 + nv * 0.1, 1.0 - nv * 0.05, 0.45 if near else 1.0))
+				var col := Color(1.0 + nv * 0.15, 1.0 + nv * 0.1, 1.0 - nv * 0.05, 0.45 if near else 1.0)
+				if cc == 112:
+					col = Color(0.75, 0.9, 0.95, col.a)
+				draw_texture(tex, pos, col)

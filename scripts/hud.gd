@@ -18,6 +18,7 @@ var dialog_i := 0
 var title := false
 var t := 0.0
 var menu: Control
+var menu_at_stone := false
 var menu_at_bench := false
 var menu_msg := ""
 var confirm_new := false
@@ -361,6 +362,7 @@ func open_menu(tab := "char", shop := "", shop_name := "") -> void:
 	menu_shop = shop
 	menu_shop_name = shop_name
 	menu_at_bench = tab == "craft"
+	menu_at_stone = tab == "travel"
 	menu_msg = ""
 	confirm_new = false
 	_release_all()
@@ -404,9 +406,11 @@ func _build_menu() -> void:
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 4)
 	root.add_child(tabs)
-	var tab_list := [["char", "Charakter"], ["gear", "Ausrüstung"], ["craft", "Herstellen"]]
+	var tab_list := [["char", "Charakter"], ["gear", "Ausrüstung"], ["craft", "Herstellen"], ["map", "Karte"]]
 	if menu_shop != "":
 		tab_list.append(["shop", "Handel"])
+	if menu_at_stone:
+		tab_list.append(["travel", "Reisen"])
 	for tdef in tab_list:
 		var tb := _button(tdef[1], func():
 			menu_tab = tdef[0]
@@ -435,6 +439,10 @@ func _build_menu() -> void:
 			_tab_craft(body)
 		"shop":
 			_tab_shop(body)
+		"map":
+			_tab_map(body)
+		"travel":
+			_tab_travel(body)
 	if menu_msg != "":
 		root.add_child(_label(menu_msg, 9, Color("a0ffa0")))
 
@@ -509,15 +517,64 @@ func _tab_char(body: Control) -> void:
 		if confirm_new:
 			Game.new_game()
 			close_menu()
-			main.load_map("overworld", "start")
+			main.load_map("world", "start")
 		else:
 			confirm_new = true
 			_build_menu())
 	right.add_child(newb)
 
 
+func _tab_map(body: Control) -> void:
+	var tex: Texture2D = main.map_texture()
+	var holder := Control.new()
+	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(holder)
+	var side := 210.0
+	var tr := TextureRect.new()
+	tr.texture = tex
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_SCALE
+	tr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	tr.size = Vector2(side, side)
+	holder.add_child(tr)
+	var info := _column(body, "Valdrith", false)
+	info.custom_minimum_size = Vector2(170, 0)
+	var known := 0
+	for town in main.wdata["towns"]:
+		var nm: String = town["name"]
+		var seen: bool = Game.flags.get("town_" + nm, false) or nm == "Hollerbrunn"
+		if seen:
+			known += 1
+		info.add_child(_label(("● " if seen else "○ ") + (nm if seen else "???"), 9, Color("a0e0ff") if seen else Color(0.5, 0.5, 0.6)))
+	var dg := 0
+	for key in main.wdata["entrances"]:
+		if Game.flags.get("found_" + key, false):
+			dg += 1
+	info.add_child(_label("Dungeons entdeckt: %d / %d" % [dg, main.wdata["entrances"].size()], 9, Color("ffb080")))
+	info.add_child(_label("Kronensplitter: %d / 5" % Game.inv.get("splitter", 0), 9, Color("ffd860")))
+	var hint := _label("Weiß = du, Blau = Städte, Orange = Dungeons. Unerforschtes Land bleibt dunkel.", 8, Color("c0c0d0"))
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD
+	info.add_child(hint)
+
+
+func _tab_travel(body: Control) -> void:
+	var col := _column(body, "Wegstein: Reise zu einem bekannten Ort")
+	for town in main.wdata["towns"]:
+		var nm: String = town["name"]
+		if not (Game.flags.get("town_" + nm, false) or nm == "Hollerbrunn"):
+			continue
+		var tn := nm
+		col.add_child(_button("Reise nach " + nm, func():
+			close_menu()
+			main.travel_to(tn)))
+	var l := _label("Neue Orte schaltest du frei, indem du sie zu Fuß erreichst.", 8, Color("c0c0d0"))
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD
+	col.add_child(l)
+
+
 func _tab_gear(body: Control) -> void:
-	var left := _column(body, "Angelegt", false)
+	var left := _column(body, "Angelegt")
 	for slot in Items.SLOTS:
 		var row := HBoxContainer.new()
 		var l := _label(Items.SLOT_NAMES[slot] + ":", 9, Color("c0c0d0"))
@@ -529,7 +586,10 @@ func _tab_gear(body: Control) -> void:
 			var desc := Items.describe(id)
 			if desc != "":
 				txt += "  (" + desc + ")"
-			row.add_child(_label(txt, 9, Color.WHITE))
+			var el := _label(txt, 8, Items.rarity_color(id))
+			el.autowrap_mode = TextServer.AUTOWRAP_WORD
+			el.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(el)
 			if slot != "waffe" and slot != "bogen":
 				var sl: String = slot
 				row.add_child(_button("Ablegen", func():
@@ -552,7 +612,12 @@ func _tab_gear(body: Control) -> void:
 				Game.play_sfx("select", 0.0)
 				_build_menu()))
 			var cnt := " x%d" % Game.inv[k] if int(Game.inv[k]) > 1 else ""
-			row.add_child(_label("%s%s  (%s)" % [Items.item_name(k), cnt, Items.describe(k)], 9, Color.WHITE))
+			var cur: String = str(Game.equip.get(Items.def(k)["slot"], ""))
+			var gl := _label("%s%s  [%s]  (%s)" % [Items.item_name(k), cnt, Items.SLOT_NAMES[Items.def(k)["slot"]], Items.describe(k)], 8, Items.rarity_color(k))
+			gl.autowrap_mode = TextServer.AUTOWRAP_WORD
+			gl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			gl.tooltip_text = "Angelegt: " + (Items.item_name(cur) + " (" + Items.describe(cur) + ")" if cur != "" else "nichts")
+			row.add_child(gl)
 			right.add_child(row)
 	if not any:
 		var l2 := _label("Keine weitere Ausrüstung. Monster lassen manchmal etwas fallen, Händler verkaufen sie und an der Werkbank kannst du sie herstellen.", 8, Color("c0c0d0"))
@@ -603,7 +668,10 @@ func _tab_shop(body: Control) -> void:
 		row.add_child(b)
 		var nm := Items.item_name(id) if id != "pfeile" else "10 Pfeile"
 		var d := Items.describe(id)
-		row.add_child(_label(nm + ("  (" + d + ")" if d != "" else ""), 9, Color.WHITE))
+		var sl := _label(nm + ("  (" + d + ")" if d != "" else ""), 8, Items.rarity_color(id) if Items.is_gear(id) else Color.WHITE)
+		sl.autowrap_mode = TextServer.AUTOWRAP_WORD
+		sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(sl)
 		left.add_child(row)
 	var right := _column(body, "Verkaufen")
 	var items := Game.sellables()
@@ -617,7 +685,7 @@ func _tab_shop(body: Control) -> void:
 			menu_msg = Game.sell(sid)
 			Game.play_sfx("pickup", 0.0)
 			_build_menu()))
-		row.add_child(_label("%s x%d" % [Items.item_name(id), Game.inv[id]], 9, Color.WHITE))
+		row.add_child(_label("%s x%d" % [Items.item_name(id), Game.inv[id]], 8, Items.rarity_color(id) if Items.is_gear(id) else Color.WHITE))
 		right.add_child(row)
 
 

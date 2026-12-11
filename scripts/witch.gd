@@ -13,8 +13,29 @@ var orbit := 1.0
 var display_name := "Ulgra, die Moorhexe"
 
 
+const VARIANTS := {
+	"kaldor": {"name": "Kaldor, der Frostwächter", "hp": 480.0, "tint": Color(0.65, 0.85, 1.3), "flag": "boss3_dead", "drop": "frostklinge", "gold": 120},
+	"zirra": {"name": "Zirra, die Sandseherin", "hp": 560.0, "tint": Color(1.25, 1.0, 0.65), "flag": "boss4_dead", "drop": "sonnenamulett", "gold": 150},
+	"schatten": {"name": "Der Schattenkönig", "hp": 800.0, "tint": Color(0.55, 0.45, 0.8), "flag": "boss5_dead", "drop": "schattenplatte", "gold": 250},
+}
+var variant := ""
+var tint := Color.WHITE
+var dmg_mult := 1.0
+
+
+func set_variant(v: String) -> void:
+	variant = v
+	var d: Dictionary = VARIANTS[v]
+	display_name = d["name"]
+	tint = d["tint"]
+	dmg_mult = 1.0 + (d["hp"] - 400.0) / 500.0
+	set_meta("hp_override", d["hp"])
+
+
 func _ready() -> void:
 	max_hp = 320.0
+	if has_meta("hp_override"):
+		max_hp = get_meta("hp_override")
 	hp = max_hp
 	radius = 9.0
 	draw_scale = 2.0
@@ -62,7 +83,7 @@ func _process(delta: float) -> void:
 				mode_t = 1.8 if phase == 1 else 1.2
 	flip = to_p.x < 0.0
 	if alpha > 0.5 and d < radius + p.radius + 3.0:
-		p.take_damage(8.0, to_p.normalized())
+		p.take_damage(8.0 * dmg_mult, to_p.normalized())
 	queue_redraw()
 
 
@@ -125,7 +146,7 @@ func take_hit(dmg: float, kb: Vector2, crit := false) -> void:
 	main.fx.text(position + Vector2(0, -30), ("%d!" if crit else "%d") % roundi(dmg), Color("ffe060") if crit else Color.WHITE)
 	if phase == 1 and hp < max_hp * 0.5:
 		phase = 2
-		Game.toast.emit("Ulgra kreischt vor Wut!", Color("a0ff80"))
+		Game.toast.emit(display_name.split(",")[0] + " kreischt vor Wut!", Color("a0ff80"))
 		Game.play_sfx("roar", 0.0)
 		main.shake(6.0)
 	if hp <= 0.0:
@@ -137,10 +158,11 @@ func die() -> void:
 	main.shake(8.0)
 	for i in 4:
 		main.fx.burst(position + Vector2(randf_range(-12, 12), randf_range(-16, 8)), Color("90e060") if i % 2 == 0 else Color("a0f0ff"), 20)
-	Game.flags["boss2_dead"] = true
+	var vd: Dictionary = VARIANTS.get(variant, {"flag": "boss2_dead", "drop": "runenklinge", "gold": 80})
+	Game.flags[vd["flag"]] = true
 	main.spawn_pickup("splitter", 1, position)
-	main.spawn_pickup("gold", 80, position + Vector2(12, 0))
-	main.spawn_pickup("runenklinge", 1, position + Vector2(-12, 0))
+	main.spawn_pickup("gold", vd["gold"], position + Vector2(12, 0))
+	main.spawn_pickup(vd["drop"], 1, position + Vector2(-12, 0))
 	main.boss_defeated()
 	queue_free()
 
@@ -148,4 +170,4 @@ func die() -> void:
 func _draw() -> void:
 	if mode == "vanish" or mode == "appear":
 		draw_circle(Vector2(0, 0), 14.0 * (1.0 - alpha) + 4.0, Color(0.5, 0.9, 0.4, 0.25))
-	draw_sprite(Color(1, 1, 1, alpha))
+	draw_sprite(Color(tint.r, tint.g, tint.b, alpha))

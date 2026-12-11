@@ -83,7 +83,7 @@ void fragment() {
 	hud.main = self
 	layer.add_child(hud)
 	Game.skill_gained.connect(_on_skill_gained)
-	load_map("overworld", "start")
+	load_map("world", "start")
 	hud.show_title()
 	if OS.get_cmdline_user_args().has("--autotest") and ResourceLoader.exists("res://tests/autotest.gd"):
 		var at: Node = load("res://tests/autotest.gd").new()
@@ -91,38 +91,49 @@ void fragment() {
 
 
 # ------------------------------------------------------------------ maps
-const MAPS := {
-	"overworld": {"base": ".", "music": "music_overworld", "tint": Color(1, 1, 1), "title": "Hollerbrunn-Tal"},
-	"dungeon": {"base": "_", "music": "music_dungeon", "tint": Color(0.82, 0.78, 0.92), "title": "Gruft von Morvenhall"},
-	"moor": {"base": ",", "music": "music_overworld", "tint": Color(0.82, 0.92, 0.82), "title": "Nebelmoor"},
-	"temple": {"base": "_", "music": "music_dungeon", "tint": Color(0.72, 0.9, 0.78), "title": "Versunkener Tempel"},
+const THEME_TINT := {
+	"crypt": Color(0.82, 0.78, 0.92), "cave": Color(0.85, 0.8, 0.72), "bog": Color(0.72, 0.9, 0.78),
+	"ice": Color(0.75, 0.88, 1.0), "sand": Color(1.0, 0.88, 0.7),
 }
-## trigger tile per map -> [target map, spawn id]
-const EXITS := {
-	"overworld": {"C": ["dungeon", "stairs"], "Z": ["moor", "north"]},
-	"dungeon": {"U": ["overworld", "cave"]},
-	"moor": {"Y": ["overworld", "south"], "Q": ["temple", "stairs"]},
-	"temple": {"U": ["moor", "temple"]},
-}
-## spawn id -> [tile char to look for, tile offset]
-const SPAWNS := {
-	"cave": ["C", Vector2(0, 1)], "south": ["Z", Vector2(0.5, -1.2)], "stairs": ["U", Vector2(0.5, -1.2)],
-	"north": ["Y", Vector2(0.5, 2)], "temple": ["Q", Vector2(0, 1.2)],
-}
+const NPC_IDS := {"1": "smith", "2": "mage", "3": "elder", "4": "hermit", "5": "merchant",
+	"6": "hild", "7": "omarin", "8": "elva", "9": "reinhold"}
+
+var wdata: Dictionary = {}
+var world_bytes := PackedByteArray()
+var map_level := 1
+var map_theme := ""
+var dungeon_enemies: Array = []
+var spawn_t := 0.0
+var discover_t := 0.0
 
 
-func _map_text(n: String) -> String:
+func _load_world_data() -> void:
+	if not wdata.is_empty():
+		return
+	var f := FileAccess.open("res://data/world.json", FileAccess.READ)
+	wdata = JSON.parse_string(f.get_as_text())
+	world_bytes = FileAccess.get_file_as_bytes("res://data/world.bin")
+
+
+func is_outdoor() -> bool:
+	return map_name == "world"
+
+
+func map_title(n: String) -> String:
 	match n:
+		"world":
+			return "Valdrith"
 		"dungeon":
-			return Maps.DUNGEON
-		"moor":
-			return Maps.MOOR
+			return "Gruft von Morvenhall"
 		"temple":
-			return Maps.TEMPLE
-	return Maps.OVERWORLD
+			return "Versunkener Tempel"
+	return wdata["dungeons"][n]["name"]
 
 
+## spawn: "start" (Hollerbrunn), "return" (back to the last entrance), "stairs" (dungeon entry),
+## or "town:<name>" (Wegstein travel).
 func load_map(n: String, spawn: String) -> void:
+	_load_world_data()
 	for c in entities.get_children():
 		c.queue_free()
 		entities.remove_child(c)
@@ -131,79 +142,112 @@ func load_map(n: String, spawn: String) -> void:
 	fx.clear()
 	tile_hits.clear()
 	map_name = n
-	var info: Dictionary = MAPS[n]
-	var markers: Array = world.load_text(_map_text(n), info["base"])
-	base_tint = info["tint"]
+	map_level = 1
+	map_theme = ""
+	dungeon_enemies = []
+	var markers: Array = []
+	if n == "world":
+		world.load_bytes(int(wdata["w"]), int(wdata["h"]), world_bytes, ".")
+		for npc_def in wdata["npcs"]:
+			markers.append({"c": npc_def[2], "x": int(npc_def[0]), "y": int(npc_def[1])})
+		base_tint = Color.WHITE
+		Game.play_music("music_overworld")
+	else:
+		var text: String
+		match n:
+			"dungeon":
+				text = Maps.DUNGEON
+				map_theme = "crypt"
+				map_level = 2
+			"temple":
+				text = Maps.TEMPLE
+				map_theme = "bog"
+				map_level = 3
+			_:
+				var dd: Dictionary = wdata["dungeons"][n]
+				text = dd["text"]
+				map_theme = dd["theme"]
+				map_level = int(dd["level"])
+				dungeon_enemies = dd["enemies"]
+		markers = world.load_text(text, "_")
+		base_tint = THEME_TINT.get(map_theme, Color.WHITE)
+		Game.play_music("music_dungeon")
 	for l in lights.get_children():
 		l.queue_free()
-	for y in world.h:
-		for x in world.w:
-			if world.get_c(x, y) == "t":
-				var tl := PointLight2D.new()
-				tl.texture = Art.light_tex()
-				tl.texture_scale = 1.8
-				tl.color = Color(1.0, 0.6, 0.25)
-				tl.energy = 1.1
-				tl.position = Vector2(x * T + 8, y * T + 12)
-				lights.add_child(tl)
-	_update_light(0.0)
-	Game.play_music(info["music"])
-	if Game.flags.get("door_open_" + n, false) or (n == "dungeon" and Game.flags.get("door_open", false)):
+	if n != "world":
 		for y in world.h:
 			for x in world.w:
-				if world.get_c(x, y) == "L":
-					world.set_c(x, y, "_")
-	for k in Game.flags.keys():
-		var ks := str(k)
-		if ks.begins_with("chest_"):
-			var parts := ks.split("_")
-			if parts.size() == 3 and n == "dungeon":
-				world.set_c(int(parts[1]), int(parts[2]), "O")
-			elif parts.size() == 4 and parts[1] == n:
-				world.set_c(int(parts[2]), int(parts[3]), "O")
+				if world.code(x, y) == 116:  # "t"
+					var tl := PointLight2D.new()
+					tl.texture = Art.light_tex()
+					tl.texture_scale = 1.8
+					tl.color = Color(1.0, 0.6, 0.25)
+					tl.energy = 1.1
+					tl.position = Vector2(x * T + 8, y * T + 12)
+					lights.add_child(tl)
+		if Game.flags.get("door_open_" + n, false) or (n == "dungeon" and Game.flags.get("door_open", false)):
+			for y in world.h:
+				for x in world.w:
+					if world.get_c(x, y) == "L":
+						world.set_c(x, y, "_")
+		for k in Game.flags.keys():
+			var ks := str(k)
+			if ks.begins_with("chest_"):
+				var parts := ks.split("_")
+				if parts.size() == 3 and n == "dungeon":
+					world.set_c(int(parts[1]), int(parts[2]), "O")
+				elif parts.size() >= 4 and ks.begins_with("chest_" + n + "_"):
+					world.set_c(int(parts[parts.size() - 2]), int(parts[parts.size() - 1]), "O")
+	_update_light(0.0)
 	player = Player.new()
 	player.main = self
 	var start := Vector2.ZERO
 	for m in markers:
 		var pos := Vector2(m["x"] * T + T / 2.0, m["y"] * T + T / 2.0)
-		match m["c"]:
+		var mc: String = m["c"]
+		match mc:
 			"@":
 				start = pos
-			"e":
-				spawn_enemy("slime", pos)
-			"w":
-				spawn_enemy("wolf", pos)
-			"k":
-				spawn_enemy("skeleton", pos)
-			"v":
-				spawn_enemy("bat", pos)
-			"f":
-				spawn_enemy("toad", pos)
-			"i":
-				spawn_enemy("wisp", pos)
+			"e", "w", "k", "v", "f", "i":
+				var kind: String = {"e": "slime", "w": "wolf", "k": "skeleton", "v": "bat", "f": "toad", "i": "wisp"}[mc]
+				var variant := ""
+				for de in dungeon_enemies:
+					var parts2: PackedStringArray = str(de).split(":")
+					if parts2[0] == kind and parts2.size() > 1:
+						variant = parts2[1]
+				spawn_enemy(kind, pos, map_level, variant)
+			"A":
+				var pick: String = str(dungeon_enemies[randi() % dungeon_enemies.size()]) if not dungeon_enemies.is_empty() else "skeleton"
+				var pp := pick.split(":")
+				var el := spawn_enemy(pp[0], pos, map_level, pp[1] if pp.size() > 1 else "")
+				el.make_elite()
 			"B":
-				if n == "dungeon" and not Game.flags.get("boss_dead", false):
-					boss = Boss.new()
-				elif n == "temple" and not Game.flags.get("boss2_dead", false):
-					boss = Witch.new()
-				if boss != null:
-					boss.main = self
-					boss.position = pos
-					entities.add_child(boss)
-			"1", "2", "3", "4", "5":
-				var npc := Npc.new()
-				npc.main = self
-				npc.setup({"1": "smith", "2": "mage", "3": "elder", "4": "hermit", "5": "merchant"}[m["c"]])
-				npc.position = pos
-				entities.add_child(npc)
-				npcs.append(npc)
-	if SPAWNS.has(spawn):
-		var sp: Array = SPAWNS[spawn]
-		var found := _find_tile(sp[0])
+				_spawn_boss(n, pos)
+			_:
+				if NPC_IDS.has(mc):
+					var npc := Npc.new()
+					npc.main = self
+					npc.setup(NPC_IDS[mc])
+					npc.position = pos
+					entities.add_child(npc)
+					npcs.append(npc)
+	if n == "world":
+		var rp: Vector2 = Vector2.ZERO
+		if spawn == "return" and Game.flags.has("return_x"):
+			rp = Vector2(Game.flags["return_x"], Game.flags["return_y"])
+		elif spawn.begins_with("town:"):
+			for town in wdata["towns"]:
+				if town["name"] == spawn.substr(5):
+					rp = Vector2(town["stone"][0], town["stone"][1] + 1)
+		else:
+			rp = Vector2(wdata["start"][0], wdata["start"][1])
+		start = Vector2((rp.x + 0.5) * T, (rp.y + 0.5) * T)
+		player.facing = Vector2.DOWN
+	else:
+		var found := _find_tile("U")
 		if found.x >= 0:
-			var off: Vector2 = sp[1]
-			start = Vector2((found.x + 0.5 + off.x) * T, (found.y + 0.5 + off.y) * T)
-		player.facing = Vector2.UP if off_is_up(sp[1]) else Vector2.DOWN
+			start = Vector2((found.x + 0.5) * T + (8 if world.get_c(found.x + 1, found.y) == "U" else 0), (found.y - 0.7) * T)
+		player.facing = Vector2.UP
 	player.position = start
 	entities.add_child(player)
 	on_trigger = true
@@ -214,13 +258,51 @@ func load_map(n: String, spawn: String) -> void:
 	camera.limit_bottom = int(sz.y)
 	camera.position = player.position
 	camera.reset_smoothing()
-	hud.banner(info["title"])
-	Game.flags["last_map"] = n
+	hud.banner(_region_name() if n == "world" else map_title(n))
+	map_loaded.emit()
 	Game.save_game()
 
 
-func off_is_up(v: Vector2) -> bool:
-	return v.y < 0.0
+signal map_loaded
+
+
+func _spawn_boss(n: String, pos: Vector2) -> void:
+	var variant := ""
+	if n == "dungeon":
+		if Game.flags.get("boss_dead", false):
+			return
+		boss = Boss.new()
+	elif n == "temple":
+		if Game.flags.get("boss2_dead", false):
+			return
+		boss = Witch.new()
+	else:
+		variant = wdata["dungeons"][n]["boss"]
+		var flag: String = {"kaldor": "boss3_dead", "zirra": "boss4_dead", "schatten": "boss5_dead"}[variant]
+		if Game.flags.get(flag, false):
+			return
+		boss = Witch.new() if variant == "zirra" else Boss.new()
+	boss.main = self
+	boss.position = pos
+	if variant != "":
+		boss.set_variant(variant)
+	entities.add_child(boss)
+
+
+func _region_name() -> String:
+	if player == null:
+		return "Valdrith"
+	var t := world.tile_at(player.position)
+	var best := "Wildnis von Valdrith"
+	var bd := 1e9
+	for town in wdata["towns"]:
+		var cx: float = town["x"] + town["w"] / 2.0
+		var cy: float = town["y"] + town["h"] / 2.0
+		var d := Vector2(cx, cy).distance_to(Vector2(t))
+		if d < bd:
+			bd = d
+			best = town["name"]
+	return best if bd < 40 else "Wildnis von Valdrith"
 
 
 func _find_tile(ch: String) -> Vector2i:
@@ -231,10 +313,138 @@ func _find_tile(ch: String) -> Vector2i:
 	return Vector2i(-1, -1)
 
 
-func spawn_enemy(kind: String, pos: Vector2) -> Enemy:
+func in_town(t: Vector2i, margin := 4) -> String:
+	for town in wdata["towns"]:
+		if t.x >= town["x"] - margin and t.x <= town["x"] + town["w"] + margin and t.y >= town["y"] - margin and t.y <= town["y"] + town["h"] + margin:
+			return town["name"]
+	return ""
+
+
+func world_level(t: Vector2i) -> int:
+	var s := Vector2(wdata["start"][0], wdata["start"][1])
+	return clampi(1 + int(Vector2(t).distance_to(s) / 55.0), 1, 6)
+
+
+func _spawner(delta: float) -> void:
+	spawn_t -= delta
+	if spawn_t > 0.0:
+		return
+	spawn_t = 0.6
+	var enemies := get_enemies()
+	for e in enemies:
+		if e.position.distance_to(player.position) > 520.0 and e is Enemy:
+			e.queue_free()
+	var night := day_time > 0.65 and day_time < 0.92
+	if enemies.size() >= (9 if night else 7):
+		return
+	for attempt in 6:
+		var p := player.position + Vector2.from_angle(randf() * TAU) * randf_range(230.0, 330.0)
+		var t := world.tile_at(p)
+		if world.is_solid(t.x, t.y) or in_town(t, 6) != "":
+			continue
+		var c := world.get_c(t.x, t.y)
+		if c == "~" or c == "b" or c == "=" and randf() < 0.7:
+			continue
+		var kind := "slime"
+		var variant := ""
+		var r := randf()
+		match c:
+			"n":
+				kind = "wolf" if r < 0.6 else "skeleton"
+				variant = "frost"
+			"S":
+				kind = "skeleton" if r < 0.5 else ("slime" if r < 0.85 else "bat")
+				variant = "sand" if kind != "bat" else ""
+			",", "j", "m", "%":
+				kind = "toad" if r < 0.5 else ("wisp" if r < 0.8 else "slime")
+			_:
+				kind = "slime" if r < 0.4 else ("wolf" if r < 0.8 else "bat")
+		if night and randf() < 0.35:
+			kind = "skeleton"
+		var lvl := world_level(t)
+		var e := spawn_enemy(kind, p, lvl, variant)
+		if randf() < 0.03 * lvl:
+			e.make_elite()
+		return
+
+
+func _discover(delta: float) -> void:
+	discover_t -= delta
+	if discover_t > 0.0:
+		return
+	discover_t = 0.5
+	var t := world.tile_at(player.position)
+	for dy in range(-2, 3):
+		for dx in range(-2, 3):
+			var cx := clampi(t.x / 8 + dx, 0, 63)
+			var cy := clampi(t.y / 8 + dy, 0, 63)
+			Game.explored[cy * 64 + cx] = 1
+	var town := in_town(t, 8)
+	if town != "" and not Game.flags.get("town_" + town, false):
+		Game.flags["town_" + town] = true
+		hud.banner(town)
+		Game.toast.emit("Neuer Ort entdeckt: " + town, Color("a0e0ff"))
+	for key in wdata["entrances"]:
+		var parts := str(key).split(",")
+		var ep := Vector2i(int(parts[0]), int(parts[1]))
+		if ep.distance_to(t) < 12.0 and not Game.flags.get("found_" + key, false):
+			Game.flags["found_" + key] = true
+			Game.toast.emit("Dungeon entdeckt: " + str(wdata["entrances"][key]["name"]), Color("ffb080"))
+
+
+const MAP_COLORS := {
+	".": Color("4a7a3a"), "T": Color("2a5a2a"), "p": Color("2a4a3a"), "~": Color("2a4a8a"), "b": Color("8a6a3a"),
+	"=": Color("a08a5a"), ":": Color("9a9a9a"), "#": Color("5a5a5a"), "M": Color("6a6a6a"), "n": Color("e8eef4"),
+	"S": Color("d8c080"), "y": Color("6a8a3a"), ",": Color("4a5a3a"), "%": Color("3a5a4a"), "j": Color("3a4a3a"),
+	"H": Color("8a3a2a"), "F": Color("8a6a4a"), "r": Color("7a7a7a"),
+}
+var _map_img: Image
+var _map_tex: ImageTexture
+
+
+func map_texture() -> ImageTexture:
+	var w: int = wdata["w"]
+	var h: int = wdata["h"]
+	if _map_img == null:
+		_map_img = Image.create(w, h, false, Image.FORMAT_RGB8)
+		var lut := {}
+		for k in MAP_COLORS:
+			lut[k.unicode_at(0)] = MAP_COLORS[k]
+		for y in h:
+			for x in w:
+				var c := world_bytes[y * w + x]
+				_map_img.set_pixel(x, y, lut.get(c, Color("4a7a3a")))
+	var img := _map_img.duplicate() as Image
+	var ex := Game.explored
+	for cy in 64:
+		for cx in 64:
+			if ex[cy * 64 + cx] == 0:
+				img.fill_rect(Rect2i(cx * 8, cy * 8, 8, 8), Color("0a0a12"))
+	for key in wdata["entrances"]:
+		var parts := str(key).split(",")
+		if Game.flags.get("found_" + key, false):
+			img.fill_rect(Rect2i(int(parts[0]) - 2, int(parts[1]) - 2, 5, 5), Color("ff8a30"))
+	for town in wdata["towns"]:
+		if Game.flags.get("town_" + str(town["name"]), false) or town["name"] == "Hollerbrunn":
+			img.fill_rect(Rect2i(int(town["x"]), int(town["y"]), int(town["w"]), int(town["h"])), Color("60b0ff"))
+	if map_name == "world":
+		var t := world.tile_at(player.position)
+		img.fill_rect(Rect2i(t.x - 3, t.y - 3, 7, 7), Color.WHITE)
+	elif Game.flags.has("return_x"):
+		img.fill_rect(Rect2i(int(Game.flags["return_x"]) - 3, int(Game.flags["return_y"]) - 3, 7, 7), Color.WHITE)
+	_map_tex = ImageTexture.create_from_image(img)
+	return _map_tex
+
+
+func travel_to(town_name: String) -> void:
+	Game.play_sfx("victory", 0.0)
+	load_map("world", "town:" + town_name)
+
+
+func spawn_enemy(kind: String, pos: Vector2, level := 1, variant := "") -> Enemy:
 	var e := Enemy.new()
 	e.main = self
-	e.setup(kind)
+	e.setup(kind, level, variant)
 	e.position = pos
 	entities.add_child(e)
 	return e
@@ -303,29 +513,45 @@ func _process(delta: float) -> void:
 	var vs := get_viewport_rect().size
 	world.view_rect = Rect2(camera.get_screen_center_position() - vs / 2.0, vs)
 	_check_tile_under_player()
+	if map_name == "world" and player:
+		_spawner(delta)
+		_discover(delta)
 
 
 func _check_tile_under_player() -> void:
 	var t := world.tile_at(player.position)
 	var c := world.get_c(t.x, t.y)
 	if c == "h" or c == "m":
-		world.set_c(t.x, t.y, world.base)
+		world.set_c(t.x, t.y, "." if map_name == "world" and c == "h" else ("," if c == "m" else world.base))
 		Game.add_item("kraeuter" if c == "h" else "pilze", 1)
 		Game.play_sfx("pickup")
-	var exits: Dictionary = EXITS.get(map_name, {})
-	var trig := exits.has(c)
-	if trig and not on_trigger:
-		on_trigger = true
-		Game.play_sfx("door")
-		var ex: Array = exits[c]
-		load_map(ex[0], ex[1])
-		return
+	var trig := false
+	if map_name == "world":
+		# entrances are solid-looking cave tiles; trigger when touching from below
+		var front := world.tile_at(player.position + Vector2(0, -12))
+		var key := "%d,%d" % [front.x, front.y]
+		if wdata["entrances"].has(key):
+			trig = true
+			if not on_trigger:
+				on_trigger = true
+				Game.flags["return_x"] = front.x
+				Game.flags["return_y"] = front.y + 1
+				Game.play_sfx("door")
+				load_map(wdata["entrances"][key]["map"], "stairs")
+				return
+	elif c == "U":
+		trig = true
+		if not on_trigger:
+			on_trigger = true
+			Game.play_sfx("door")
+			load_map("world", "return")
+			return
 	if not trig:
 		on_trigger = false
 
 
 func _update_light(delta: float) -> void:
-	var outdoor := map_name == "overworld" or map_name == "moor"
+	var outdoor := is_outdoor()
 	var night := 0.0
 	if outdoor:
 		day_time = fmod(day_time + delta / DAY_LENGTH, 1.0)
@@ -345,10 +571,10 @@ func _update_light(delta: float) -> void:
 			c = base_tint * (dusk.lerp(night_col, clampf(night * 1.3 - 0.3, 0.0, 1.0)) if night < 1.0 else night_col)
 		tint.color = c
 		player_light.energy = night * 0.9
-		ambient.set_mode("moor" if map_name == "moor" else ("night" if night > 0.6 else "day"))
+		var under := world.get_c(world.tile_at(player.position).x, world.tile_at(player.position).y) if player else "."
+		ambient.set_mode("moor" if under in [",", "j", "m", "%"] else ("snow" if under in ["n", "p"] else ("night" if night > 0.6 else "day")))
 	else:
-		var dark := Color(0.30, 0.28, 0.42) if map_name == "dungeon" else Color(0.26, 0.36, 0.32)
-		tint.color = dark
+		tint.color = Color(0.32, 0.3, 0.42) * base_tint
 		player_light.energy = 1.15
 		ambient.set_mode("dungeon")
 	player_light.enabled = player_light.energy > 0.02
@@ -401,11 +627,21 @@ func do_interact() -> void:
 				if c == "K":
 					Game.add_item("schluessel", 1)
 					Game.add_item("pfeile", 10)
+				elif map_name.begins_with("dg_"):
+					Game.add_item("trank", 1)
+					Game.add_item("gold", 15 * map_level + randi() % 20)
+					spawn_pickup(Items.roll_loot(map_level, true), 1, player.position + player.facing * 10.0)
+					if randf() < 0.5:
+						spawn_pickup(Items.roll_loot(map_level), 1, player.position + player.facing * 10.0 + Vector2(6, 0))
 				else:
 					Game.add_item("trank", 1)
 					Game.add_item("pfeile", 5)
 					Game.add_item("gold", 15)
 				Game.save_game()
+				return
+			"G":
+				hud.open_menu("travel")
+				Game.play_sfx("select")
 				return
 			"L":
 				if Game.inv["schluessel"] > 0:
@@ -423,7 +659,7 @@ func do_interact() -> void:
 	for n in npcs:
 		if n.near(player.position):
 			var shop_id: String = n.npc_id
-			if (shop_id == "smith" and Game.flags.get("smith_talk", false)) or (shop_id == "merchant" and Game.flags.get("merchant_talk", false)):
+			if Items.SHOPS.has(shop_id) and Game.flags.get(shop_id + "_talk", false):
 				hud.open_menu("shop", shop_id, n.display_name)
 				return
 			hud.show_dialog(n.display_name, n.dialog())
@@ -477,7 +713,14 @@ func boss_intro(b: Entity) -> void:
 	Game.play_sfx("roar", 0.0)
 	Game.play_music("music_dungeon", 1.25)
 	shake(4.0)
-	if b is Witch:
+	var bv: String = b.variant
+	if bv == "kaldor":
+		hud.show_dialog("Kaldor", ["Kälte... Stille... und dann kommst DU.", "Der Splitter hält mein Eis am Leben. Du wirst hier erfrieren wie alle vor dir!"])
+	elif bv == "zirra":
+		hud.show_dialog("Zirra", ["Ich habe dich kommen sehen, Wanderer. Im Sand, in den Sternen.", "Und ich sah auch dein Ende. Hier. Heute."])
+	elif bv == "schatten":
+		hud.show_dialog("Der Schattenkönig", ["Vier Splitter... Du hast sie mir gebracht. Wie aufmerksam.", "Die Krone gehört dem, der sie zerbrochen hat. MIR!"])
+	elif b is Witch:
 		hud.show_dialog("Ulgra", ["Hihihi... Frisches Fleisch für meinen Sumpf!",
 			"Morgrath war ein Narr. Mein Splitter bleibt hier unten, bei mir und meinen Irrlichtern!"])
 	else:
@@ -487,14 +730,22 @@ func boss_intro(b: Entity) -> void:
 
 func boss_defeated() -> void:
 	Game.play_music("music_dungeon", 1.0)
-	Game.toast.emit("Ulgra vergeht in grünem Nebel!" if map_name == "temple" else "Morgrath zerfällt zu Staub!", Color("ffe080"))
+	Game.toast.emit(boss.display_name.split(",")[0] + " ist besiegt!" if is_instance_valid(boss) else "Besiegt!", Color("ffe080"))
 	Game.save_game()
 
 
 func shard_collected() -> void:
 	Game.play_sfx("victory", 0.0)
 	Game.save_game()
-	if Game.inv["splitter"] >= 2:
+	var ns := int(Game.inv["splitter"])
+	if ns >= 5:
+		hud.show_dialog("Kronensplitter", ["Der letzte Splitter! Die fünf Teile fügen sich zusammen, und die Krone von Valdrith erstrahlt in voller Pracht.",
+			"DAS SPIEL IST GESCHAFFT! Bring die Krone zu Bertolt nach Hollerbrunn.",
+			"Valdrith bleibt offen: Erkunde weiter, sammle seltene Ausrüstung und meistere alle Fähigkeiten."])
+	elif ns >= 3:
+		hud.show_dialog("Kronensplitter", ["Splitter Nummer %d! Er verschmilzt mit den anderen." % ns,
+			"Noch %d Splitter fehlen. Schau auf die Karte, welche Dungeons du noch nicht kennst." % (5 - ns)])
+	elif ns >= 2:
 		hud.show_dialog("Kronensplitter", ["Der zweite Splitter! Als er den ersten berührt, verschmelzen beide mit einem hellen Klang.",
 			"KAPITEL 2 ABGESCHLOSSEN! Bring Bertolt die Nachricht nach Hollerbrunn.",
 			"Du kannst weiterspielen und deine Fähigkeiten verbessern."])
@@ -509,6 +760,6 @@ func player_died() -> void:
 	Game.mana = Game.max_mana()
 	var lost := int(Game.inv["gold"] / 2)
 	Game.inv["gold"] -= lost
-	load_map("overworld", "start")
+	load_map("world", "start")
 	hud.show_dialog("", ["Alles wird schwarz...",
 		"Du erwachst in Hollerbrunn. Deine Fähigkeiten hast du behalten%s." % (", aber %d Gold verloren" % lost if lost > 0 else "")])

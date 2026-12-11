@@ -22,8 +22,8 @@ func _ready() -> void:
 
 var _look_key := ""
 
-const ARMOR_COLORS := {"lederwams": Color("8a5a2a"), "kettenhemd": Color("8a94a4"), "plattenruestung": Color("d0d8e4")}
-const HELM_COLORS := {"lederkappe": Color("6a4020"), "eisenhelm": Color("a0a8b8")}
+const ARMOR_COLORS := {"lederwams": Color("8a5a2a"), "nietenleder": Color("6a4a2a"), "kettenhemd": Color("8a94a4"), "schuppenpanzer": Color("7a8a7a"), "plattenruestung": Color("d0d8e4"), "robe": Color("4a2a6a"), "schattenplatte": Color("3a2a4a")}
+const HELM_COLORS := {"lederkappe": Color("6a4020"), "eisenhelm": Color("a0a8b8"), "visierhelm": Color("c0c8d8"), "kapuze": Color("3a3a4a"), "knochenkrone": Color("e8e0c8")}
 
 
 func _update_look() -> void:
@@ -32,10 +32,10 @@ func _update_look() -> void:
 		return
 	_look_key = key
 	var ov := {}
-	var arm: String = Game.equip.get("ruestung", "")
+	var arm: String = Items.base_of(str(Game.equip.get("ruestung", "")))
 	if ARMOR_COLORS.has(arm):
 		ov["u"] = ARMOR_COLORS[arm]
-	var helm: String = Game.equip.get("helm", "")
+	var helm: String = Items.base_of(str(Game.equip.get("helm", "")))
 	if HELM_COLORS.has(helm):
 		ov["h"] = HELM_COLORS[helm]
 	tex_down = Art.sprite("hero_down", ov)
@@ -60,7 +60,7 @@ func _process(delta: float) -> void:
 			main.fx.puff(position + Vector2(0, 4))
 	else:
 		bob = 0.0
-	move((inp * speed * (0.55 if swing_t > 0.0 else 1.0) + knock) * delta)
+	move((inp * Game.move_speed() * (0.55 if swing_t > 0.0 else 1.0) + knock) * delta)
 	# sprite orientation
 	if absf(facing.x) > absf(facing.y):
 		tex = tex_side
@@ -85,7 +85,7 @@ func attack() -> void:
 	for e in main.get_enemies():
 		if e.position.distance_to(center) < 13.0 + e.radius:
 			var dmg := Game.sword_damage()
-			var crit: bool = randf() < Game.skills["schwert"] / 300.0
+			var crit: bool = randf() < Game.crit_chance()
 			if crit:
 				dmg *= 1.8
 			e.take_hit(dmg, facing * 140.0, crit)
