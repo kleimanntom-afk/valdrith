@@ -1,0 +1,1564 @@
+class_name View3D
+extends Node3D
+## 3D presentation layer. The game simulation stays 2D (pixels, 16 px per tile);
+## this node mirrors it in 3D: 1 tile = 1 unit, 2D (x, y) -> 3D (x, z).
+
+const CH := 16
+const LOAD_R := 2
+const PX := 1.0 / 16.0
+const CAM_OFFSET := Vector3(0, 12.5, 8.6)
+
+var main: Node
+var world: World
+var cam: Camera3D
+var sun: DirectionalLight3D
+var env: Environment
+var water: MeshInstance3D
+var player_light: OmniLight3D
+var static_root: Node3D
+var chunk_root: Node3D
+var chunks := {}
+var dirty := {}
+var proxies := {}
+var dying: Array = []
+var scenes := {}
+var libs := {}
+var mats := {}
+var noise := FastNoiseLite.new()
+var indoor := false
+var theme := ""
+var cam_target := Vector3.ZERO
+var night := 0.0
+var flash_mat: StandardMaterial3D
+
+const THEMES := {
+	"crypt": {"floor": Color(0.3, 0.28, 0.32), "wall": Color(0.36, 0.34, 0.4), "amb": Color(0.35, 0.33, 0.5), "fog": Color(0.06, 0.05, 0.09)},
+	"cave": {"floor": Color(0.3, 0.26, 0.21), "wall": Color(0.33, 0.28, 0.23), "amb": Color(0.45, 0.38, 0.32), "fog": Color(0.07, 0.05, 0.04)},
+	"bog": {"floor": Color(0.22, 0.27, 0.2), "wall": Color(0.25, 0.32, 0.25), "amb": Color(0.3, 0.45, 0.35), "fog": Color(0.04, 0.08, 0.06)},
+	"ice": {"floor": Color(0.36, 0.42, 0.5), "wall": Color(0.5, 0.6, 0.72), "amb": Color(0.4, 0.5, 0.7), "fog": Color(0.08, 0.1, 0.15)},
+	"sand": {"floor": Color(0.38, 0.31, 0.21), "wall": Color(0.5, 0.42, 0.3), "amb": Color(0.55, 0.45, 0.32), "fog": Color(0.1, 0.07, 0.04)},
+}
+
+const GROUND := {
+	".": Color(0.2, 0.27, 0.13), "T": Color(0.15, 0.21, 0.1), "h": Color(0.2, 0.27, 0.13), "x": Color(0.2, 0.26, 0.13),
+	"X": Color(0.2, 0.26, 0.13), "o": Color(0.24, 0.24, 0.22), "F": Color(0.2, 0.27, 0.13),
+	"n": Color(0.66, 0.7, 0.77), "p": Color(0.58, 0.62, 0.68), "S": Color(0.56, 0.45, 0.3), "y": Color(0.56, 0.45, 0.3),
+	"s": Color(0.5, 0.43, 0.31), "=": Color(0.3, 0.24, 0.17), ":": Color(0.3, 0.29, 0.28), "G": Color(0.3, 0.29, 0.28),
+	"W": Color(0.3, 0.29, 0.28), ",": Color(0.17, 0.2, 0.12), "%": Color(0.12, 0.13, 0.09), "q": Color(0.1, 0.11, 0.08),
+	"j": Color(0.15, 0.17, 0.1), "m": Color(0.17, 0.2, 0.12), "d": Color(0.17, 0.2, 0.12), "M": Color(0.27, 0.26, 0.25),
+	"R": Color(0.3, 0.29, 0.28), "C": Color(0.22, 0.21, 0.2), "Q": Color(0.25, 0.25, 0.23), "~": Color(0.1, 0.12, 0.1),
+	"b": Color(0.33, 0.24, 0.15), "H": Color(0.22, 0.19, 0.16), "I": Color(0.22, 0.19, 0.16), "r": Color(0.22, 0.19, 0.16),
+	"D": Color(0.22, 0.19, 0.16), "Z": Color(0.3, 0.24, 0.17), "Y": Color(0.3, 0.24, 0.17),
+}
+
+# key -> [scene path, scale, tint]
+const PROPS := {
+	"tree_a": ["res://assets/nature/tree_single_A.gltf", 1.8, Color(0.7, 0.85, 0.65)],
+	"tree_b": ["res://assets/nature/tree_single_B.gltf", 1.8, Color(0.65, 0.8, 0.6)],
+	"trees": ["res://assets/nature/trees_A_small.gltf", 1.25, Color(0.65, 0.8, 0.6)],
+	"pine": ["res://assets/halloween/tree_pine_yellow_large.gltf", 0.34, Color(0.32, 0.55, 0.45)],
+	"dead": ["res://assets/halloween/tree_dead_medium.gltf", 0.45, Color(0.6, 0.55, 0.5)],
+	"rock_c": ["res://assets/nature/rock_single_C.gltf", 3.2, Color(0.8, 0.78, 0.75)],
+	"rock_d": ["res://assets/nature/rock_single_D.gltf", 3.2, Color(0.8, 0.78, 0.75)],
+	"rock_e": ["res://assets/nature/rock_single_E.gltf", 3.2, Color(0.8, 0.78, 0.75)],
+	"ore": ["res://assets/nature/rock_single_E.gltf", 2.6, Color(0.55, 0.7, 1.2)],
+	"logs": ["res://assets/props/resource_lumber.gltf", 1.3, Color(1, 1, 1)],
+	"stump": ["res://assets/nature/tree_single_A_cut.gltf", 1.8, Color(1, 1, 1)],
+	"herb": ["res://assets/nature/waterplant_B.gltf", 3.5, Color(0.5, 0.7, 1.4)],
+	"reeds": ["res://assets/nature/waterplant_A.gltf", 4.0, Color(0.7, 0.8, 0.5)],
+	"fence": ["res://assets/buildings/fence_wood_straight.gltf", 0.9, Color(0.8, 0.7, 0.6)],
+	"bench": ["res://assets/dungeon/table_medium_decorated_A.gltf.glb", 0.3, Color(1, 1, 1)],
+	"pillar": ["res://assets/dungeon/pillar.gltf.glb", 0.45, Color(1, 1, 1)],
+	"chest": ["res://assets/dungeon/chest.glb", 0.42, Color(1, 1, 1)],
+	"chest_gold": ["res://assets/dungeon/chest_gold.glb", 0.42, Color(1, 1, 1)],
+	"bones": ["res://assets/halloween/bone_A.gltf", 0.8, Color(1, 1, 1)],
+	"skull": ["res://assets/halloween/skull.gltf", 0.8, Color(1, 1, 1)],
+	"torch_m": ["res://assets/dungeon/torch_mounted.gltf.glb", 0.6, Color(1, 1, 1)],
+	"stairs": ["res://assets/dungeon/stairs.gltf.glb", 0.2, Color(1, 1, 1)],
+	"gravestone": ["res://assets/halloween/gravestone.gltf", 0.8, Color(1, 1, 1)],
+}
+
+
+func _ready() -> void:
+	noise.seed = 7
+	noise.frequency = 0.08
+	flash_mat = StandardMaterial3D.new()
+	flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flash_mat.albedo_color = Color(1.0, 0.35, 0.3, 0.55)
+	flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	flash_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_setup_env()
+	static_root = Node3D.new()
+	add_child(static_root)
+	chunk_root = Node3D.new()
+	add_child(chunk_root)
+	_make_materials()
+
+
+# ------------------------------------------------------------------ setup
+func _setup_env() -> void:
+	env = Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.05, 0.06, 0.09)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.4, 0.46, 0.62)
+	env.ambient_light_energy = 0.55
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 0.98
+	env.glow_enabled = true
+	env.glow_intensity = 0.8
+	env.glow_bloom = 0.08
+	env.glow_hdr_threshold = 0.9
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.3, 0.36, 0.48)
+	env.fog_density = 0.018
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.22
+	env.adjustment_saturation = 0.68
+	env.adjustment_brightness = 0.95
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	sun = DirectionalLight3D.new()
+	sun.light_color = Color(1.0, 0.92, 0.82)
+	sun.light_energy = 0.9
+	sun.shadow_enabled = true
+	sun.shadow_bias = 0.04
+	sun.shadow_blur = 1.5
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 34.0
+	sun.rotation_degrees = Vector3(-55, 30, 0)
+	add_child(sun)
+	cam = Camera3D.new()
+	cam.fov = 38.0
+	cam.near = 0.5
+	cam.far = 90.0
+	add_child(cam)
+	cam.current = true
+	player_light = OmniLight3D.new()
+	player_light.light_color = Color(1.0, 0.78, 0.5)
+	player_light.omni_range = 7.0
+	player_light.omni_attenuation = 1.4
+	add_child(player_light)
+	# water plane follows the camera
+	water = MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(110, 110)
+	pm.subdivide_depth = 0
+	water.mesh = pm
+	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(water)
+
+
+func _noise_tex(freq: float, size := 256) -> NoiseTexture2D:
+	var nt := NoiseTexture2D.new()
+	nt.seamless = true
+	nt.width = size
+	nt.height = size
+	var fn := FastNoiseLite.new()
+	fn.frequency = freq
+	fn.fractal_octaves = 4
+	nt.noise = fn
+	return nt
+
+
+func _make_materials() -> void:
+	var nt := _noise_tex(0.02)
+	var g := Shader.new()
+	g.code = """shader_type spatial;
+render_mode diffuse_burley;
+uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
+uniform float snow_line = 2.4;
+uniform vec3 rock_col = vec3(0.25, 0.24, 0.23);
+varying vec3 wpos;
+varying vec3 wnrm;
+varying vec4 mats;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wnrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	mats = CUSTOM0;
+}
+void fragment() {
+	float n = texture(noise_tex, wpos.xz * 0.045).r;
+	float n2 = texture(noise_tex, wpos.xz * 0.55).r;
+	float n3 = texture(noise_tex, wpos.xz * 2.3).r;
+	float n4 = texture(noise_tex, wpos.xz * 7.0).r;
+	vec3 base = COLOR.rgb;
+	vec3 c = base * (0.72 + n * 0.45) * (0.86 + n2 * 0.22) * (0.92 + n3 * 0.14);
+	float rough = 0.93;
+	// grass: blades / clover speckles and warm-cold hue drift
+	float g = mats.b;
+	vec3 gc = c * (0.78 + n4 * 0.45);
+	gc = mix(gc, gc * vec3(1.12, 1.05, 0.7), smoothstep(0.55, 0.75, n) * 0.6);
+	gc *= 1.0 - smoothstep(0.62, 0.7, n3) * 0.25;
+	c = mix(c, gc, g);
+	// cobble: irregular stones with dark joints
+	vec2 cp = wpos.xz * 2.4;
+	cp.x += step(1.0, mod(floor(cp.y), 2.0)) * 0.5;
+	vec2 cf = fract(cp) - 0.5;
+	float stone = 1.0 - smoothstep(0.32, 0.47, max(abs(cf.x), abs(cf.y)) + (n4 - 0.5) * 0.12);
+	vec3 cc = base * (0.75 + hash(floor(cp)) * 0.5) * mix(0.35, 1.0, stone) * (0.85 + n3 * 0.3);
+	c = mix(c, cc, mats.r);
+	// dirt: pebbles and ruts
+	float peb = step(0.78, n4) * 0.35;
+	vec3 dc = c * (0.85 + n3 * 0.3) * (1.0 - peb) + vec3(0.06, 0.05, 0.04) * peb * 2.0;
+	c = mix(c, dc, mats.g);
+	// wet mud: darker and glossy
+	c = mix(c, c * 0.55, mats.a);
+	rough = mix(rough, 0.25, mats.a);
+	float slope = 1.0 - wnrm.y;
+	vec3 rock = rock_col * (0.7 + n2 * 0.5) * (0.85 + n3 * 0.3) * (0.9 + n4 * 0.2);
+	c = mix(c, rock, smoothstep(0.32, 0.55, slope));
+	float snow = smoothstep(snow_line, snow_line + 0.5, wpos.y + n2 * 0.6) * (1.0 - smoothstep(0.55, 0.8, slope));
+	c = mix(c, vec3(0.72, 0.76, 0.82) * (0.9 + n3 * 0.15), snow);
+	ALBEDO = c;
+	ROUGHNESS = rough - snow * 0.25;
+	SPECULAR = 0.25 + mats.a * 0.3;
+}"""
+	var gm := ShaderMaterial.new()
+	gm.shader = g
+	gm.set_shader_parameter("noise_tex", nt)
+	mats["ground"] = gm
+	var w := Shader.new()
+	w.code = """shader_type spatial;
+render_mode cull_disabled, blend_mix, depth_draw_opaque;
+uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
+uniform vec3 deep = vec3(0.02, 0.06, 0.1);
+uniform vec3 shallow = vec3(0.07, 0.15, 0.2);
+varying vec3 wpos;
+void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	float n = texture(noise_tex, wpos.xz * 0.06 + vec2(TIME * 0.012, TIME * 0.008)).r;
+	float n2 = texture(noise_tex, wpos.xz * 0.21 - vec2(TIME * 0.02, -TIME * 0.015)).r;
+	ALBEDO = mix(deep, shallow, n);
+	ROUGHNESS = 0.06 + n2 * 0.08;
+	SPECULAR = 0.8;
+	NORMAL_MAP = normalize(vec3(n - 0.5, n2 - 0.5, 1.6)) * 0.5 + 0.5;
+	ALPHA = 0.86;
+}"""
+	var wm := ShaderMaterial.new()
+	wm.shader = w
+	wm.set_shader_parameter("noise_tex", nt)
+	mats["water"] = wm
+	water.material_override = wm
+	var ws := Shader.new()
+	ws.code = """shader_type spatial;
+uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
+uniform vec3 col = vec3(0.35, 0.33, 0.38);
+uniform float brick = 1.0;
+varying vec3 wpos;
+varying vec3 lnrm;
+void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; lnrm = NORMAL; }
+void fragment() {
+	vec2 uv = abs(lnrm.x) > 0.5 ? wpos.zy : (abs(lnrm.z) > 0.5 ? wpos.xy : wpos.xz);
+	vec2 b = uv * vec2(2.0, 3.2);
+	b.x += step(1.0, mod(b.y, 2.0)) * 0.5;
+	vec2 f = fract(b);
+	float mortar = step(0.08, f.x) * step(0.1, f.y);
+	float n = texture(noise_tex, uv * 0.35).r;
+	float n2 = texture(noise_tex, floor(b) * 0.137).r;
+	vec3 c = col * (0.65 + n * 0.45) * (0.8 + n2 * 0.35);
+	c *= mix(1.0, mix(0.35, 1.0, mortar), brick);
+	float n3 = texture(noise_tex, uv * 1.7).r;
+	c *= mix(1.0, 0.6 + n3 * 0.7, 1.0 - brick);
+	if (lnrm.y > 0.5) { c = col * 0.55 * (0.7 + n * 0.5); }
+	ALBEDO = c;
+	ROUGHNESS = 0.9;
+}"""
+	var wsm := ShaderMaterial.new()
+	wsm.shader = ws
+	wsm.set_shader_parameter("noise_tex", nt)
+	mats["wall"] = wsm
+
+
+# ------------------------------------------------------------------ helpers
+func w3(p: Vector2, lift := 0.0) -> Vector3:
+	var x := p.x * PX
+	var z := p.y * PX
+	return Vector3(x, ground_h(x, z) + lift, z)
+
+
+func _scene(path: String) -> PackedScene:
+	if not scenes.has(path):
+		scenes[path] = load(path)
+	return scenes[path]
+
+
+func _inst(path: String) -> Node3D:
+	return _scene(path).instantiate()
+
+
+## Returns [[mesh, local_transform], ...] for a prop key (meshes tinted, cached).
+func _lib(key: String) -> Array:
+	if libs.has(key):
+		return libs[key]
+	var out := []
+	if PROPS.has(key):
+		var d: Array = PROPS[key]
+		var root := _inst(d[0])
+		var sc: float = d[1]
+		var tint: Color = d[2]
+		var stack := [[root, Transform3D().scaled(Vector3.ONE * sc)]]
+		while not stack.is_empty():
+			var it: Array = stack.pop_back()
+			var node: Node = it[0]
+			var t: Transform3D = it[1]
+			if node != root and node is Node3D:
+				t = t * (node as Node3D).transform
+			if node is MeshInstance3D and (node as MeshInstance3D).mesh:
+				var m: Mesh = (node as MeshInstance3D).mesh.duplicate()
+				for si in m.get_surface_count():
+					var mat := m.surface_get_material(si)
+					if mat is BaseMaterial3D:
+						var md: BaseMaterial3D = mat.duplicate()
+						md.albedo_color = md.albedo_color * tint
+						m.surface_set_material(si, md)
+				out.append([m, t])
+			for c in node.get_children():
+				stack.append([c, t])
+		root.free()
+	else:
+		out = _proc_lib(key)
+	libs[key] = out
+	return out
+
+
+func _std(c: Color, emit := 0.0, alpha := 1.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(c.r, c.g, c.b, alpha)
+	m.roughness = 0.85
+	if emit > 0.0:
+		m.emission_enabled = true
+		m.emission = c
+		m.emission_energy_multiplier = emit
+	if alpha < 1.0:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	return m
+
+
+func _proc_lib(key: String) -> Array:
+	match key:
+		"wallbox":
+			var bm := BoxMesh.new()
+			bm.size = Vector3(1, 1.7, 1)
+			bm.material = mats["wall"]
+			return [[bm, Transform3D(Basis(), Vector3(0, 0.85, 0))]]
+		"door":
+			var dm := BoxMesh.new()
+			dm.size = Vector3(1, 1.5, 0.25)
+			dm.material = _std(Color(0.25, 0.2, 0.17))
+			var band := BoxMesh.new()
+			band.size = Vector3(1.02, 0.12, 0.28)
+			band.material = _std(Color(0.35, 0.35, 0.38))
+			return [[dm, Transform3D(Basis(), Vector3(0, 0.75, 0))], [band, Transform3D(Basis(), Vector3(0, 0.45, 0))], [band, Transform3D(Basis(), Vector3(0, 1.1, 0))]]
+		"plank":
+			var pk := BoxMesh.new()
+			pk.size = Vector3(1.0, 0.08, 1.0)
+			pk.material = _std(Color(0.34, 0.24, 0.15))
+			var rail := BoxMesh.new()
+			rail.size = Vector3(0.08, 0.35, 1.0)
+			rail.material = _std(Color(0.28, 0.2, 0.12))
+			return [[pk, Transform3D(Basis(), Vector3(0, 0.04, 0))]]
+		"cactus":
+			var cm := CapsuleMesh.new()
+			cm.radius = 0.14
+			cm.height = 0.95
+			cm.material = _std(Color(0.22, 0.38, 0.2))
+			var arm := CapsuleMesh.new()
+			arm.radius = 0.08
+			arm.height = 0.45
+			arm.material = cm.material
+			return [[cm, Transform3D(Basis(), Vector3(0, 0.47, 0))], [arm, Transform3D(Basis(Vector3.FORWARD, 0.0), Vector3(0.18, 0.6, 0))]]
+		"mushroom":
+			var st := CylinderMesh.new()
+			st.top_radius = 0.035
+			st.bottom_radius = 0.045
+			st.height = 0.16
+			st.material = _std(Color(0.85, 0.8, 0.7))
+			var cap := SphereMesh.new()
+			cap.radius = 0.1
+			cap.height = 0.1
+			cap.is_hemisphere = true
+			cap.material = _std(Color(0.55, 0.25, 0.8), 0.6)
+			return [[st, Transform3D(Basis(), Vector3(0, 0.08, 0))], [cap, Transform3D(Basis(), Vector3(0, 0.15, 0))]]
+		"grass":
+			var q := QuadMesh.new()
+			q.size = Vector2(0.5, 0.32)
+			var gm := _std(Color(1, 1, 1))
+			gm.cull_mode = BaseMaterial3D.CULL_DISABLED
+			gm.albedo_texture = _grass_tex()
+			gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+			gm.alpha_scissor_threshold = 0.5
+			gm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			q.material = gm
+			return [[q, Transform3D(Basis(), Vector3(0, 0.1, 0))], [q, Transform3D(Basis(Vector3.UP, PI / 2), Vector3(0, 0.1, 0))]]
+	return []
+
+
+func _grass_tex() -> ImageTexture:
+	var img := Image.create(64, 40, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	for b in 14:
+		var x0 := rng.randf_range(6, 58)
+		var lean := rng.randf_range(-0.35, 0.35)
+		var hgt := rng.randf_range(18, 39)
+		var col := Color(0.2, 0.3, 0.12).lerp(Color(0.38, 0.44, 0.18), rng.randf())
+		for yy in int(hgt):
+			var t := yy / hgt
+			var wdt := lerpf(2.2, 0.4, t)
+			var cx := x0 + lean * yy
+			for xx in range(int(cx - wdt), int(cx + wdt) + 1):
+				if xx >= 0 and xx < 64:
+					img.set_pixel(xx, 39 - yy, col * (0.7 + t * 0.5))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
+# ------------------------------------------------------------------ terrain
+func tile_h(x: int, y: int) -> float:
+	var c := world.code(x, y)
+	if indoor:
+		return 0.0
+	match c:
+		126:  # ~
+			return -0.7
+		113:  # q
+			return -0.4
+		37:  # %
+			return -0.32
+		106:  # j
+			return -0.12
+		77, 67, 81:  # M C Q
+			var n := (noise.get_noise_2d(x, y) + 1.0) * 0.5
+			var hgt := 1.3 + n * 1.3
+			if world.code(x + 2, y) == 77 and world.code(x - 2, y) == 77 and world.code(x, y + 2) == 77 and world.code(x, y - 2) == 77:
+				hgt += 1.1 + n
+				if world.code(x + 4, y) == 77 and world.code(x - 4, y) == 77 and world.code(x, y + 4) == 77 and world.code(x, y - 4) == 77:
+					hgt += 1.4
+			if c != 77:
+				hgt = 0.9
+			return hgt
+		82:  # R
+			return 0.35
+		98:  # b
+			return -0.05
+	return noise.get_noise_2d(x * 3.1, y * 3.1) * 0.06
+
+
+const CH_COBBLE := ":GWHIrDC"
+const CH_DIRT := "=ZYbs"
+const CH_GRASS := ".ThxXoF,md"
+const CH_WET := "%qj~"
+
+
+func tile_mat(x: int, y: int) -> Color:
+	if indoor:
+		return Color(1, 0, 0, 0) if theme == "crypt" or theme == "ice" else Color(0, 1, 0, 0)
+	var c := String.chr(world.code(x, y))
+	return Color(1.0 if CH_COBBLE.contains(c) else 0.0, 1.0 if CH_DIRT.contains(c) else 0.0,
+		1.0 if CH_GRASS.contains(c) else 0.0, 1.0 if CH_WET.contains(c) else 0.0)
+
+
+func _vm(i: int, j: int) -> Color:
+	if i % 2 == 1 and j % 2 == 1:
+		return tile_mat((i - 1) / 2, (j - 1) / 2)
+	var xs: Array = [(i - 1) / 2] if i % 2 == 1 else [i / 2 - 1, i / 2]
+	var ys: Array = [(j - 1) / 2] if j % 2 == 1 else [j / 2 - 1, j / 2]
+	var s := Color(0, 0, 0, 0)
+	var n := 0
+	for yy in ys:
+		for xx in xs:
+			s += tile_mat(xx, yy)
+			n += 1
+	return s / n
+
+
+func tile_col(x: int, y: int) -> Color:
+	var c := String.chr(world.code(x, y))
+	if indoor:
+		var th: Dictionary = THEMES.get(theme, THEMES["crypt"])
+		return th["floor"]
+	return GROUND.get(c, GROUND["."])
+
+
+## sub-vertex grid: i, j in half tiles. Even = tile corner, odd = tile center.
+func _vh(i: int, j: int) -> float:
+	if i % 2 == 1 and j % 2 == 1:
+		return tile_h((i - 1) / 2, (j - 1) / 2)
+	var xs: Array = [(i - 1) / 2] if i % 2 == 1 else [i / 2 - 1, i / 2]
+	var ys: Array = [(j - 1) / 2] if j % 2 == 1 else [j / 2 - 1, j / 2]
+	var s := 0.0
+	var n := 0
+	for yy in ys:
+		for xx in xs:
+			s += tile_h(xx, yy)
+			n += 1
+	return s / n
+
+
+func _vc(i: int, j: int) -> Color:
+	if i % 2 == 1 and j % 2 == 1:
+		return tile_col((i - 1) / 2, (j - 1) / 2)
+	var xs: Array = [(i - 1) / 2] if i % 2 == 1 else [i / 2 - 1, i / 2]
+	var ys: Array = [(j - 1) / 2] if j % 2 == 1 else [j / 2 - 1, j / 2]
+	var s := Color(0, 0, 0, 0)
+	var n := 0
+	for yy in ys:
+		for xx in xs:
+			s += tile_col(xx, yy)
+			n += 1
+	return s / n
+
+
+func ground_h(x: float, z: float) -> float:
+	if indoor:
+		return 0.0
+	var u := x * 2.0
+	var v := z * 2.0
+	var i0 := floori(u)
+	var j0 := floori(v)
+	var fu := u - i0
+	var fv := v - j0
+	var a := lerpf(_vh(i0, j0), _vh(i0 + 1, j0), fu)
+	var b := lerpf(_vh(i0, j0 + 1), _vh(i0 + 1, j0 + 1), fu)
+	return lerpf(a, b, fv)
+
+
+func _build_chunk(cc: Vector2i) -> Node3D:
+	var root := Node3D.new()
+	var x0 := cc.x * CH
+	var y0 := cc.y * CH
+	var n := CH * 2 + 1
+	var hs := PackedFloat32Array()
+	hs.resize(n * n)
+	var cs := PackedColorArray()
+	cs.resize(n * n)
+	for j in n:
+		for i in n:
+			hs[j * n + i] = _vh(x0 * 2 + i, y0 * 2 + j)
+			cs[j * n + i] = _vc(x0 * 2 + i, y0 * 2 + j)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_custom_format(0, SurfaceTool.CUSTOM_RGBA_FLOAT)
+	for j in n:
+		for i in n:
+			st.set_color(cs[j * n + i])
+			st.set_custom(0, _vm(x0 * 2 + i, y0 * 2 + j))
+			st.set_uv(Vector2(i, j))
+			st.add_vertex(Vector3(x0 + i * 0.5, hs[j * n + i], y0 + j * 0.5))
+	for j in n - 1:
+		for i in n - 1:
+			var a := j * n + i
+			# alternate diagonal for nicer shading
+			if (i + j) % 2 == 0:
+				st.add_index(a)
+				st.add_index(a + 1)
+				st.add_index(a + n)
+				st.add_index(a + 1)
+				st.add_index(a + n + 1)
+				st.add_index(a + n)
+			else:
+				st.add_index(a)
+				st.add_index(a + n + 1)
+				st.add_index(a + n)
+				st.add_index(a)
+				st.add_index(a + 1)
+				st.add_index(a + n + 1)
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = mats["ground"]
+	root.add_child(mi)
+	# props
+	var groups := {}
+	for y in range(y0, y0 + CH):
+		for x in range(x0, x0 + CH):
+			if x >= world.w or y >= world.h:
+				continue
+			_tile_props(x, y, groups)
+	for key in groups:
+		var parts := _lib(key)
+		var xfs: Array = groups[key]
+		for part in parts:
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = part[0]
+			mm.instance_count = xfs.size()
+			for k in xfs.size():
+				mm.set_instance_transform(k, xfs[k] * part[1])
+			var mmi := MultiMeshInstance3D.new()
+			mmi.multimesh = mm
+			if key == "grass" or key == "mushroom" or key == "herb":
+				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			root.add_child(mmi)
+	return root
+
+
+func _hash(x: int, y: int) -> int:
+	return absi((x * 73856093) ^ (y * 19349663))
+
+
+func _add(groups: Dictionary, key: String, t: Transform3D) -> void:
+	if not groups.has(key):
+		groups[key] = []
+	groups[key].append(t)
+
+
+func _tile_props(x: int, y: int, groups: Dictionary) -> void:
+	var c := String.chr(world.code(x, y))
+	var hs := _hash(x, y)
+	var rot := (hs % 628) / 100.0
+	var cx := x + 0.5
+	var cz := y + 0.5
+	var base := Vector3(cx, tile_h(x, y), cz)
+	var jitter := Vector3(((hs >> 3) % 100) / 100.0 - 0.5, 0, ((hs >> 7) % 100) / 100.0 - 0.5) * 0.3
+	var sc := 0.85 + ((hs >> 5) % 30) / 100.0
+	var b := Basis(Vector3.UP, rot).scaled(Vector3.ONE * sc)
+	if indoor:
+		match c:
+			"#", "t":
+				_add(groups, "wallbox", Transform3D(Basis(), base))
+				if c == "t":
+					_add(groups, "torch_m", Transform3D(Basis(), base + Vector3(0, 1.0, 0.52)))
+			"P":
+				_add(groups, "pillar", Transform3D(Basis(), base))
+			"c":
+				_add(groups, "chest", Transform3D(Basis(), base))
+			"K":
+				_add(groups, "chest_gold", Transform3D(Basis(), base))
+			"O":
+				_add(groups, "chest", Transform3D(Basis(Vector3.RIGHT, 0.0), base + Vector3(0, -0.12, 0)))
+			"L":
+				_add(groups, "door", Transform3D(Basis(), base))
+			"U":
+				_add(groups, "stairs", Transform3D(Basis(Vector3.UP, PI), base + Vector3(0, 0, 0.4)))
+			"g":
+				_add(groups, "bones" if hs % 2 == 0 else "skull", Transform3D(b, base + jitter))
+			"_":
+				if hs % 41 == 0:
+					_add(groups, "bones", Transform3D(b, base + jitter))
+		return
+	match c:
+		"T":
+			var k := "tree_a" if hs % 3 == 0 else ("tree_b" if hs % 3 == 1 else "trees")
+			_add(groups, k, Transform3D(b, base + jitter))
+		"p":
+			_add(groups, "pine", Transform3D(b, base + jitter * 0.5))
+		"d":
+			_add(groups, "dead", Transform3D(b, base + jitter))
+		"o":
+			_add(groups, "ore", Transform3D(b, base))
+		"x":
+			_add(groups, "logs", Transform3D(Basis(Vector3.UP, rot), base))
+		"X":
+			_add(groups, "stump", Transform3D(b, base))
+		"h":
+			_add(groups, "herb", Transform3D(b, base))
+		"m":
+			_add(groups, "mushroom", Transform3D(b, base + jitter))
+			_add(groups, "mushroom", Transform3D(b.scaled(Vector3.ONE * 0.7), base + Vector3(0.2, 0, -0.15)))
+		"j":
+			_add(groups, "reeds", Transform3D(b, base))
+		"y":
+			_add(groups, "cactus", Transform3D(b, base + jitter))
+		"R":
+			_add(groups, ["rock_c", "rock_d", "rock_e"][hs % 3], Transform3D(b.scaled(Vector3.ONE * 0.9), base))
+		"M":
+			if hs % 9 == 0:
+				_add(groups, ["rock_c", "rock_d", "rock_e"][hs % 3], Transform3D(b.scaled(Vector3.ONE * 1.1), base - Vector3(0, 0.15, 0)))
+		"F":
+			var horiz := world.get_c(x - 1, y) == "F" or world.get_c(x + 1, y) == "F"
+			_add(groups, "fence", Transform3D(Basis(Vector3.UP, PI / 2 if horiz else 0.0), base))
+		"b":
+			var vert := world.get_c(x, y - 1) == "b" or world.get_c(x, y + 1) == "b" or world.get_c(x, y - 1) == "=" or world.get_c(x, y + 1) == "="
+			_add(groups, "plank", Transform3D(Basis(Vector3.UP, 0.0 if vert else PI / 2), Vector3(cx, 0.0, cz)))
+		"W":
+			_add(groups, "bench", Transform3D(Basis(), base))
+		".", ",":
+			if hs % 3 == 0:
+				_add(groups, "grass", Transform3D(b, base + jitter * 2.0))
+			if hs % 97 == 0:
+				_add(groups, "rock_c", Transform3D(b.scaled(Vector3.ONE * 0.6), base + jitter))
+		"n":
+			if hs % 61 == 0:
+				_add(groups, "rock_d", Transform3D(b.scaled(Vector3.ONE * 0.8), base + jitter))
+		"S":
+			if hs % 53 == 0:
+				_add(groups, "rock_e", Transform3D(b.scaled(Vector3.ONE * 0.8), base + jitter))
+			elif hs % 71 == 0:
+				_add(groups, "dead", Transform3D(b.scaled(Vector3.ONE * 0.6), base + jitter))
+
+
+# ------------------------------------------------------------------ map load
+func on_map_loaded() -> void:
+	world = main.world
+	indoor = main.map_name != "world"
+	theme = main.map_theme
+	for c in chunk_root.get_children():
+		c.queue_free()
+	for c in static_root.get_children():
+		c.queue_free()
+	chunks.clear()
+	dirty.clear()
+	_house_seen.clear()
+	for k in proxies.keys():
+		var px: Dictionary = proxies[k]
+		if is_instance_valid(px["node"]):
+			px["node"].queue_free()
+	proxies.clear()
+	for d in dying:
+		if is_instance_valid(d["node"]):
+			d["node"].queue_free()
+	dying.clear()
+	if not world.tile_changed.is_connected(_on_tile_changed):
+		world.tile_changed.connect(_on_tile_changed)
+	water.visible = not indoor
+	if indoor:
+		var th: Dictionary = THEMES.get(theme, THEMES["crypt"])
+		mats["wall"].set_shader_parameter("col", Vector3(th["wall"].r, th["wall"].g, th["wall"].b))
+		env.background_color = th["fog"]
+		env.fog_light_color = th["fog"]
+		env.fog_density = 0.035
+		env.ambient_light_color = th["amb"]
+		env.ambient_light_energy = 1.0
+		sun.visible = false
+		player_light.light_energy = 3.0
+		player_light.omni_range = 10.0
+		mats["wall"].set_shader_parameter("brick", 0.0 if theme in ["cave", "bog", "ice"] else 1.0)
+	else:
+		sun.visible = true
+		env.fog_density = 0.016
+		player_light.omni_range = 7.0
+	_build_statics()
+	if main.player:
+		cam_target = w3(main.player.position)
+	_update_chunks(true)
+	_place_camera(1.0)
+
+
+func _build_statics() -> void:
+	if indoor:
+		for y in world.h:
+			for x in world.w:
+				var c := world.get_c(x, y)
+				if c == "t":
+					_light(Vector3(x + 0.5, 1.4, y + 1.2), Color(1.0, 0.55, 0.22), 3.0, 6.0)
+				elif c == "U":
+					_light(Vector3(x + 0.5, 1.2, y + 0.5), Color(0.6, 0.75, 1.0), 1.5, 4.0)
+		return
+	var wd: Dictionary = main.wdata
+	for key in wd["entrances"]:
+		var parts := str(key).split(",")
+		var ex := int(parts[0])
+		var ey := int(parts[1])
+		var crypt := _inst("res://assets/halloween/crypt.gltf")
+		var s := 0.34 if wd["entrances"][key]["map"] != "temple" else 0.45
+		crypt.scale = Vector3.ONE * s
+		crypt.position = Vector3(ex + 0.5, tile_h(ex, ey + 1) - 0.05, ey + 1.0 - 4.0 * s)
+		static_root.add_child(crypt)
+		_light(Vector3(ex + 0.5, 1.0, ey + 1.6), Color(1.0, 0.5, 0.25), 1.6, 4.0)
+	for town in wd["towns"]:
+		var stn: Array = town["stone"]
+		var sh := _inst("res://assets/halloween/shrine_candles.gltf")
+		sh.position = Vector3(stn[0] + 0.5, 0, stn[1] + 0.5)
+		sh.scale = Vector3.ONE * 0.9
+		static_root.add_child(sh)
+		_light(Vector3(stn[0] + 0.5, 1.6, stn[1] + 0.8), Color(0.45, 0.7, 1.0), 2.5, 5.0)
+		_build_houses(int(town["x"]) - 2, int(town["y"]) - 2, int(town["w"]) + 4, int(town["h"]) + 4)
+	# hand-built Hollerbrunn area + moor (outside the town rect)
+	_build_houses(222, 198, 60, 90)
+
+
+func _light(p: Vector3, col: Color, energy: float, rng: float) -> OmniLight3D:
+	var l := OmniLight3D.new()
+	l.position = p
+	l.light_color = col
+	l.light_energy = energy
+	l.omni_range = rng
+	l.omni_attenuation = 1.3
+	l.distance_fade_enabled = true
+	l.distance_fade_begin = 30.0
+	l.distance_fade_length = 8.0
+	static_root.add_child(l)
+	return l
+
+
+var _house_seen := {}
+
+
+func _build_houses(x0: int, y0: int, ww: int, hh: int) -> void:
+	for y in range(y0, y0 + hh):
+		for x in range(x0, x0 + ww):
+			var c := world.get_c(x, y)
+			if c in ["H", "I", "r", "D"] and not _house_seen.has(Vector2i(x, y)):
+				# flood fill the house
+				var cells := [Vector2i(x, y)]
+				var minp := Vector2i(x, y)
+				var maxp := Vector2i(x, y)
+				var door := Vector2i(-1, -1)
+				_house_seen[Vector2i(x, y)] = true
+				var k := 0
+				while k < cells.size():
+					var p: Vector2i = cells[k]
+					k += 1
+					minp = Vector2i(mini(minp.x, p.x), mini(minp.y, p.y))
+					maxp = Vector2i(maxi(maxp.x, p.x), maxi(maxp.y, p.y))
+					if world.get_c(p.x, p.y) == "D":
+						door = p
+					for d in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+						var q: Vector2i = p + d
+						if not _house_seen.has(q) and world.get_c(q.x, q.y) in ["H", "I", "r", "D"]:
+							_house_seen[q] = true
+							cells.append(q)
+				var size := maxp - minp + Vector2i.ONE
+				var center := Vector3(minp.x + size.x / 2.0, 0, minp.y + size.y / 2.0)
+				var models := ["building_home_A_blue", "building_home_B_blue", "building_tavern_blue", "building_blacksmith_blue", "building_market_blue"]
+				var pick: String = models[_hash(minp.x, minp.y) % models.size()]
+				var hn := _inst("res://assets/buildings/%s.gltf" % pick)
+				var s := minf(size.x / 0.85, size.y / 0.95) * 0.98
+				hn.scale = Vector3(s, s * 0.9, s)
+				hn.position = center
+				_tint_tree(hn, Color(0.78, 0.74, 0.7))
+				static_root.add_child(hn)
+				if door.x >= 0:
+					_light(Vector3(door.x + 0.5, 1.4, door.y + 1.3), Color(1.0, 0.62, 0.3), 1.4, 4.5)
+
+
+func _tint_tree(n: Node, tint: Color) -> void:
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		var m: MeshInstance3D = mi
+		if m.mesh == null:
+			continue
+		var mat := m.get_active_material(0)
+		if mat is BaseMaterial3D:
+			var md: BaseMaterial3D = mat.duplicate()
+			md.albedo_color = md.albedo_color * tint
+			m.material_override = md
+
+
+func _on_tile_changed(x: int, y: int) -> void:
+	var cc := Vector2i(x / CH, y / CH)
+	dirty[cc] = true
+	# heights of neighbours change at chunk borders
+	for d in [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1)]:
+		var c2 := Vector2i((x + d.x) / CH, (y + d.y) / CH)
+		if c2 != cc:
+			dirty[c2] = true
+
+
+func _update_chunks(force := false) -> void:
+	if world == null or main.player == null:
+		return
+	var pc := Vector2i(int(cam_target.x) / CH, int(cam_target.z) / CH)
+	var want := {}
+	var built := 0
+	for dy in range(-LOAD_R, LOAD_R + 1):
+		for dx in range(-LOAD_R + (0 if dy >= 0 else 0), LOAD_R + 1):
+			var cc := pc + Vector2i(dx, dy)
+			if cc.x < 0 or cc.y < 0 or cc.x * CH >= world.w or cc.y * CH >= world.h:
+				continue
+			want[cc] = true
+			if (not chunks.has(cc)) or dirty.has(cc):
+				if not force and built >= 1:
+					continue
+				if chunks.has(cc):
+					chunks[cc].queue_free()
+				var n := _build_chunk(cc)
+				chunk_root.add_child(n)
+				chunks[cc] = n
+				dirty.erase(cc)
+				built += 1
+	for cc in chunks.keys():
+		if not want.has(cc):
+			chunks[cc].queue_free()
+			chunks.erase(cc)
+
+
+# ------------------------------------------------------------------ frame
+func _process(delta: float) -> void:
+	if world == null or main.player == null or not is_instance_valid(main.player):
+		return
+	var pp: Vector3 = w3(main.player.position)
+	cam_target = cam_target.lerp(pp, clampf(delta * 7.0, 0.0, 1.0))
+	_place_camera(delta)
+	_update_chunks()
+	_sync_entities(delta)
+	_update_dying(delta)
+	_update_lighting()
+	water.position = Vector3(cam_target.x, -0.3, cam_target.z)
+	player_light.position = pp + Vector3(0, 2.8, 1.2)
+
+
+func _place_camera(_delta: float) -> void:
+	var off: Vector2 = main.camera.offset * PX
+	cam.position = cam_target + CAM_OFFSET + Vector3(off.x, 0, off.y)
+	cam.look_at(cam_target + Vector3(off.x, 0.6, off.y), Vector3.UP)
+	sun.position = cam_target
+
+
+func _update_lighting() -> void:
+	if indoor:
+		return
+	var dt: float = main.day_time
+	var nt := 0.0
+	if dt < 0.6:
+		nt = 0.0
+	elif dt < 0.7:
+		nt = (dt - 0.6) / 0.1
+	elif dt < 0.9:
+		nt = 1.0
+	else:
+		nt = 1.0 - (dt - 0.9) / 0.1
+	night = nt
+	var day_sun := Color(1.0, 0.9, 0.78)
+	var dusk_sun := Color(1.0, 0.55, 0.35)
+	var night_sun := Color(0.45, 0.55, 0.9)
+	var sc := day_sun.lerp(dusk_sun, clampf(nt * 2.0, 0.0, 1.0)).lerp(night_sun, clampf(nt * 2.0 - 1.0, 0.0, 1.0))
+	sun.light_color = sc
+	sun.light_energy = lerpf(1.0, 0.28, nt)
+	env.ambient_light_color = Color(0.42, 0.48, 0.62).lerp(Color(0.25, 0.3, 0.55), nt)
+	env.ambient_light_energy = lerpf(0.6, 0.35, nt)
+	env.fog_light_color = Color(0.32, 0.38, 0.5).lerp(Color(0.06, 0.08, 0.16), nt)
+	env.background_color = env.fog_light_color * 0.5
+	player_light.light_energy = nt * 1.8
+	player_light.omni_range = 7.0
+	# local biome mood
+	var t: Vector2i = world.tile_at(main.player.position)
+	var under := world.get_c(t.x, t.y)
+	var fogd := 0.016
+	if under in [",", "%", "j", "m", "q", "d"]:
+		fogd = 0.04
+	elif under in ["n", "p"]:
+		fogd = 0.028
+	env.fog_density = lerpf(env.fog_density, fogd, 0.02)
+
+
+# ------------------------------------------------------------------ entities
+func _find_ap(n: Node) -> AnimationPlayer:
+	var r := n.find_children("*", "AnimationPlayer", true, false)
+	return r[0] if not r.is_empty() else null
+
+
+func _loopify(ap: AnimationPlayer) -> void:
+	for a in ["Idle", "Running_A", "Running_B", "Walking_A", "Walking_B", "Walking_D_Skeletons", "2H_Melee_Idle", "Unarmed_Idle", "Spellcasting", "Idle_Combat", "Blocking", "Sit_Floor_Idle"]:
+		if ap.has_animation(a):
+			ap.get_animation(a).loop_mode = Animation.LOOP_LINEAR
+
+
+func _hide_meshes(n: Node, names: Array) -> void:
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		if mi.name in names:
+			mi.visible = false
+
+
+func _attach(n: Node3D, path: String, bone := "handslot.r", xf := Transform3D()) -> Node3D:
+	var sks := n.find_children("*", "Skeleton3D", true, false)
+	if sks.is_empty():
+		return null
+	var sk: Skeleton3D = sks[0]
+	var ba := BoneAttachment3D.new()
+	ba.bone_name = bone
+	sk.add_child(ba)
+	var w := _inst(path)
+	w.transform = xf
+	ba.add_child(w)
+	return w
+
+
+func _humanoid(path: String, s: float, tint := Color.WHITE) -> Dictionary:
+	var n := _inst(path)
+	var root := Node3D.new()
+	n.scale = Vector3.ONE * s
+	root.add_child(n)
+	if tint != Color.WHITE:
+		_tint_tree(n, tint)
+	var ap := _find_ap(n)
+	if ap:
+		_loopify(ap)
+	return {"node": root, "model": n, "ap": ap, "anim": "", "oneshot": 0.0, "human": true}
+
+
+func _creature(kind: String, tint: Color) -> Dictionary:
+	var root := Node3D.new()
+	var body := Node3D.new()
+	root.add_child(body)
+	var px := {"node": root, "body": body, "ap": null, "anim": "", "oneshot": 0.0, "human": false, "parts": {}}
+	match kind:
+		"slime":
+			var m := MeshInstance3D.new()
+			var sm := SphereMesh.new()
+			sm.radius = 0.32
+			sm.height = 0.44
+			m.mesh = sm
+			var col := Color(0.35, 0.75, 0.3) * tint
+			m.material_override = _std(col, 0.25, 0.8)
+			m.position.y = 0.2
+			body.add_child(m)
+			for sx in [-0.1, 0.1]:
+				var e := MeshInstance3D.new()
+				var em := SphereMesh.new()
+				em.radius = 0.045
+				em.height = 0.09
+				e.mesh = em
+				e.material_override = _std(Color(0.05, 0.05, 0.05))
+				e.position = Vector3(sx, 0.3, 0.26)
+				body.add_child(e)
+		"toad":
+			var m2 := MeshInstance3D.new()
+			var sm2 := SphereMesh.new()
+			sm2.radius = 0.3
+			sm2.height = 0.36
+			m2.mesh = sm2
+			m2.material_override = _std(Color(0.32, 0.4, 0.18) * tint)
+			m2.position.y = 0.18
+			body.add_child(m2)
+			for sx in [-0.13, 0.13]:
+				var e2 := MeshInstance3D.new()
+				var em2 := SphereMesh.new()
+				em2.radius = 0.07
+				em2.height = 0.14
+				e2.mesh = em2
+				e2.material_override = _std(Color(0.9, 0.75, 0.2), 0.6)
+				e2.position = Vector3(sx, 0.36, 0.15)
+				body.add_child(e2)
+		"wisp":
+			var core := MeshInstance3D.new()
+			var cm := SphereMesh.new()
+			cm.radius = 0.12
+			cm.height = 0.24
+			core.mesh = cm
+			core.material_override = _std(Color(0.6, 0.95, 1.0), 4.0)
+			core.position.y = 0.9
+			body.add_child(core)
+			var halo := MeshInstance3D.new()
+			var hm := SphereMesh.new()
+			hm.radius = 0.3
+			hm.height = 0.6
+			halo.mesh = hm
+			halo.material_override = _std(Color(0.4, 0.8, 1.0), 1.5, 0.25)
+			halo.position.y = 0.9
+			halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			body.add_child(halo)
+			var l := OmniLight3D.new()
+			l.light_color = Color(0.5, 0.9, 1.0)
+			l.light_energy = 1.5
+			l.omni_range = 3.0
+			l.position.y = 0.9
+			body.add_child(l)
+		"bat":
+			var bm := MeshInstance3D.new()
+			var bs := SphereMesh.new()
+			bs.radius = 0.12
+			bs.height = 0.22
+			bm.mesh = bs
+			bm.material_override = _std(Color(0.2, 0.15, 0.22) * tint)
+			bm.position.y = 1.0
+			body.add_child(bm)
+			for side in [-1, 1]:
+				var pivot := Node3D.new()
+				pivot.position = Vector3(0.08 * side, 1.02, 0)
+				body.add_child(pivot)
+				var wmi := MeshInstance3D.new()
+				var wb := BoxMesh.new()
+				wb.size = Vector3(0.38, 0.02, 0.22)
+				wmi.mesh = wb
+				wmi.material_override = _std(Color(0.25, 0.15, 0.25) * tint)
+				wmi.position = Vector3(0.19 * side, 0, 0)
+				pivot.add_child(wmi)
+				px["parts"]["wing%d" % side] = pivot
+			for sx in [-0.05, 0.05]:
+				var be := MeshInstance3D.new()
+				var bem := SphereMesh.new()
+				bem.radius = 0.025
+				bem.height = 0.05
+				be.mesh = bem
+				be.material_override = _std(Color(1.0, 0.2, 0.2), 3.0)
+				be.position = Vector3(sx, 1.04, 0.1)
+				body.add_child(be)
+		"wolf":
+			var fur := _std(Color(0.36, 0.35, 0.37) * tint)
+			var dark := _std(Color(0.2, 0.19, 0.2) * tint)
+			var torso := MeshInstance3D.new()
+			var tm := CapsuleMesh.new()
+			tm.radius = 0.16
+			tm.height = 0.72
+			torso.mesh = tm
+			torso.material_override = fur
+			torso.rotation.x = PI / 2
+			torso.position = Vector3(0, 0.42, 0)
+			body.add_child(torso)
+			var head := MeshInstance3D.new()
+			var hb := BoxMesh.new()
+			hb.size = Vector3(0.24, 0.22, 0.26)
+			head.mesh = hb
+			head.material_override = fur
+			head.position = Vector3(0, 0.56, 0.4)
+			body.add_child(head)
+			var snout := MeshInstance3D.new()
+			var sb := BoxMesh.new()
+			sb.size = Vector3(0.12, 0.1, 0.16)
+			snout.mesh = sb
+			snout.material_override = dark
+			snout.position = Vector3(0, 0.5, 0.58)
+			body.add_child(snout)
+			for sx in [-0.07, 0.07]:
+				var ear := MeshInstance3D.new()
+				var pm := PrismMesh.new()
+				pm.size = Vector3(0.08, 0.12, 0.05)
+				ear.mesh = pm
+				ear.material_override = dark
+				ear.position = Vector3(sx, 0.72, 0.36)
+				body.add_child(ear)
+				var eye := MeshInstance3D.new()
+				var esm := SphereMesh.new()
+				esm.radius = 0.025
+				esm.height = 0.05
+				eye.mesh = esm
+				eye.material_override = _std(Color(1.0, 0.8, 0.2), 3.0)
+				eye.position = Vector3(sx, 0.6, 0.53)
+				body.add_child(eye)
+			var li := 0
+			for lp in [Vector3(-0.1, 0.3, 0.25), Vector3(0.1, 0.3, 0.25), Vector3(-0.1, 0.3, -0.25), Vector3(0.1, 0.3, -0.25)]:
+				var piv := Node3D.new()
+				piv.position = lp
+				body.add_child(piv)
+				var leg := MeshInstance3D.new()
+				var lb := BoxMesh.new()
+				lb.size = Vector3(0.07, 0.3, 0.08)
+				leg.mesh = lb
+				leg.material_override = dark
+				leg.position = Vector3(0, -0.15, 0)
+				piv.add_child(leg)
+				px["parts"]["leg%d" % li] = piv
+				li += 1
+			var tail := MeshInstance3D.new()
+			var tlm := CapsuleMesh.new()
+			tlm.radius = 0.05
+			tlm.height = 0.36
+			tail.mesh = tlm
+			tail.material_override = fur
+			tail.rotation.x = -0.9
+			tail.position = Vector3(0, 0.5, -0.45)
+			body.add_child(tail)
+	return px
+
+
+func _make_proxy(e: Node) -> Dictionary:
+	if e is Player:
+		var px := _humanoid("res://assets/chars/Knight.glb", 0.55)
+		px["gear_key"] = ""
+		return px
+	if e is Npc:
+		var id: String = e.npc_id
+		var defs := {
+			"elder": ["res://assets/chars/Mage.glb", Color(0.75, 0.72, 0.7)],
+			"mage": ["res://assets/chars/Mage.glb", Color(1, 1, 1)],
+			"smith": ["res://assets/chars/Barbarian.glb", Color(0.9, 0.85, 0.8)],
+			"merchant": ["res://assets/chars/Rogue.glb", Color(1.0, 0.9, 0.75)],
+			"hermit": ["res://assets/chars/Rogue_Hooded.glb", Color(0.7, 0.8, 0.65)],
+			"hild": ["res://assets/chars/Barbarian.glb", Color(0.8, 0.85, 1.0)],
+			"omarin": ["res://assets/chars/Rogue.glb", Color(1.1, 0.9, 0.6)],
+			"elva": ["res://assets/chars/Rogue_Hooded.glb", Color(0.8, 1.0, 0.75)],
+			"reinhold": ["res://assets/chars/Knight.glb", Color(0.9, 0.9, 1.0)],
+		}
+		var d: Array = defs.get(id, defs["elder"])
+		var px2 := _humanoid(d[0], 0.55, d[1])
+		_hide_npc_weapons(px2["model"], id)
+		return px2
+	if e is Boss or e is Witch:
+		var v: String = e.variant
+		var px3: Dictionary
+		if e is Witch:
+			if v == "zirra":
+				px3 = _humanoid("res://assets/chars/Mage.glb", 0.95, Color(1.25, 1.0, 0.6))
+			else:
+				px3 = _humanoid("res://assets/chars/Mage.glb", 0.9, Color(0.55, 0.85, 0.5))
+			_hide_meshes(px3["model"], ["Spellbook", "Spellbook_open", "1H_Wand"])
+		elif v == "kaldor":
+			px3 = _humanoid("res://assets/chars/Knight.glb", 1.0, Color(0.6, 0.8, 1.3))
+			_hide_meshes(px3["model"], ["1H_Sword", "1H_Sword_Offhand", "Badge_Shield", "Rectangle_Shield", "Round_Shield", "Spike_Shield"])
+		elif v == "schatten":
+			px3 = _humanoid("res://assets/skel/Skeleton_Warrior.glb", 1.15, Color(0.5, 0.4, 0.75))
+			_attach(px3["model"], "res://assets/skel/Skeleton_Axe.gltf")
+		else:
+			px3 = _humanoid("res://assets/skel/Skeleton_Mage.glb", 1.0, Color(0.9, 0.85, 1.0))
+			_attach(px3["model"], "res://assets/skel/Skeleton_Staff.gltf")
+		var bl := OmniLight3D.new()
+		bl.light_color = Color(0.7, 0.4, 1.0) if v != "kaldor" else Color(0.5, 0.8, 1.0)
+		bl.light_energy = 2.0
+		bl.omni_range = 6.0
+		bl.position.y = 2.0
+		px3["node"].add_child(bl)
+		return px3
+	if e is Enemy:
+		var k: String = e.kind
+		var tint: Color = e.tint
+		if k == "skeleton":
+			var pick: String = ["res://assets/skel/Skeleton_Minion.glb", "res://assets/skel/Skeleton_Warrior.glb", "res://assets/skel/Skeleton_Rogue.glb"][e.get_instance_id() % 3]
+			var px4 := _humanoid(pick, 0.5, tint)
+			_attach(px4["model"], "res://assets/skel/Skeleton_Blade.gltf")
+			return px4
+		return _creature(k, tint)
+	if e is Projectile:
+		return _projectile_proxy(e.kind)
+	if e is Pickup:
+		return _pickup_proxy(e.kind)
+	return {}
+
+
+func _hide_npc_weapons(model: Node, id: String) -> void:
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		var nm := str(mi.name)
+		var weapon := false
+		for w in ["Sword", "Shield", "Axe", "Crossbow", "Dagger", "Wand", "Spellbook", "Mug", "Knife", "Throwable", "Staff"]:
+			if nm.contains(w):
+				weapon = true
+		if id == "mage" and nm == "2H_Staff":
+			weapon = false
+		if id == "smith" and nm.contains("Axe") and nm.begins_with("1H"):
+			weapon = false
+		if weapon:
+			mi.visible = false
+
+
+func _projectile_proxy(kind: String) -> Dictionary:
+	var root := Node3D.new()
+	var body := Node3D.new()
+	root.add_child(body)
+	match kind:
+		"arrow":
+			var a := _inst("res://assets/weapons/arrow.gltf")
+			a.rotation.x = PI / 2
+			a.scale = Vector3.ONE * 0.9
+			body.add_child(a)
+		"bone":
+			var b := _inst("res://assets/halloween/bone_A.gltf")
+			b.scale = Vector3.ONE * 1.2
+			body.add_child(b)
+		_:
+			var col: Color = {"fireball": Color(1.0, 0.5, 0.15), "poison": Color(0.5, 1.0, 0.3), "orb": Color(0.5, 0.9, 1.0)}.get(kind, Color.WHITE)
+			var m := MeshInstance3D.new()
+			var sm := SphereMesh.new()
+			sm.radius = 0.14 if kind == "fireball" else 0.1
+			sm.height = sm.radius * 2.0
+			m.mesh = sm
+			m.material_override = _std(col, 5.0)
+			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			body.add_child(m)
+			var l := OmniLight3D.new()
+			l.light_color = col
+			l.light_energy = 2.5 if kind == "fireball" else 1.2
+			l.omni_range = 4.0 if kind == "fireball" else 2.5
+			body.add_child(l)
+	return {"node": root, "body": body, "ap": null, "anim": "", "oneshot": 0.0, "human": false}
+
+
+func _pickup_proxy(kind: String) -> Dictionary:
+	var root := Node3D.new()
+	var body := Node3D.new()
+	root.add_child(body)
+	var path := ""
+	var s := 0.4
+	var glow := Color(1.0, 0.85, 0.4)
+	if Items.is_gear(kind):
+		var slot: String = Items.def(kind)["slot"]
+		path = {"waffe": "res://assets/weapons/sword_1handed.gltf", "bogen": "res://assets/weapons/crossbow_1handed.gltf",
+			"schild": "res://assets/weapons/shield_round.gltf", "amulett": "res://assets/dungeon/coin.gltf.glb",
+			"ring": "res://assets/dungeon/coin.gltf.glb"}.get(slot, "res://assets/props/sack.gltf")
+		s = 0.35
+		glow = Items.rarity_color(kind)
+	else:
+		match kind:
+			"gold":
+				path = "res://assets/dungeon/coin_stack_small.gltf.glb"
+				s = 0.32
+			"trank":
+				path = "res://assets/dungeon/bottle_A_labeled_green.gltf.glb"
+				s = 0.5
+				glow = Color(1.0, 0.3, 0.3)
+			"pfeile":
+				path = "res://assets/weapons/arrow_bundle.gltf"
+				s = 0.5
+			"schluessel":
+				path = "res://assets/dungeon/key.gltf.glb"
+				s = 0.6
+			"holz":
+				path = "res://assets/props/resource_lumber.gltf"
+				s = 0.8
+			"erz":
+				path = "res://assets/props/resource_stone.gltf"
+				s = 0.8
+			"kraeuter":
+				path = "res://assets/nature/waterplant_B.gltf"
+				s = 2.5
+				glow = Color(0.4, 0.6, 1.0)
+			"splitter":
+				glow = Color(0.6, 0.9, 1.0)
+			_:
+				path = "res://assets/props/sack.gltf"
+				s = 0.45
+	if kind == "splitter":
+		var m := MeshInstance3D.new()
+		var pm := PrismMesh.new()
+		pm.size = Vector3(0.25, 0.5, 0.12)
+		m.mesh = pm
+		m.material_override = _std(glow, 4.0)
+		m.position.y = 0.4
+		body.add_child(m)
+	elif path != "" and ResourceLoader.exists(path):
+		var n := _inst(path)
+		n.scale = Vector3.ONE * s
+		body.add_child(n)
+	var l := OmniLight3D.new()
+	l.light_color = glow
+	l.light_energy = 1.3 if (Items.is_gear(kind) or kind == "splitter") else 0.5
+	l.omni_range = 2.2
+	l.position.y = 0.5
+	body.add_child(l)
+	return {"node": root, "body": body, "ap": null, "anim": "", "oneshot": 0.0, "human": false}
+
+
+func _play(px: Dictionary, a: String, oneshot := false, speed := 1.0) -> void:
+	var ap: AnimationPlayer = px["ap"]
+	if ap == null or not ap.has_animation(a):
+		return
+	if oneshot:
+		ap.play(a, 0.08, speed)
+		ap.seek(0.0, true)
+		px["oneshot"] = ap.get_animation(a).length / speed * 0.92
+		px["anim"] = a
+		return
+	if px["oneshot"] > 0.0:
+		return
+	if px["anim"] != a:
+		ap.play(a, 0.15, speed)
+		px["anim"] = a
+	else:
+		ap.speed_scale = 1.0
+
+
+func _update_player_gear(px: Dictionary) -> void:
+	var key := str(Game.equip)
+	if key == px.get("gear_key", ""):
+		return
+	px["gear_key"] = key
+	var model: Node3D = px["model"]
+	var wbase := Items.base_of(str(Game.equip.get("waffe", "kurzschwert")))
+	var sbase := Items.base_of(str(Game.equip.get("schild", "")))
+	var vis := {
+		"1H_Sword": not (wbase in ["zweihaender", "kriegsaxt", "kampfstab", "zauberstab"]),
+		"2H_Sword": wbase in ["zweihaender", "kriegsaxt"],
+		"1H_Sword_Offhand": false,
+		"Round_Shield": sbase in ["holzschild", "rundschild"],
+		"Badge_Shield": sbase == "eisenschild",
+		"Rectangle_Shield": sbase == "turmschild",
+		"Spike_Shield": sbase != "" and not (sbase in ["holzschild", "rundschild", "eisenschild", "turmschild"]),
+		"Knight_Helmet": Game.equip.has("helm"),
+		"Knight_Cape": Game.equip.has("umhang"),
+	}
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		if vis.has(str(mi.name)):
+			mi.visible = vis[str(mi.name)]
+	if px.has("staff") and is_instance_valid(px["staff"]):
+		px["staff"].queue_free()
+		px.erase("staff")
+	if wbase in ["kampfstab", "zauberstab"]:
+		px["staff"] = _attach(model, "res://assets/weapons/staff.gltf")
+	# armor tint
+	var abase := Items.base_of(str(Game.equip.get("ruestung", "")))
+	var tint: Color = {"": Color(0.85, 0.8, 0.75), "robe": Color(0.6, 0.5, 0.85), "lederwams": Color(0.85, 0.7, 0.55),
+		"nietenleder": Color(0.75, 0.62, 0.5), "kettenhemd": Color(0.9, 0.92, 0.95), "schuppenpanzer": Color(0.75, 0.9, 0.8),
+		"plattenruestung": Color(1.05, 1.05, 1.1), "schattenplatte": Color(0.55, 0.45, 0.75)}.get(abase, Color.WHITE)
+	var tier := int(Items.def(str(Game.equip.get("ruestung", ""))).get("tier", 0))
+	if tier >= 3:
+		tint = tint * Color(1.0, 0.92, 0.7)
+	for mi2 in model.find_children("*", "MeshInstance3D", true, false):
+		var nm := str(mi2.name)
+		if nm.begins_with("Knight_Body") or nm.begins_with("Knight_Arm") or nm.begins_with("Knight_Leg") or nm == "Knight_Helmet":
+			var m: MeshInstance3D = mi2
+			var base_mat := m.mesh.surface_get_material(0)
+			if base_mat is BaseMaterial3D:
+				var md: BaseMaterial3D = base_mat.duplicate()
+				md.albedo_color = tint
+				m.material_override = md
+
+
+func _sync_entities(delta: float) -> void:
+	var seen := {}
+	for e in main.entities.get_children():
+		if e.is_queued_for_deletion():
+			continue
+		var id: int = e.get_instance_id()
+		seen[id] = true
+		if not proxies.has(id):
+			var px := _make_proxy(e)
+			if px.is_empty():
+				continue
+			px["last"] = e.position
+			px["ent"] = e
+			px["t"] = randf() * 10.0
+			add_child(px["node"])
+			proxies[id] = px
+		_update_proxy(proxies[id], e, delta)
+	for id in proxies.keys():
+		if not seen.has(id):
+			var px2: Dictionary = proxies[id]
+			proxies.erase(id)
+			var ent = px2["ent"]
+			var died: bool = is_instance_valid(ent) and ent is Entity and ent.hp <= 0.0 and not (ent is Pickup or ent is Projectile)
+			if not is_instance_valid(ent):
+				died = px2.get("was_enemy", false) and px2.get("hp", 1.0) <= 0.0
+			if died:
+				px2["die_t"] = 0.0
+				if px2["ap"]:
+					px2["oneshot"] = 0.0
+					_play(px2, "Death_A", true)
+				dying.append(px2)
+			else:
+				px2["node"].queue_free()
+
+
+func _update_dying(delta: float) -> void:
+	for d in dying:
+		d["die_t"] += delta
+		var n: Node3D = d["node"]
+		if not d["human"]:
+			n.scale = Vector3.ONE * maxf(0.01, 1.0 - d["die_t"] * 3.0)
+		elif d["die_t"] > 1.4:
+			n.position.y -= delta * 0.6
+	var keep := []
+	for d2 in dying:
+		if d2["die_t"] < (2.2 if d2["human"] else 0.35):
+			keep.append(d2)
+		else:
+			d2["node"].queue_free()
+	dying = keep
+
+
+func _update_proxy(px: Dictionary, e: Node, delta: float) -> void:
+	var n: Node3D = px["node"]
+	px["t"] += delta
+	var t: float = px["t"]
+	var moved: Vector2 = e.position - px["last"]
+	px["last"] = e.position
+	var spd := moved.length() / maxf(delta, 0.0001)
+	if e is Entity:
+		px["hp"] = e.hp
+	px["was_enemy"] = e is Enemy or e is Boss or e is Witch
+	px["oneshot"] = maxf(0.0, px["oneshot"] - delta)
+	var pos := w3(e.position)
+	n.position = pos
+	if e is Projectile:
+		var v: Vector2 = e.vel
+		n.position.y += 0.7
+		if v.length() > 0.1:
+			n.rotation.y = atan2(v.x, v.y)
+		if e.kind == "bone":
+			px["body"].rotation.z = t * 14.0
+		return
+	if e is Pickup:
+		px["body"].position.y = 0.12 + sin(t * 3.0) * 0.06
+		px["body"].rotation.y = t * 1.6
+		return
+	# facing
+	var face := Vector2.ZERO
+	if e is Player:
+		face = e.facing
+	elif spd > 4.0:
+		face = moved.normalized()
+	elif e is Npc and main.player and e.position.distance_to(main.player.position) < 40.0:
+		face = (main.player.position - e.position).normalized()
+	elif (e is Boss or e is Witch or e is Enemy) and main.player:
+		face = (main.player.position - e.position).normalized()
+	if face != Vector2.ZERO:
+		var target_yaw := atan2(face.x, face.y)
+		n.rotation.y = lerp_angle(n.rotation.y, target_yaw, clampf(delta * 14.0, 0.0, 1.0))
+	# hit flash
+	var fl: float = e.flash if e is Entity else 0.0
+	var flashing := fl > 0.0
+	if flashing != px.get("flashing", false):
+		px["flashing"] = flashing
+		for mi in n.find_children("*", "MeshInstance3D", true, false):
+			(mi as MeshInstance3D).material_overlay = flash_mat if flashing else null
+		if flashing and px["human"] and not (e is Player) and px["oneshot"] <= 0.0:
+			_play(px, "Hit_A", true, 1.4)
+	if e is Witch:
+		n.visible = e.alpha > 0.35
+	var scale_k: float = e.draw_scale if e is Enemy else 1.0
+	if px["human"]:
+		if e is Enemy:
+			n.scale = Vector3.ONE * scale_k
+		if e is Player:
+			_update_player_gear(px)
+			if e.swing_t > px.get("swing", 0.0) + 0.01:
+				var wb := Items.base_of(str(Game.equip.get("waffe", "")))
+				var atk := "2H_Melee_Attack_Slice" if wb in ["zweihaender", "kriegsaxt"] else ("1H_Melee_Attack_Slice_Diagonal" if randf() < 0.5 else "1H_Melee_Attack_Slice_Horizontal")
+				_play(px, atk, true, 1.8)
+			px["swing"] = e.swing_t
+		if (e is Boss or e is Witch) and px["oneshot"] <= 0.0:
+			var md: String = e.mode
+			if md in ["telegraph", "cast", "ring", "summon"]:
+				_play(px, "Spellcast_Long" if e is Witch else "2H_Melee_Attack_Spin", true, 1.0)
+			elif md == "stunned":
+				_play(px, "Hit_B", true, 0.6)
+		if spd > 8.0:
+			_play(px, "Running_A", false)
+			var ap: AnimationPlayer = px["ap"]
+			if ap and px["oneshot"] <= 0.0:
+				ap.speed_scale = clampf(spd / 70.0, 0.6, 1.6)
+		else:
+			_play(px, "Idle" if not (e is Enemy or e is Boss) else ("Idle_Combat" if px["ap"] and px["ap"].has_animation("Idle_Combat") else "Idle"), false)
+		return
+	# procedural creatures
+	var body: Node3D = px["body"]
+	body.scale = Vector3.ONE * scale_k
+	var bob: float = e.bob if e is Entity else 0.0
+	match e.kind if e is Enemy else "":
+		"slime", "toad":
+			body.position.y = -bob * PX * 1.2
+			var sq := 1.0 + bob * 0.04
+			body.scale = Vector3(scale_k / sqrt(maxf(sq, 0.3)), scale_k * sq, scale_k / sqrt(maxf(sq, 0.3)))
+		"bat":
+			body.position.y = sin(t * 3.0) * 0.12
+			var flap := sin(t * 22.0) * 0.8
+			if px["parts"].has("wing-1"):
+				px["parts"]["wing-1"].rotation.z = -flap
+				px["parts"]["wing1"].rotation.z = flap
+		"wisp":
+			body.position.y = sin(t * 2.5) * 0.15
+		"wolf":
+			var sw := sin(t * 14.0) * 0.6 if spd > 8.0 else 0.0
+			for i in 4:
+				var leg: Node3D = px["parts"]["leg%d" % i]
+				leg.rotation.x = sw * (1.0 if i in [0, 3] else -1.0)
+			body.position.y = absf(sin(t * 14.0)) * 0.04 if spd > 8.0 else 0.0
+
+
+func on_action(a: String) -> void:
+	if main.player == null:
+		return
+	var id: int = main.player.get_instance_id()
+	if not proxies.has(id):
+		return
+	match a:
+		"shoot":
+			_play(proxies[id], "1H_Ranged_Shoot", true, 1.8)
+		"cast":
+			_play(proxies[id], "Spellcast_Shoot", true, 1.6)
+		"drink":
+			_play(proxies[id], "Use_Item", true, 1.5)
+		"hurt":
+			if proxies[id]["oneshot"] <= 0.0:
+				_play(proxies[id], "Hit_A", true, 1.6)
+
+
+# ------------------------------------------------------------------ screen projection for 2D overlay
+func to_screen(p: Vector2, lift := 0.0) -> Vector2:
+	return cam.unproject_position(w3(p, lift))
+
+
+func on_screen(p: Vector2) -> bool:
+	return not cam.is_position_behind(w3(p))

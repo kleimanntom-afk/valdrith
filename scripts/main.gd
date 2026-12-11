@@ -22,6 +22,8 @@ var map_name := ""
 var npcs: Array = []
 var on_trigger := true
 var shake_amt := 0.0
+var view: View3D
+var overlay: Overlay3D
 var tile_hits := {}
 
 
@@ -75,6 +77,25 @@ void fragment() {
 	mat.shader = sh
 	vig.material = mat
 	vig_layer.add_child(vig)
+	# --- 3D presentation
+	view = View3D.new()
+	view.main = self
+	add_child(view)
+	world.visible = false
+	entities.visible = false
+	fx.visible = false
+	canopy.visible = false
+	lights.visible = false
+	player_light.visible = false
+	tint.visible = false
+	var ov_layer := CanvasLayer.new()
+	ov_layer.layer = 2
+	add_child(ov_layer)
+	overlay = Overlay3D.new()
+	overlay.main = self
+	overlay.view = view
+	ov_layer.add_child(overlay)
+	map_loaded.connect(view.on_map_loaded)
 	var layer := CanvasLayer.new()
 	layer.layer = 10
 	layer.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -85,6 +106,9 @@ void fragment() {
 	Game.skill_gained.connect(_on_skill_gained)
 	load_map("world", "start")
 	hud.show_title()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--test=") and ResourceLoader.exists("res://tests/%s.gd" % a.substr(7)):
+			add_child(load("res://tests/%s.gd" % a.substr(7)).new())
 	if OS.get_cmdline_user_args().has("--autotest") and ResourceLoader.exists("res://tests/autotest.gd"):
 		var at: Node = load("res://tests/autotest.gd").new()
 		add_child(at)
@@ -601,14 +625,17 @@ func do_attack() -> void:
 
 func do_shoot() -> void:
 	player.shoot()
+	view.on_action("shoot")
 
 
 func do_cast() -> void:
 	player.cast()
+	view.on_action("cast")
 
 
 func do_potion() -> void:
 	player.drink()
+	view.on_action("drink")
 
 
 func do_interact() -> void:
