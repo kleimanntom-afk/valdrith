@@ -1,0 +1,158 @@
+class_name Player
+extends Entity
+
+var facing := Vector2.DOWN
+var speed := 78.0
+var attack_cd := 0.0
+var swing_t := 0.0
+var invuln := 0.0
+var walk_t := 0.0
+var tex_down: Texture2D
+var tex_up: Texture2D
+var tex_side: Texture2D
+
+
+func _ready() -> void:
+	radius = 5.0
+	tex_down = Art.sprite("hero_down")
+	tex_up = Art.sprite("hero_up")
+	tex_side = Art.sprite("hero_side")
+	tex = tex_down
+
+
+func _process(delta: float) -> void:
+	tick_common(delta)
+	attack_cd = maxf(0.0, attack_cd - delta)
+	swing_t = maxf(0.0, swing_t - delta)
+	invuln = maxf(0.0, invuln - delta)
+	var inp: Vector2 = main.get_move_input()
+	if inp.length() > 0.15:
+		if swing_t <= 0.0:
+			facing = inp.normalized()
+		walk_t += delta * 10.0
+		bob = -absf(sin(walk_t)) * 1.5
+	else:
+		bob = 0.0
+	move((inp * speed * (0.55 if swing_t > 0.0 else 1.0) + knock) * delta)
+	# sprite orientation
+	if absf(facing.x) > absf(facing.y):
+		tex = tex_side
+		flip = facing.x < 0.0
+	else:
+		tex = tex_up if facing.y < 0.0 else tex_down
+		flip = false
+	# regeneration
+	Game.mana = minf(Game.max_mana(), Game.mana + (0.9 + Game.skills["magie"] * 0.02) * delta)
+	Game.hp = minf(Game.max_hp(), Game.hp + 0.25 * delta)
+	queue_redraw()
+
+
+func attack() -> void:
+	if attack_cd > 0.0:
+		return
+	attack_cd = 0.32
+	swing_t = 0.18
+	Game.play_sfx("swing")
+	var center := position + facing * 11.0
+	var hit_any := false
+	for e in main.get_enemies():
+		if e.position.distance_to(center) < 13.0 + e.radius:
+			var dmg := Game.sword_damage()
+			var crit: bool = randf() < Game.skills["schwert"] / 300.0
+			if crit:
+				dmg *= 1.8
+			e.take_hit(dmg, facing * 140.0, crit)
+			hit_any = true
+	if hit_any:
+		Game.use_skill("schwert")
+		main.shake(1.5)
+	else:
+		main.hit_tile(center)
+
+
+func shoot() -> void:
+	if attack_cd > 0.0:
+		return
+	if Game.inv["pfeile"] <= 0:
+		Game.toast.emit("Keine Pfeile! Schnitze welche an der Werkbank.", Color("ff9070"))
+		attack_cd = 0.4
+		return
+	Game.inv["pfeile"] -= 1
+	attack_cd = 0.42
+	Game.play_sfx("arrow")
+	main.spawn_projectile("arrow", position + facing * 6.0, facing * (190.0 + Game.skills["bogen"] * 1.5),
+			Game.bow_damage(), "player", "bogen")
+
+
+func cast() -> void:
+	if attack_cd > 0.0:
+		return
+	if not Game.flags.get("feuerball", false):
+		Game.toast.emit("Du kennst noch keinen Zauber. Sprich mit Ysara.", Color("c0a0ff"))
+		attack_cd = 0.4
+		return
+	if Game.mana < Game.spell_cost():
+		Game.toast.emit("Nicht genug Mana.", Color("8090ff"))
+		attack_cd = 0.4
+		return
+	Game.mana -= Game.spell_cost()
+	attack_cd = 0.55
+	Game.play_sfx("fireball")
+	Game.use_skill("magie")
+	main.spawn_projectile("fireball", position + facing * 6.0, facing * 150.0, Game.spell_damage(), "player", "")
+
+
+func drink() -> void:
+	if Game.inv["trank"] <= 0:
+		Game.toast.emit("Keine Heiltränke.", Color("ff9070"))
+		return
+	if Game.hp >= Game.max_hp() - 0.5:
+		Game.toast.emit("Du bist unverletzt.", Color("d0d0d0"))
+		return
+	Game.inv["trank"] -= 1
+	Game.hp = minf(Game.max_hp(), Game.hp + 30.0)
+	Game.play_sfx("pickup")
+	main.fx.text(position + Vector2(0, -16), "+30", Color("60ff80"))
+
+
+func take_damage(d: float, dir: Vector2) -> void:
+	if invuln > 0.0 or Game.hp <= 0.0:
+		return
+	var dmg := Game.damage_taken(d)
+	Game.hp -= dmg
+	invuln = 0.9
+	flash = 0.2
+	knock = dir.normalized() * 160.0
+	Game.play_sfx("hurt")
+	Game.use_skill("zaehigkeit")
+	main.fx.text(position + Vector2(0, -16), "-%d" % roundi(dmg), Color("ff6060"))
+	main.shake(3.0)
+	if Game.hp <= 0.0:
+		main.player_died()
+
+
+func _draw() -> void:
+	var col := Color.WHITE
+	if invuln > 0.0 and int(invuln * 20.0) % 2 == 0:
+		col = Color(1, 1, 1, 0.4)
+	var behind := facing.y < -0.5
+	if behind and swing_t > 0.0:
+		_draw_sword()
+	draw_sprite(col)
+	if not behind and swing_t > 0.0:
+		_draw_sword()
+
+
+func _draw_sword() -> void:
+	var p := 1.0 - swing_t / 0.18
+	var ang := facing.angle() + lerpf(-1.3, 1.3, p)
+	var dir := Vector2.from_angle(ang)
+	var o := Vector2(0, -4) + dir * 3.0
+	draw_line(o, o + dir * 15.0, Color("1a1424"), 3.0)
+	draw_line(o, o + dir * 14.0, Color("e0e8f0"), 1.5)
+	draw_line(o - dir.orthogonal() * 3.0, o + dir.orthogonal() * 3.0, Color("e8c040"), 2.0)
+	# swoosh
+	for i in 4:
+		var a2 := ang - 0.25 * (i + 1)
+		var d2 := Vector2.from_angle(a2)
+		draw_line(o + d2 * 8.0, o + d2 * 15.0, Color(1, 1, 1, 0.25 - i * 0.05), 2.0)

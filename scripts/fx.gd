@@ -1,0 +1,56 @@
+class_name Fx
+extends Node2D
+## Floating combat text and particle bursts.
+
+var texts: Array = []
+var parts: Array = []
+var font: Font
+
+
+func _ready() -> void:
+	font = ThemeDB.fallback_font
+	z_index = 50
+
+
+func text(pos: Vector2, s: String, col: Color) -> void:
+	texts.append({"p": pos, "s": s, "c": col, "t": 0.0})
+
+
+func burst(pos: Vector2, col: Color, n: int) -> void:
+	for i in n:
+		var v := Vector2.from_angle(randf() * TAU) * randf_range(30.0, 90.0)
+		parts.append({"p": pos + Vector2(0, -4), "v": v, "c": col, "t": 0.0, "life": randf_range(0.3, 0.7)})
+
+
+func clear() -> void:
+	texts.clear()
+	parts.clear()
+
+
+func _process(delta: float) -> void:
+	for tx in texts:
+		tx["t"] += delta
+		tx["p"] += Vector2(0, -18.0 * delta)
+	texts = texts.filter(func(tx): return tx["t"] < 0.9)
+	for pt in parts:
+		pt["t"] += delta
+		pt["p"] += pt["v"] * delta
+		pt["v"] *= 0.9
+	parts = parts.filter(func(pt): return pt["t"] < pt["life"])
+	queue_redraw()
+
+
+func _draw() -> void:
+	for pt in parts:
+		var a: float = 1.0 - pt["t"] / pt["life"]
+		var c: Color = pt["c"]
+		c.a = a
+		draw_rect(Rect2(pt["p"] - Vector2(1, 1), Vector2(2, 2)), c)
+	for tx in texts:
+		var c2: Color = tx["c"]
+		c2.a = clampf(1.5 - tx["t"] * 1.6, 0.0, 1.0)
+		var s: String = tx["s"]
+		var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x
+		var p: Vector2 = tx["p"] - Vector2(w / 2.0, 0)
+		draw_string_outline(font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, 2, Color(0, 0, 0, c2.a))
+		draw_string(font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, c2)

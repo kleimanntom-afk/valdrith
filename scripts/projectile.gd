@@ -1,0 +1,74 @@
+class_name Projectile
+extends Node2D
+
+var main: Node
+var kind := "arrow"
+var vel := Vector2.ZERO
+var dmg := 1.0
+var team := "player"
+var skill := ""
+var life := 1.6
+var t := 0.0
+
+
+func _process(delta: float) -> void:
+	t += delta
+	life -= delta
+	position += vel * delta
+	if life <= 0.0:
+		queue_free()
+		return
+	if main.world.blocked(position, 1.0):
+		_impact()
+		return
+	if team == "player":
+		for e in main.get_enemies():
+			if position.distance_to(e.position + Vector2(0, -3)) < e.radius + 4.0:
+				e.take_hit(dmg, vel.normalized() * 90.0)
+				if skill != "":
+					Game.use_skill(skill)
+				_impact(e)
+				return
+	else:
+		var p: Player = main.player
+		if position.distance_to(p.position + Vector2(0, -3)) < p.radius + 3.0:
+			p.take_damage(dmg, vel)
+			_impact()
+			return
+	queue_redraw()
+
+
+func _impact(direct_hit: Node = null) -> void:
+	if kind == "fireball":
+		Game.play_sfx("explode")
+		main.fx.burst(position, Color("ff9a30"), 16)
+		main.shake(2.0)
+		for e in main.get_enemies():
+			if e != direct_hit and e.position.distance_to(position) < 22.0:
+				e.take_hit(dmg * 0.5, (e.position - position).normalized() * 80.0)
+	elif kind == "bone":
+		main.fx.burst(position, Color("e8e0c8"), 4)
+	queue_free()
+
+
+func _draw() -> void:
+	match kind:
+		"arrow":
+			var d := vel.normalized()
+			draw_line(-d * 6.0, d * 5.0, Color("1a1424"), 2.5)
+			draw_line(-d * 6.0, d * 5.0, Color("c8a060"), 1.0)
+			draw_line(d * 3.0, d * 6.0, Color("d0d8e0"), 2.0)
+			draw_line(-d * 6.0 + d.orthogonal() * 2.0, -d * 4.0, Color("f0f0f0"), 1.0)
+			draw_line(-d * 6.0 - d.orthogonal() * 2.0, -d * 4.0, Color("f0f0f0"), 1.0)
+		"fireball":
+			var r := 4.0 + sin(t * 30.0) * 0.8
+			draw_circle(-vel.normalized() * 4.0, r * 0.7, Color(1, 0.4, 0.1, 0.4))
+			draw_circle(Vector2.ZERO, r, Color("e86a20"))
+			draw_circle(Vector2.ZERO, r * 0.6, Color("ffd040"))
+			draw_circle(Vector2.ZERO, r * 0.25, Color.WHITE)
+		"bone":
+			draw_set_transform(Vector2.ZERO, t * 14.0, Vector2.ONE)
+			draw_rect(Rect2(-4, -1, 8, 2), Color("e8e0c8"))
+			draw_circle(Vector2(-4, 0), 1.6, Color("e8e0c8"))
+			draw_circle(Vector2(4, 0), 1.6, Color("e8e0c8"))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
