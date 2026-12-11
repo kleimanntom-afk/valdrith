@@ -4,19 +4,29 @@ extends Node
 signal skill_gained(skill: String, amount: float, value: float)
 signal toast(text: String, color: Color)
 
-const SKILL_ORDER := ["schwert", "bogen", "magie", "handwerk", "zaehigkeit"]
+const SKILL_ORDER := ["schwert", "bogen", "magie", "parieren", "heilkunde", "zaehigkeit",
+	"handwerk", "schmieden", "holzfaellen", "bergbau"]
 const SKILL_NAMES := {
 	"schwert": "Schwertkampf", "bogen": "Bogenschießen", "magie": "Magie",
-	"handwerk": "Handwerk", "zaehigkeit": "Zähigkeit",
+	"parieren": "Parieren", "heilkunde": "Heilkunde", "zaehigkeit": "Zähigkeit",
+	"handwerk": "Handwerk", "schmieden": "Schmiedekunst", "holzfaellen": "Holzfällen", "bergbau": "Bergbau",
 }
 const ITEM_NAMES := {
 	"gold": "Gold", "holz": "Holz", "kraeuter": "Kräuter", "erz": "Erz",
-	"pfeile": "Pfeile", "trank": "Heiltränke", "schluessel": "Schlüssel", "splitter": "Kronensplitter", "pilze": "Moorpilze",
+	"pfeile": "Pfeile", "trank": "Heiltränke", "schluessel": "Schlüssel", "splitter": "Kronensplitter", "pilze": "Moorpilze", "felle": "Felle",
 }
 const RECIPES := [
-	{"id": "pfeile", "name": "Pfeile schnitzen", "cost": {"holz": 1}},
-	{"id": "trank", "name": "Heiltrank brauen", "cost": {"kraeuter": 2}},
-	{"id": "klinge", "name": "Klinge schmieden", "cost": {"erz": 3, "holz": 1}},
+	{"id": "pfeile", "name": "Pfeile schnitzen", "skill": "handwerk", "cost": {"holz": 1}},
+	{"id": "trank", "name": "Heiltrank brauen", "skill": "heilkunde", "cost": {"kraeuter": 2}},
+	{"id": "lederkappe", "name": "Lederkappe", "skill": "handwerk", "cost": {"felle": 2}, "min": 5.0},
+	{"id": "lederwams", "name": "Lederwams", "skill": "handwerk", "cost": {"felle": 4}, "min": 10.0},
+	{"id": "holzschild", "name": "Holzschild", "skill": "handwerk", "cost": {"holz": 4}, "min": 8.0},
+	{"id": "langbogen", "name": "Langbogen", "skill": "handwerk", "cost": {"holz": 6, "felle": 1}, "min": 20.0},
+	{"id": "klinge", "name": "Klinge schärfen", "skill": "schmieden", "cost": {"erz": 3, "holz": 1}},
+	{"id": "eisenhelm", "name": "Eisenhelm", "skill": "schmieden", "cost": {"erz": 4}, "min": 10.0},
+	{"id": "langschwert", "name": "Langschwert", "skill": "schmieden", "cost": {"erz": 5, "holz": 1}, "min": 15.0},
+	{"id": "eisenschild", "name": "Eisenschild", "skill": "schmieden", "cost": {"erz": 6}, "min": 20.0},
+	{"id": "kettenhemd", "name": "Kettenhemd", "skill": "schmieden", "cost": {"erz": 8}, "min": 25.0},
 ]
 const SAVE_PATH := "user://valdrith_save.json"
 
@@ -26,6 +36,7 @@ var flags := {}
 var hp := 40.0
 var mana := 20.0
 var weapon_bonus := 0
+var equip := {}
 
 var _sfx := {}
 var _sfx_players: Array[AudioStreamPlayer] = []
@@ -52,8 +63,13 @@ func _ready() -> void:
 
 
 func reset_state() -> void:
-	skills = {"schwert": 5.0, "bogen": 2.0, "magie": 0.0, "handwerk": 0.0, "zaehigkeit": 0.0}
-	inv = {"gold": 0, "holz": 0, "kraeuter": 0, "erz": 0, "pfeile": 15, "trank": 2, "schluessel": 0, "splitter": 0, "pilze": 0}
+	skills = {}
+	for k in SKILL_ORDER:
+		skills[k] = 0.0
+	skills["schwert"] = 5.0
+	skills["bogen"] = 2.0
+	equip = {"waffe": "kurzschwert", "bogen": "kurzbogen"}
+	inv = {"gold": 0, "holz": 0, "kraeuter": 0, "erz": 0, "pfeile": 15, "trank": 2, "schluessel": 0, "splitter": 0, "pilze": 0, "felle": 0}
 	flags = {}
 	weapon_bonus = 0
 	hp = max_hp()
@@ -61,20 +77,43 @@ func reset_state() -> void:
 
 
 # ------------------------------------------------------------------ skills
+func gear_stat(stat: String) -> float:
+	var total := 0.0
+	for slot in equip:
+		var id: String = equip[slot]
+		if Items.DB.has(id):
+			total += float(Items.DB[id].get(stat, 0))
+	return total
+
+
 func max_hp() -> float:
-	return 40.0 + skills["zaehigkeit"] * 0.6
+	return 40.0 + skills["zaehigkeit"] * 0.6 + gear_stat("hp")
 
 
 func max_mana() -> float:
-	return 20.0 + skills["magie"] * 0.4
+	return 20.0 + skills["magie"] * 0.4 + gear_stat("mana")
+
+
+func defense() -> float:
+	return gear_stat("def")
+
+
+func block_chance() -> float:
+	if not equip.has("schild"):
+		return 0.0
+	return 0.08 + gear_stat("block") + skills["parieren"] * 0.004
 
 
 func sword_damage() -> float:
-	return 4.0 + skills["schwert"] * 0.14 + weapon_bonus
+	return 4.0 + skills["schwert"] * 0.14 + weapon_bonus + gear_stat("atk")
 
 
 func bow_damage() -> float:
-	return 3.5 + skills["bogen"] * 0.15
+	return 3.5 + skills["bogen"] * 0.15 + gear_stat("bow")
+
+
+func potion_heal() -> float:
+	return 30.0 + skills["heilkunde"] * 0.5
 
 
 func spell_damage() -> float:
@@ -86,7 +125,55 @@ func spell_cost() -> float:
 
 
 func damage_taken(d: float) -> float:
-	return d * (1.0 - skills["zaehigkeit"] * 0.004)
+	return d * (1.0 - skills["zaehigkeit"] * 0.004) * (1.0 - minf(0.6, defense() * 0.03))
+
+
+# ------------------------------------------------------------------ gear & trade
+func equip_item(id: String) -> void:
+	if not Items.DB.has(id) or int(inv.get(id, 0)) <= 0:
+		return
+	var slot: String = Items.DB[id]["slot"]
+	if equip.has(slot):
+		add_item(equip[slot], 1, false)
+	inv[id] -= 1
+	equip[slot] = id
+	hp = minf(hp, max_hp())
+
+
+func unequip(slot: String) -> void:
+	if equip.has(slot) and slot != "waffe" and slot != "bogen":
+		add_item(equip[slot], 1, false)
+		equip.erase(slot)
+		hp = minf(hp, max_hp())
+
+
+func buy(id: String) -> String:
+	var p := Items.price(id)
+	if int(inv["gold"]) < p:
+		return "Nicht genug Gold."
+	inv["gold"] -= p
+	if id == "pfeile":
+		add_item("pfeile", 10, false)
+		return "10 Pfeile gekauft."
+	add_item(id, 1, false)
+	return "%s gekauft." % Items.item_name(id)
+
+
+func sell(id: String) -> String:
+	if int(inv.get(id, 0)) <= 0:
+		return ""
+	inv[id] -= 1
+	var g := maxi(1, int(Items.price(id) * 0.4))
+	inv["gold"] += g
+	return "%s für %d Gold verkauft." % [Items.item_name(id), g]
+
+
+func sellables() -> Array:
+	var out := []
+	for k in inv:
+		if int(inv[k]) > 0 and (Items.DB.has(k) or k in ["holz", "erz", "felle", "kraeuter", "pilze"]):
+			out.append(k)
+	return out
 
 
 ## Use-based learning: the lower the skill, the higher the chance to improve.
@@ -124,10 +211,12 @@ func craft(id: String) -> String:
 			r = rec
 	if r.is_empty() or not has_cost(r["cost"]):
 		return "Dir fehlen die Materialien."
+	var sk: String = r["skill"]
+	var h: float = skills[sk]
+	var need: float = r.get("min", 0.0)
 	for k in r["cost"]:
 		inv[k] -= r["cost"][k]
-	var h: float = skills["handwerk"]
-	use_skill("handwerk")
+	use_skill(sk)
 	match id:
 		"pfeile":
 			var n := 3 + int(h / 12.0)
@@ -145,14 +234,19 @@ func craft(id: String) -> String:
 				return "Deine Klinge ist bereits meisterhaft."
 			if randf() < 0.35 + h * 0.008:
 				weapon_bonus += 2
-				return "Die Klinge wird schärfer! (Schaden +%d)" % weapon_bonus
+				return "Die Klinge wird schärfer! (Schärfe +%d)" % weapon_bonus
 			return "Das Metall bricht. Übung macht den Meister."
-	return ""
+	# gear recipes: success depends on how far the skill exceeds the minimum
+	var chance := clampf(0.3 + (h - need) * 0.03, 0.05, 0.95)
+	if randf() < chance:
+		add_item(id, 1, false)
+		return "Du stellst %s her! (Erfolgschance %d%%)" % [Items.item_name(id), roundi(chance * 100.0)]
+	return "Misslungen. (Erfolgschance %d%%) Die Materialien sind verloren." % roundi(chance * 100.0)
 
 
 # ------------------------------------------------------------------ save
 func save_game() -> void:
-	var data := {"skills": skills, "inv": inv, "flags": flags, "weapon_bonus": weapon_bonus, "hp": hp}
+	var data := {"skills": skills, "inv": inv, "flags": flags, "weapon_bonus": weapon_bonus, "hp": hp, "equip": equip}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(data))
@@ -173,6 +267,11 @@ func load_game() -> bool:
 		inv[k] = int(data["inv"][k])
 	flags = data.get("flags", {})
 	weapon_bonus = int(data.get("weapon_bonus", 0))
+	var eq = data.get("equip", null)
+	if typeof(eq) == TYPE_DICTIONARY:
+		equip = {}
+		for k in eq:
+			equip[k] = str(eq[k])
 	hp = clampf(float(data.get("hp", max_hp())), 1.0, max_hp())
 	mana = max_mana()
 	return true

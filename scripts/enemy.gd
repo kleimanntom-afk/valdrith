@@ -107,6 +107,12 @@ func die() -> void:
 		main.spawn_pickup("kraeuter", 1, position + Vector2(4, 0))
 	if randf() < 0.08:
 		main.spawn_pickup("trank", 1, position + Vector2(-4, 0))
+	if kind == "wolf" and randf() < 0.6:
+		main.spawn_pickup("felle", 1, position + Vector2(-3, 3))
+	var tier := 0 if main.map_name == "overworld" else (1 if main.map_name in ["dungeon", "moor"] else 2)
+	if randf() < 0.05:
+		var pool: Array = Items.LOOT[tier]
+		main.spawn_pickup(pool[randi() % pool.size()], 1, position + Vector2(0, -4))
 	if kind == "toad" and randf() < 0.35:
 		main.spawn_pickup("pilze", 1, position + Vector2(4, 4))
 	if kind == "skeleton" and randf() < 0.4:

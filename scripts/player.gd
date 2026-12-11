@@ -20,8 +20,32 @@ func _ready() -> void:
 	tex = tex_down
 
 
+var _look_key := ""
+
+const ARMOR_COLORS := {"lederwams": Color("8a5a2a"), "kettenhemd": Color("8a94a4"), "plattenruestung": Color("d0d8e4")}
+const HELM_COLORS := {"lederkappe": Color("6a4020"), "eisenhelm": Color("a0a8b8")}
+
+
+func _update_look() -> void:
+	var key := str(Game.equip.get("ruestung", "")) + "|" + str(Game.equip.get("helm", ""))
+	if key == _look_key:
+		return
+	_look_key = key
+	var ov := {}
+	var arm: String = Game.equip.get("ruestung", "")
+	if ARMOR_COLORS.has(arm):
+		ov["u"] = ARMOR_COLORS[arm]
+	var helm: String = Game.equip.get("helm", "")
+	if HELM_COLORS.has(helm):
+		ov["h"] = HELM_COLORS[helm]
+	tex_down = Art.sprite("hero_down", ov)
+	tex_up = Art.sprite("hero_up", ov)
+	tex_side = Art.sprite("hero_side", ov)
+
+
 func _process(delta: float) -> void:
 	tick_common(delta)
+	_update_look()
 	attack_cd = maxf(0.0, attack_cd - delta)
 	swing_t = maxf(0.0, swing_t - delta)
 	invuln = maxf(0.0, invuln - delta)
@@ -29,8 +53,11 @@ func _process(delta: float) -> void:
 	if inp.length() > 0.15:
 		if swing_t <= 0.0:
 			facing = inp.normalized()
+		var prev := sin(walk_t)
 		walk_t += delta * 10.0
 		bob = -absf(sin(walk_t)) * 1.5
+		if signf(prev) != signf(sin(walk_t)):
+			main.fx.puff(position + Vector2(0, 4))
 	else:
 		bob = 0.0
 	move((inp * speed * (0.55 if swing_t > 0.0 else 1.0) + knock) * delta)
@@ -42,7 +69,7 @@ func _process(delta: float) -> void:
 		tex = tex_up if facing.y < 0.0 else tex_down
 		flip = false
 	# regeneration
-	Game.mana = minf(Game.max_mana(), Game.mana + (0.9 + Game.skills["magie"] * 0.02) * delta)
+	Game.mana = minf(Game.max_mana(), Game.mana + (0.9 + Game.skills["magie"] * 0.02 + Game.gear_stat("regen")) * delta)
 	Game.hp = minf(Game.max_hp(), Game.hp + 0.25 * delta)
 	queue_redraw()
 
@@ -66,6 +93,7 @@ func attack() -> void:
 	if hit_any:
 		Game.use_skill("schwert")
 		main.shake(1.5)
+		main.hitstop(0.045)
 	else:
 		main.hit_tile(center)
 
@@ -110,15 +138,24 @@ func drink() -> void:
 		Game.toast.emit("Du bist unverletzt.", Color("d0d0d0"))
 		return
 	Game.inv["trank"] -= 1
-	Game.hp = minf(Game.max_hp(), Game.hp + 30.0)
+	var heal := Game.potion_heal()
+	Game.hp = minf(Game.max_hp(), Game.hp + heal)
+	Game.use_skill("heilkunde")
 	Game.play_sfx("pickup")
-	main.fx.text(position + Vector2(0, -16), "+30", Color("60ff80"))
+	main.fx.text(position + Vector2(0, -16), "+%d" % roundi(heal), Color("60ff80"))
+	main.fx.burst(position, Color("60ff80"), 10)
 
 
 func take_damage(d: float, dir: Vector2) -> void:
 	if invuln > 0.0 or Game.hp <= 0.0:
 		return
 	var dmg := Game.damage_taken(d)
+	if Game.equip.has("schild"):
+		Game.use_skill("parieren")
+		if randf() < Game.block_chance():
+			dmg *= 0.2
+			main.fx.text(position + Vector2(0, -24), "Pariert!", Color("a0d0ff"))
+			Game.play_sfx("hit", 0.3)
 	Game.hp -= dmg
 	invuln = 0.9
 	flash = 0.2
@@ -138,6 +175,8 @@ func _draw() -> void:
 	var behind := facing.y < -0.5
 	if behind and swing_t > 0.0:
 		_draw_sword()
+	if swing_t > 0.0:
+		draw_set_transform(facing * 2.0, 0.0, Vector2.ONE)
 	draw_sprite(col)
 	if not behind and swing_t > 0.0:
 		_draw_sword()

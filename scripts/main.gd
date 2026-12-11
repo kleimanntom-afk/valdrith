@@ -9,6 +9,13 @@ var fx: Fx
 var camera: Camera2D
 var hud: Hud
 var tint: CanvasModulate
+var canopy: Node2D
+var lights: Node2D
+var player_light: PointLight2D
+var ambient: Ambient
+var day_time := 0.15
+var base_tint := Color.WHITE
+const DAY_LENGTH := 480.0
 var player: Player
 var boss: Entity
 var map_name := ""
@@ -31,8 +38,43 @@ func _ready() -> void:
 	camera.position_smoothing_enabled = true
 	camera.position_smoothing_speed = 8.0
 	add_child(camera)
+	canopy = World.CanopyLayer.new()
+	canopy.world = world
+	add_child(canopy)
+	lights = Node2D.new()
+	add_child(lights)
+	player_light = PointLight2D.new()
+	player_light.texture = Art.light_tex()
+	player_light.texture_scale = 3.2
+	player_light.color = Color(1.0, 0.86, 0.62)
+	add_child(player_light)
 	tint = CanvasModulate.new()
 	add_child(tint)
+	var amb_layer := CanvasLayer.new()
+	amb_layer.layer = 1
+	amb_layer.follow_viewport_enabled = true
+	add_child(amb_layer)
+	ambient = Ambient.new()
+	ambient.main = self
+	amb_layer.add_child(ambient)
+	var vig_layer := CanvasLayer.new()
+	vig_layer.layer = 5
+	add_child(vig_layer)
+	var vig := ColorRect.new()
+	vig.set_anchors_preset(Control.PRESET_FULL_RECT)
+	vig.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sh := Shader.new()
+	sh.code = """shader_type canvas_item;
+uniform float strength = 0.5;
+void fragment() {
+	vec2 d = (UV - 0.5) * vec2(1.0, 0.8);
+	float v = smoothstep(0.32, 0.78, length(d));
+	COLOR = vec4(0.02, 0.0, 0.06, v * strength);
+}"""
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	vig.material = mat
+	vig_layer.add_child(vig)
 	var layer := CanvasLayer.new()
 	layer.layer = 10
 	layer.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -91,7 +133,20 @@ func load_map(n: String, spawn: String) -> void:
 	map_name = n
 	var info: Dictionary = MAPS[n]
 	var markers: Array = world.load_text(_map_text(n), info["base"])
-	tint.color = info["tint"]
+	base_tint = info["tint"]
+	for l in lights.get_children():
+		l.queue_free()
+	for y in world.h:
+		for x in world.w:
+			if world.get_c(x, y) == "t":
+				var tl := PointLight2D.new()
+				tl.texture = Art.light_tex()
+				tl.texture_scale = 1.8
+				tl.color = Color(1.0, 0.6, 0.25)
+				tl.energy = 1.1
+				tl.position = Vector2(x * T + 8, y * T + 12)
+				lights.add_child(tl)
+	_update_light(0.0)
 	Game.play_music(info["music"])
 	if Game.flags.get("door_open_" + n, false) or (n == "dungeon" and Game.flags.get("door_open", false)):
 		for y in world.h:
@@ -135,10 +190,10 @@ func load_map(n: String, spawn: String) -> void:
 					boss.main = self
 					boss.position = pos
 					entities.add_child(boss)
-			"1", "2", "3", "4":
+			"1", "2", "3", "4", "5":
 				var npc := Npc.new()
 				npc.main = self
-				npc.setup({"1": "smith", "2": "mage", "3": "elder", "4": "hermit"}[m["c"]])
+				npc.setup({"1": "smith", "2": "mage", "3": "elder", "4": "hermit", "5": "merchant"}[m["c"]])
 				npc.position = pos
 				entities.add_child(npc)
 				npcs.append(npc)
@@ -241,6 +296,8 @@ func _process(delta: float) -> void:
 	if player == null:
 		return
 	camera.position = player.position
+	canopy.player_pos = player.position
+	_update_light(delta)
 	shake_amt = maxf(0.0, shake_amt - delta * 12.0)
 	camera.offset = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * shake_amt
 	var vs := get_viewport_rect().size
@@ -265,6 +322,46 @@ func _check_tile_under_player() -> void:
 		return
 	if not trig:
 		on_trigger = false
+
+
+func _update_light(delta: float) -> void:
+	var outdoor := map_name == "overworld" or map_name == "moor"
+	var night := 0.0
+	if outdoor:
+		day_time = fmod(day_time + delta / DAY_LENGTH, 1.0)
+		# 0..0.6 day, 0.6..0.7 dusk, 0.7..0.9 night, 0.9..1 dawn
+		if day_time < 0.6:
+			night = 0.0
+		elif day_time < 0.7:
+			night = (day_time - 0.6) / 0.1
+		elif day_time < 0.9:
+			night = 1.0
+		else:
+			night = 1.0 - (day_time - 0.9) / 0.1
+		var dusk := Color(1.0, 0.78, 0.66)
+		var night_col := Color(0.32, 0.36, 0.62)
+		var c := base_tint
+		if night > 0.0:
+			c = base_tint * (dusk.lerp(night_col, clampf(night * 1.3 - 0.3, 0.0, 1.0)) if night < 1.0 else night_col)
+		tint.color = c
+		player_light.energy = night * 0.9
+		ambient.set_mode("moor" if map_name == "moor" else ("night" if night > 0.6 else "day"))
+	else:
+		var dark := Color(0.30, 0.28, 0.42) if map_name == "dungeon" else Color(0.26, 0.36, 0.32)
+		tint.color = dark
+		player_light.energy = 1.15
+		ambient.set_mode("dungeon")
+	player_light.enabled = player_light.energy > 0.02
+	if player:
+		player_light.position = player.position + Vector2(0, -6)
+	for l in lights.get_children():
+		l.energy = 1.0 + sin(Time.get_ticks_msec() * 0.013 + l.position.x) * 0.12 + randf() * 0.08
+
+
+func hitstop(dur: float) -> void:
+	Engine.time_scale = 0.08
+	await get_tree().create_timer(dur, true, false, true).timeout
+	Engine.time_scale = 1.0
 
 
 func shake(a: float) -> void:
@@ -295,7 +392,7 @@ func do_interact() -> void:
 		var c := world.get_c(t.x, t.y)
 		match c:
 			"W":
-				hud.open_menu(true)
+				hud.open_menu("craft")
 				return
 			"c", "K":
 				world.set_c(t.x, t.y, "O")
@@ -325,6 +422,10 @@ func do_interact() -> void:
 				return
 	for n in npcs:
 		if n.near(player.position):
+			var shop_id: String = n.npc_id
+			if (shop_id == "smith" and Game.flags.get("smith_talk", false)) or (shop_id == "merchant" and Game.flags.get("merchant_talk", false)):
+				hud.open_menu("shop", shop_id, n.display_name)
+				return
 			hud.show_dialog(n.display_name, n.dialog())
 			Game.play_sfx("select")
 			return
@@ -353,16 +454,16 @@ func hit_tile(p: Vector2) -> void:
 	if c == "x":
 		fx.burst(center, Color("a87440"), 6)
 		if tile_hits[key] % 2 == 0:
-			var n := 1 + (1 if randf() < Game.skills["handwerk"] / 100.0 else 0)
+			var n := 1 + (1 if randf() < Game.skills["holzfaellen"] / 60.0 else 0)
 			Game.add_item("holz", n)
-			Game.use_skill("handwerk")
+			Game.use_skill("holzfaellen")
 		if tile_hits[key] >= 6:
 			world.set_c(t.x, t.y, "X")
 	else:
 		fx.burst(center, Color("f0c040"), 6)
 		if tile_hits[key] % 3 == 0:
-			Game.add_item("erz", 1)
-			Game.use_skill("handwerk")
+			Game.add_item("erz", 1 + (1 if randf() < Game.skills["bergbau"] / 80.0 else 0))
+			Game.use_skill("bergbau")
 		if tile_hits[key] >= 9:
 			world.set_c(t.x, t.y, "R")
 

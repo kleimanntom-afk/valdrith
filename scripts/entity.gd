@@ -46,8 +46,9 @@ func draw_sprite(modulate_col := Color.WHITE) -> void:
 		return
 	var col := modulate_col
 	if flash > 0.0:
-		col = Color(1.0, 0.35, 0.35)
-	var sc := Vector2(-draw_scale if flip else draw_scale, draw_scale)
+		col = Color(3.0, 3.0, 3.0, col.a)
+	var squash := 1.0 - bob * 0.03
+	var sc := Vector2((-draw_scale if flip else draw_scale) / sqrt(squash), draw_scale * squash)
 	draw_set_transform(Vector2(0, bob), 0.0, sc)
 	draw_texture(tex, Vector2(-8, -12), col)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

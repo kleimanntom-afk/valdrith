@@ -22,6 +22,11 @@ func burst(pos: Vector2, col: Color, n: int) -> void:
 		parts.append({"p": pos + Vector2(0, -4), "v": v, "c": col, "t": 0.0, "life": randf_range(0.3, 0.7)})
 
 
+func puff(pos: Vector2) -> void:
+	for i in 3:
+		parts.append({"p": pos + Vector2(randf_range(-2, 2), 0), "v": Vector2(randf_range(-12, 12), randf_range(-10, -2)), "c": Color(0.85, 0.8, 0.7, 0.6), "t": 0.0, "life": randf_range(0.25, 0.4)})
+
+
 func clear() -> void:
 	texts.clear()
 	parts.clear()

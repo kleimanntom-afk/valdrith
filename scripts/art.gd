@@ -229,11 +229,62 @@ const TILE_NAMES := [
 	"bench", "fence", "bridge", "cave", "mountain", "dwall", "dfloor0", "dfloor1",
 	"stairs", "chest", "chest_open", "locked", "pillar", "torch0", "torch1", "bones",
 	"window", "stump", "moorgrass0", "moorgrass1", "swamp", "deadtree", "reeds", "mushroom",
-	"temple", "bog0", "bog1",
+	"temple", "bog0", "bog1", "trunk", "rock_moor",
 ]
 const ATLAS_COLS := 8
 
 static var atlas: ImageTexture
+static var _canopy: ImageTexture
+static var _light: Texture2D
+
+
+## Large tree crown drawn above characters (32x32).
+static func canopy() -> ImageTexture:
+	if _canopy:
+		return _canopy
+	var img := Image.create(32, 32, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77
+	var blobs := [[16, 15, 12, Color("1c4a1e")], [10, 17, 7, Color("1c4a1e")], [22, 17, 7, Color("1c4a1e")],
+		[16, 15, 11, Color("2a6428")], [10, 17, 6, Color("2a6428")], [22, 17, 6, Color("2a6428")],
+		[14, 12, 8, Color("347a30")], [9, 15, 4, Color("347a30")], [20, 13, 6, Color("347a30")],
+		[12, 9, 5, Color("44923a")], [19, 10, 3, Color("44923a")], [11, 8, 2, Color("62ae4c")]]
+	for b in blobs:
+		var cx: int = b[0]
+		var cy: int = b[1]
+		var r: int = b[2]
+		for y in range(cy - r, cy + r + 1):
+			for x in range(cx - r, cx + r + 1):
+				if x >= 0 and x < 32 and y >= 0 and y < 32 and (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r:
+					img.set_pixel(x, y, b[3])
+	# leaf texture
+	for i in 70:
+		var x := rng.randi_range(4, 27)
+		var y := rng.randi_range(4, 27)
+		var c := img.get_pixel(x, y)
+		if c.a > 0.5:
+			img.set_pixel(x, y, c.darkened(0.18) if i % 2 == 0 else c.lightened(0.12))
+	_canopy = ImageTexture.create_from_image(img)
+	return _canopy
+
+
+static func light_tex() -> Texture2D:
+	if _light:
+		return _light
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 1))
+	g.set_color(1, Color(1, 1, 1, 0))
+	g.add_point(0.5, Color(1, 1, 1, 0.45))
+	var t := GradientTexture2D.new()
+	t.gradient = g
+	t.fill = GradientTexture2D.FILL_RADIAL
+	t.fill_from = Vector2(0.5, 0.5)
+	t.fill_to = Vector2(1.0, 0.5)
+	t.width = 128
+	t.height = 128
+	_light = t
+	return _light
 static var tile_index := {}
 
 
@@ -295,8 +346,11 @@ static func _paint(p: _Painter, n: String) -> void:
 			p.fill(Color("e0cc90"))
 			p.speckle(Color("c8b478"), 12, Rect2i(0, 0, 16, 16))
 			p.speckle(Color("f0e0b0"), 8, Rect2i(0, 0, 16, 16))
-		"rock", "ore":
-			p.grass(2)
+		"rock", "ore", "rock_moor":
+			if n == "rock_moor":
+				p.moor(false)
+			else:
+				p.grass(2)
 			p.circle(8, 9, 7, Color("3a3a44"))
 			p.circle(8, 9, 6, Color("7a7a86"))
 			p.circle(9, 10, 4, Color("6a6a74"))
@@ -478,6 +532,14 @@ static func _paint(p: _Painter, n: String) -> void:
 				for xx in range(3):
 					p.px((off2 + xx) % 16, yy, Color("4a7a5a"))
 			p.px(6 + f2 * 3, 8, Color("6a9a6a"))
+		"trunk":
+			p.grass(0)
+			p.circle(8, 13, 5, Color("3c7a30"))
+			p.circle(9, 13, 4, Color("336a2a"))
+			p.rect(6, 7, 4, 8, Color("5a3618"))
+			p.rect(6, 7, 1, 8, Color("7a4e28"))
+			p.rect(9, 7, 1, 8, Color("3e2410"))
+			p.px(5, 14, Color("5a3618")); p.px(10, 14, Color("5a3618"))
 		"stump":
 			p.grass(2)
 			p.circle(8, 10, 4, Color("4a2a12"))

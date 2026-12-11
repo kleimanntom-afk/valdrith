@@ -11,6 +11,15 @@ var life := 1.6
 var t := 0.0
 
 
+func _ready() -> void:
+	if kind == "fireball" or kind == "orb":
+		var l := PointLight2D.new()
+		l.texture = Art.light_tex()
+		l.texture_scale = 1.0 if kind == "fireball" else 0.6
+		l.color = Color(1.0, 0.55, 0.2) if kind == "fireball" else Color(0.5, 0.9, 1.0)
+		add_child(l)
+
+
 func _process(delta: float) -> void:
 	t += delta
 	life -= delta

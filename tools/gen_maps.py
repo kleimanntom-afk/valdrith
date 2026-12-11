@@ -127,6 +127,7 @@ def overworld():
     put(13, 30, '3')   # elder in front of his house
     put(22, 30, '2')   # mage
     put(20, 37, '1')   # smith beside workbench
+    put(23, 34, '5')   # merchant
     put(18, 33, '@')
     # enemies
     def spawn(c, n, x1, y1, x2, y2):
@@ -352,7 +353,7 @@ def check(name, W, H, g, passable_extra=""):
     for y in range(H):
         for x in range(W):
             c = g[y][x]
-            if c in "CUBewkv1234hmfiQZY":
+            if c in "CUBewkv12345hmfiQZY":
                 if (x, y) not in seen:
                     bad.append((c, x, y))
             if c in "cKW":  # must have reachable neighbour

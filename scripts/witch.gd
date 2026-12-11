@@ -140,6 +140,7 @@ func die() -> void:
 	Game.flags["boss2_dead"] = true
 	main.spawn_pickup("splitter", 1, position)
 	main.spawn_pickup("gold", 80, position + Vector2(12, 0))
+	main.spawn_pickup("runenklinge", 1, position + Vector2(-12, 0))
 	main.boss_defeated()
 	queue_free()
 

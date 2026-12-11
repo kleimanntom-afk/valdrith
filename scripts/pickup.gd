@@ -11,7 +11,11 @@ var delay := 0.35
 func _process(delta: float) -> void:
 	t += delta
 	if t > delay and main.player.position.distance_to(position) < 11.0:
-		Game.add_item(kind, amount)
+		if Items.is_gear(kind):
+			Game.add_item(kind, amount, false)
+			Game.toast.emit("Gefunden: %s (%s)" % [Items.item_name(kind), Items.describe(kind)], Color("a0e0ff"))
+		else:
+			Game.add_item(kind, amount)
 		Game.play_sfx("pickup")
 		if kind == "splitter":
 			main.shard_collected()
@@ -55,6 +59,16 @@ func _draw() -> void:
 			draw_colored_polygon(pts, Color("60d0e8"))
 			draw_polyline(pts + PackedVector2Array([pts[0]]), Color.WHITE, 1.0)
 			draw_circle(Vector2(0, -1), 8.0 + sin(t * 5.0) * 2.0, Color(0.4, 0.85, 1.0, 0.18))
+		"felle":
+			draw_rect(Rect2(-4, -3, 8, 6), k)
+			draw_rect(Rect2(-3, -2, 6, 4), Color("9a7a5a"))
 		_:
-			draw_circle(Vector2.ZERO, 3.0, Color("e8c040"))
+			if Items.is_gear(kind):
+				var glow := 0.5 + 0.5 * sin(t * 6.0)
+				draw_circle(Vector2.ZERO, 7.0, Color(0.6, 0.85, 1.0, 0.15 + glow * 0.15))
+				draw_rect(Rect2(-4, -4, 8, 8), k)
+				draw_rect(Rect2(-3, -3, 6, 6), Color("8ab0d8"))
+				draw_rect(Rect2(-1, -2, 2, 4), Color("e8f0ff"))
+			else:
+				draw_circle(Vector2.ZERO, 3.0, Color("e8c040"))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

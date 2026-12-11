@@ -4,7 +4,7 @@ extends Node2D
 
 const T := 16
 const SOLID := "TR~oxHrDWFM#cOLPtIKdq"
-const MARKERS := "@ewkvB1234fi"
+const MARKERS := "@ewkvB12345fi"
 
 var w := 0
 var h := 0
@@ -12,6 +12,13 @@ var grid: Array = []  # Array of Array[String]
 var base := "."
 var view_rect := Rect2()
 var anim_t := 0.0
+var noise := FastNoiseLite.new()
+var canopy_layer: Node2D
+
+
+func _ready() -> void:
+	noise.frequency = 0.08
+	noise.seed = 4
 
 
 func load_text(text: String, base_char: String) -> Array:
@@ -83,11 +90,11 @@ func _tile_name(c: String, x: int, y: int) -> String:
 			var v := absi(hsh) % 10
 			return "grass3" if v == 0 else ("grass1" if v < 4 else ("grass2" if v < 6 else "grass0"))
 		"h": return "herb"
-		"T": return "tree"
+		"T": return "trunk"
 		"~": return "water0" if int(anim_t * 2.0 + (x + y) * 0.25) % 2 == 0 else "water1"
 		"=": return "path"
 		"s": return "sand"
-		"R": return "rock"
+		"R": return "rock_moor" if base == "," else "rock"
 		"o": return "ore"
 		"x": return "logs"
 		"X": return "stump"
@@ -129,4 +136,38 @@ func _draw() -> void:
 		var row: Array = grid[y]
 		for x in range(x0, x1 + 1):
 			var c: String = row[x]
-			draw_texture_rect_region(Art.atlas, Rect2(x * T, y * T, T, T), Art.tile_rect(_tile_name(c, x, y)))
+			var mod := Color.WHITE
+			if c == "." or c == "," or c == "T" or c == "h" or c == "x" or c == "F":
+				var nv := noise.get_noise_2d(x, y)
+				mod = Color(1.0 + nv * 0.12, 1.0 + nv * 0.08, 1.0 - nv * 0.06)
+			draw_texture_rect_region(Art.atlas, Rect2(x * T, y * T, T, T), Art.tile_rect(_tile_name(c, x, y)), mod)
+
+
+## Draws tree crowns above characters for a sense of depth.
+class CanopyLayer:
+	extends Node2D
+	var world: World
+	var player_pos := Vector2.ZERO
+	var t := 0.0
+
+	func _process(delta: float) -> void:
+		t += delta
+		queue_redraw()
+
+	func _draw() -> void:
+		var vr := world.view_rect
+		var x0 := maxi(0, floori(vr.position.x / 16) - 2)
+		var y0 := maxi(0, floori(vr.position.y / 16) - 1)
+		var x1 := mini(world.w - 1, ceili(vr.end.x / 16) + 2)
+		var y1 := mini(world.h - 1, ceili(vr.end.y / 16) + 3)
+		var tex := Art.canopy()
+		for y in range(y0, y1 + 1):
+			var row: Array = world.grid[y]
+			for x in range(x0, x1 + 1):
+				if row[x] != "T":
+					continue
+				var sway := sin(t * 1.3 + x * 0.7 + y * 0.4) * 0.8
+				var pos := Vector2(x * 16 - 8 + sway, y * 16 - 21)
+				var near := Rect2(pos + Vector2(4, 2), Vector2(24, 26)).has_point(player_pos + Vector2(0, -6))
+				var nv := world.noise.get_noise_2d(x, y)
+				draw_texture(tex, pos, Color(1.0 + nv * 0.15, 1.0 + nv * 0.1, 1.0 - nv * 0.05, 0.45 if near else 1.0))

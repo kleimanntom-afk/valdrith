@@ -8,10 +8,11 @@ var t := 0.0
 const LOOKS := {
 	"elder": {"h": Color("e8e8e8"), "u": Color("7a5a3a"), "U": Color("5a3a22"), "r": Color("3a6a3a"), "y": Color("c8a060")},
 	"mage": {"h": Color("2a1a3a"), "u": Color("6a2a9a"), "U": Color("4a1a68"), "r": Color("e8c040"), "y": Color("60d0e8")},
+	"merchant": {"h": Color("c87a30"), "u": Color("c8a040"), "U": Color("6a4a22"), "r": Color("3a8a3a"), "y": Color("8a5a2a")},
 	"hermit": {"h": Color("8a8a8a"), "u": Color("4a6a3a"), "U": Color("3a4a2a"), "r": Color("6a4a2a"), "y": Color("a03ad0")},
 	"smith": {"h": Color("3a2a1a"), "u": Color("6a6a76"), "U": Color("3a3a44"), "r": Color("8a5a2a"), "y": Color("3a3a44"), "s": Color("d8a070")},
 }
-const NAMES := {"hermit": "Einsiedler Corvin", "elder": "Ältester Bertolt", "mage": "Ysara die Weberin", "smith": "Schmied Hagen"}
+const NAMES := {"merchant": "Krämerin Lotte", "hermit": "Einsiedler Corvin", "elder": "Ältester Bertolt", "mage": "Ysara die Weberin", "smith": "Schmied Hagen"}
 
 
 func setup(id: String) -> void:
@@ -86,6 +87,10 @@ func dialog() -> Array:
 			return ["Ich bin Ysara. Ich webe die Fäden der Magie.",
 				"Bring mir 3 Blaukräuter, dann lehre ich dich den Feuerball. Sie wachsen im Wald und auf den Wiesen.",
 				"Du hast %d von 3." % Game.inv["kraeuter"]]
+		"merchant":
+			f["merchant_talk"] = true
+			return ["Willkommen in Lottes Laden! Tränke, Pfeile, Lederzeug... und für die feinen Herrschaften ein Ring des Mondes.",
+				"Ich kaufe auch alles, was du draußen findest: Holz, Erz, Felle, Kräuter und Ausrüstung."]
 		"hermit":
 			if f.get("moorstiefel", false):
 				return ["Mit den Moorstiefeln trägt dich der flache Sumpf. Der Tempel liegt im Südosten auf der Insel.",

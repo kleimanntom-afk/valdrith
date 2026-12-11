@@ -81,10 +81,27 @@ func run() -> void:
 	await wait(0.2)
 	print("menu open: ", hud.menu != null)
 	print(Game.craft("pfeile"), " pfeile=", Game.inv["pfeile"])
-	hud._build_menu()
+	hud.open_menu("gear")
 	await wait(0.1)
 	await shot("04_menu")
 	hud.close_menu()
+	Game.inv["gold"] = 400
+	Game.add_item("felle", 3, false)
+	hud.open_menu("shop", "smith", "Schmied Hagen")
+	print(Game.buy("langschwert"), " / ", Game.buy("eisenhelm"))
+	Game.equip_item("langschwert")
+	Game.equip_item("eisenhelm")
+	hud._build_menu()
+	await shot("04b_shop")
+	hud.menu_tab = "char"
+	hud._build_menu()
+	await shot("04c_char")
+	hud.menu_tab = "craft"
+	hud.menu_at_bench = true
+	hud._build_menu()
+	await shot("04d_craft")
+	hud.close_menu()
+	print("equip: ", Game.equip, " dmg ", Game.sword_damage(), " def ", Game.defense())
 	# herbs + mage
 	Game.inv["kraeuter"] = 3
 	tp(22, 31, Vector2.UP)
