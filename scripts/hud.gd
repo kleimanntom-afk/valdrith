@@ -296,15 +296,18 @@ func _draw_bars() -> void:
 	_text_f(line, Vector2(37, 37), 8, Color("e8dcc0"))
 	if main and main.map_name != "" and not main.regions.is_empty():
 		_text_f("◈ " + main.current_goal(), Vector2(6, 54), 7, Color("d8b8ff"))
+	if main and main.map_name == "world":
+		var wl: String = ("☾ Nacht" if main.is_night() else "☀ Tag") + " · " + str(main.WEATHER_NAMES.get(main.weather, ""))
+		_text_f(wl, Vector2(6, 64), 6, Color("a8b8d8"))
 	var extra := []
 	if Game.inv["schluessel"] > 0:
 		extra.append("Schlüssel %d" % Game.inv["schluessel"])
 	if Game.flags.get("moorstiefel", false):
 		extra.append("Moorstiefel")
 	for bk in Game.buffs:
-		extra.append("%s %ds" % [{"kraft": "Stärke", "schutz": "Schutz", "fackel": "Fackel"}.get(bk, bk), ceili(Game.buffs[bk])])
+		extra.append("%s %ds" % [{"kraft": "Stärke", "schutz": "Schutz", "fackel": "Fackel"}.get(bk, Game.MEAL_NAMES.get(bk, bk)), ceili(Game.buffs[bk])])
 	if not extra.is_empty():
-		_text_f("   ".join(extra), Vector2(8, 64), 7, Ui.GOLD)
+		_text_f("   ".join(extra), Vector2(8, 73 if main and main.map_name == "world" else 64), 7, Ui.GOLD)
 	_draw_minimap()
 
 
@@ -578,7 +581,7 @@ func _build_menu() -> void:
 	var ttl := Ui.label("VALDRITH", 11, Ui.GOLD, true)
 	ttl.custom_minimum_size = Vector2(62, 0)
 	tabs.add_child(ttl)
-	var tab_list := [["char", "Charakter"], ["gear", "Inventar"], ["craft", "Herstellen"], ["quest", "Aufträge"], ["map", "Karte"], ["options", "Optionen"]]
+	var tab_list := [["char", "Charakter"], ["gear", "Inventar"], ["craft", "Herstellen"], ["quest", "Aufträge"], ["rep", "Ruf"], ["map", "Karte"], ["options", "Optionen"]]
 	if menu_shop != "":
 		tab_list.append(["shop", "Handel"])
 	if menu_at_stone:
@@ -620,6 +623,8 @@ func _build_menu() -> void:
 			_tab_map(body)
 		"quest":
 			_tab_quest(body)
+		"rep":
+			_tab_rep(body)
 		"options":
 			_tab_options(body)
 		"travel":
@@ -870,6 +875,57 @@ func _tab_options(body: Control) -> void:
 			"I: Spezialattacke · O: Spezial wechseln",
 			"E: Aktion · Q: Heiltrank", "Tab / M / Esc: Menü"]:
 		right.add_child(Ui.label(line, 8, Ui.TEXT))
+
+
+func _tab_rep(body: Control) -> void:
+	var left := _column(body, "Fraktionen")
+	for f in Factions.ORDER:
+		var d: Dictionary = Factions.DATA[f]
+		var rk := Factions.rank(f)
+		var r := Factions.rep(f)
+		var nx := Factions.next_at(f)
+		var head := HBoxContainer.new()
+		var nl := Ui.label(str(d["name"]), 10, d["col"])
+		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head.add_child(nl)
+		head.add_child(Ui.label("%s · %d%s" % [Factions.RANKS[rk], r, (" / %d" % nx) if nx > 0 else ""], 9, Ui.TEXT))
+		left.add_child(head)
+		var bar := ProgressBar.new()
+		bar.show_percentage = false
+		bar.custom_minimum_size = Vector2(0, 4)
+		var lo: int = Factions.RANK_AT[rk]
+		bar.min_value = 0
+		bar.max_value = maxf(1.0, float((nx if nx > 0 else lo + 1) - lo))
+		bar.value = float(r - lo) if nx > 0 else bar.max_value
+		var fill := StyleBoxFlat.new()
+		fill.bg_color = d["col"]
+		bar.add_theme_stylebox_override("fill", fill)
+		left.add_child(bar)
+		var dl := Ui.label(str(d["desc"]) + " Bonus: " + str(d["perk"]) + (" (aktuell Rang %d)" % rk), 7, Ui.TEXT_DIM)
+		dl.autowrap_mode = TextServer.AUTOWRAP_WORD
+		left.add_child(dl)
+	var right := _column(body, "Belohnungen", true, 180)
+	right.add_child(Ui.label("Titel: " + Factions.title(), 9, Ui.GOLD))
+	right.add_child(Ui.label("Ab Rang „Geehrt“ verkauft jede Fraktion ein besonderes Stück.", 7, Ui.TEXT_DIM))
+	for f in Factions.ORDER:
+		var d2: Dictionary = Factions.DATA[f]
+		var rid: String = d2["reward"]
+		right.add_child(_item_row(rid))
+		var owned: bool = Game.flags.get("frew_" + f, false)
+		var ok: bool = Factions.rank(f) >= 3 and not owned
+		var ff: String = f
+		var b := _button("Gekauft" if owned else ("%d Gold" % Factions.REWARD_PRICE if Factions.rank(f) >= 3 else "Ab „Geehrt“"), func():
+			if int(Game.inv["gold"]) < Factions.REWARD_PRICE:
+				menu_msg = "Nicht genug Gold."
+			else:
+				Game.inv["gold"] -= Factions.REWARD_PRICE
+				Game.flags["frew_" + ff] = true
+				Game.add_item(rid, 1, false)
+				Game.play_sfx("victory", 0.0)
+				menu_msg = "%s erhalten!" % Items.item_name(rid)
+			_build_menu())
+		b.disabled = not ok
+		right.add_child(b)
 
 
 var _net_hooked := false
@@ -1178,7 +1234,7 @@ func _tab_gear(body: Control) -> void:
 		cl.autowrap_mode = TextServer.AUTOWRAP_WORD
 		cl.custom_minimum_size = Vector2(140, 0)
 		det.add_child(cl)
-	det.add_child(Ui.label("Wert: %d Gold" % maxi(1, int(Items.price(id2) * 0.4)), 8, Color("ffd860")))
+	det.add_child(Ui.label("Wert: %d Gold" % Game.sell_price(id2), 8, Color("ffd860")))
 	var sp2 := Control.new()
 	sp2.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	det.add_child(sp2)
@@ -1209,7 +1265,7 @@ func _tab_gear(body: Control) -> void:
 	sb.add_theme_font_size_override("font_size", 8)
 	det.add_child(sb)
 	if menu_shop != "":
-		det.add_child(_button("Verkaufen (+%d)" % maxi(1, int(Items.price(id2) * 0.4)), func():
+		det.add_child(_button("Verkaufen (+%d)" % Game.sell_price(id2), func():
 			menu_msg = Game.sell(id2)
 			if int(Game.inv.get(id2, 0)) <= 0:
 				menu_sel = ""
@@ -1306,7 +1362,7 @@ func _tab_shop(body: Control) -> void:
 	var left := _column(body, menu_shop_name + " verkauft")
 	for id in Items.shop_stock(menu_shop, int(Game.flags.get("regions_open", 1))):
 		var iid: String = id
-		var p := Items.price(id)
+		var p := Game.buy_price(id)
 		var row := _item_row(iid)
 		var b := _button("%d G" % p, func():
 			menu_msg = Game.buy(iid)
@@ -1323,7 +1379,7 @@ func _tab_shop(body: Control) -> void:
 		right.add_child(Ui.label("Du hast nichts zu verkaufen.", 8, Ui.TEXT_DIM))
 	for id in items:
 		var sid: String = id
-		var g := maxi(1, int(Items.price(id) * 0.4))
+		var g := Game.sell_price(id)
 		var row2 := _item_row(sid, int(Game.inv[sid]))
 		var b2 := _button("+%d G" % g, func():
 			menu_msg = Game.sell(sid)

@@ -272,6 +272,8 @@ func _spawn_rift_guardian(k: int) -> void:
 
 func rift_closed(k: int) -> void:
 	Game.flags["rift_%d" % k] = true
+	Factions.add("zirkel", 30 + k)
+	Factions.add("garde", 15 + k / 2)
 	rift_guardian = null
 	Game.add_item("rissglas", 1 + k / 8)
 	var lines: Array = [Story.RIFT_LINES[k % Story.RIFT_LINES.size()]]
@@ -302,6 +304,8 @@ func rift_closed(k: int) -> void:
 func on_enemy_killed(e: Node) -> void:
 	if map_name != "world":
 		return
+	if e is Enemy and (e.variant == "riss" or e.variant == "schatten") and randf() < 0.5:
+		Factions.add("zirkel", 1)
 	if e.has_meta("bounty"):
 		var bk := int(e.get_meta("bounty"))
 		Game.flags["wq_%d_kill" % bk] = true
@@ -349,6 +353,7 @@ func claim_quest(k: int, i: int) -> String:
 	Game.flags[key] = true
 	Game.inv["gold"] += int(q["gold"])
 	Game.train(q["skill"], float(q["xp"]))
+	Factions.add(Factions.GIVER.get(str(q["giver"]), ""), 20 + 2 * k)
 	var msg := "%s: +%d Gold, %s +%.1f" % [q["giver"], q["gold"], Game.SKILL_NAMES[q["skill"]], q["xp"]]
 	if q["item"]:
 		var it := Items.roll_loot(region_level(k) + 1, true)
@@ -384,6 +389,8 @@ func load_map(n: String, spawn: String) -> void:
 		c.queue_free()
 		entities.remove_child(c)
 	npcs.clear()
+	invasion = {}
+	fishing = {}
 	wanderers.clear()
 	escort = null
 	bounty_enemy = null
@@ -617,6 +624,7 @@ func _house_text(n: String) -> String:
 		g[y][x] = c
 	match str(info["kind"]):
 		"home":
+			put.call(9, 1, "!")
 			put.call(2, 1, "z")
 			put.call(11, 2, "c")
 			put.call(6, 3, "8")
@@ -628,6 +636,7 @@ func _house_text(n: String) -> String:
 			put.call(8, 5, "8")
 			put.call(12, 1, "J")
 			put.call(12, 2, "J")
+			put.call(6, 1, "!")
 			put.call(1, 6, "z")
 		"workshop":
 			put.call(2, 1, "W")
@@ -680,6 +689,262 @@ var escort_ambush := false
 var bounty_enemy: Node = null
 var wander_t := 0.0
 var _bounty_req_t := -99999
+
+# ------------------------------------------------------------------ rift invasions (Kult des Abgrunds)
+var invasion := {}
+var invasion_t := 300.0
+
+
+func _invasion_tick(delta: float) -> void:
+	if Net.client():
+		return
+	if invasion.is_empty():
+		invasion_t -= delta
+		if invasion_t > 0.0:
+			return
+		invasion_t = randf_range(420.0, 720.0)
+		# pick a freed region close to the player
+		var t := world.tile_at(player.position)
+		var best := -1
+		var bd := 1e9
+		for k in regions_open():
+			if not Game.flags.get("rift_%d" % k, false) or k == regions.size() - 1:
+				continue
+			var rp: Array = regions[k]["rift"]
+			var d := Vector2(t).distance_to(Vector2(rp[0], rp[1]))
+			if d < bd and d > 20.0:
+				bd = d
+				best = k
+		if best < 0 or bd > 160.0:
+			return
+		invasion = {"k": best, "wave": 0, "t": 480.0, "alive": [], "started": false}
+		view.refresh_progress()
+		Game.toast.emit("Der Kult des Abgrunds reißt den Riss in %s wieder auf! (Karte)" % regions[best]["name"], Color("ff7070"))
+		Game.play_sfx("roar", 0.0)
+		return
+	var k: int = invasion["k"]
+	invasion["t"] = float(invasion["t"]) - delta
+	var rp2: Array = regions[k]["rift"]
+	var rpos := Vector2((rp2[0] + 0.5) * T, (rp2[1] + 0.5) * T)
+	var near := player.position.distance_to(rpos) < 14.0 * T
+	if not invasion["started"]:
+		if float(invasion["t"]) <= 0.0:
+			Game.toast.emit("Der Riss in %s hat sich von selbst wieder geschlossen." % regions[k]["name"], Color("c0a0ff"))
+			invasion = {}
+			view.refresh_progress()
+			return
+		if near:
+			invasion["started"] = true
+			Game.toast.emit("Kultisten strömen aus dem Riss! Halte 3 Wellen stand!", Color("ff8070"))
+			_invasion_wave()
+		return
+	var alive: Array = invasion["alive"].filter(func(e): return is_instance_valid(e) and not e.is_queued_for_deletion())
+	invasion["alive"] = alive
+	if alive.is_empty():
+		if int(invasion["wave"]) >= 3:
+			_invasion_won(k, rpos)
+		else:
+			_invasion_wave()
+	elif player.position.distance_to(rpos) > 40.0 * T:
+		Game.toast.emit("Du bist vor der Invasion geflohen. Der Riss schließt sich.", Color("c0a0ff"))
+		for e in alive:
+			e.queue_free()
+		invasion = {}
+		view.refresh_progress()
+
+
+func _invasion_wave() -> void:
+	var k: int = invasion["k"]
+	invasion["wave"] = int(invasion["wave"]) + 1
+	var w: int = invasion["wave"]
+	var rp: Array = regions[k]["rift"]
+	var rpos := Vector2((rp[0] + 0.5) * T, (rp[1] + 0.5) * T)
+	var lvl := maxi(region_level(k), region_level(regions_open() - 1) - 2)
+	var fam := Story.region_monsters(k, str(regions[k]["biome"]))
+	var n := 3 + w + k / 8
+	var alive: Array = []
+	for i in n:
+		var f: Array = fam[i % fam.size()]
+		var kind: String = "skeleton" if i % 2 == 0 else str(f[0])
+		var e := spawn_enemy(kind, rpos + Vector2.from_angle(TAU * i / n) * 24.0, lvl, "kult")
+		alive.append(e)
+	if w == 3:
+		var boss_e := spawn_enemy("skeleton", rpos, lvl + 2, "kult")
+		boss_e.make_elite()
+		boss_e.max_hp *= 2.0
+		boss_e.hp = boss_e.max_hp
+		boss_e.draw_scale = 1.7
+		boss_e.display_name = "Kultführer des Abgrunds"
+		alive.append(boss_e)
+	invasion["alive"] = alive
+	fx.ring(rpos, 40.0, Color("ff5050"), 30)
+	shake(4.0)
+	if w > 1:
+		Game.toast.emit("Welle %d von 3!" % w, Color("ff9070"))
+
+
+func _invasion_won(k: int, rpos: Vector2) -> void:
+	var lvl := region_level(regions_open() - 1)
+	invasion = {}
+	view.refresh_progress()
+	Game.play_sfx("victory", 0.0)
+	spawn_pickup("gold", 40 + 15 * lvl, rpos + Vector2(10, 0))
+	spawn_pickup("essenz", 2 + lvl / 6, rpos + Vector2(-10, 0))
+	spawn_pickup("rissglas", 1 + lvl / 8, rpos + Vector2(0, 10))
+	spawn_pickup(Items.roll_loot(lvl + 2, true), 1, rpos + Vector2(0, -10))
+	var lid := Items.roll_legendary(lvl + 1, 0.06)
+	if lid != "":
+		spawn_pickup(lid, 1, rpos)
+		hud.add_toast("✦ Legendär: " + str(Items.def(lid)["name"]) + "!", Items.RARITY_COLORS[4])
+	Factions.add("garde", 40 + k)
+	Factions.add("zirkel", 20 + k / 2)
+	Game.toast.emit("Die Invasion ist zurückgeschlagen! Der Riss in %s schließt sich wieder." % regions[k]["name"], Color("a0ffa0"))
+	Game.save_game()
+
+
+# ------------------------------------------------------------------ fishing
+var fishing := {}
+
+
+func _fish_start(bob: Vector2) -> void:
+	if int(Game.inv.get("angel", 0)) <= 0:
+		Game.toast.emit("Du brauchst eine Angel (2 Holz + 1 Fell, überall herstellbar, oder bei Krämerin Lotte).", Color("d0d0d0"))
+		return
+	var sk: float = Game.skills["angeln"]
+	fishing = {"state": "wait", "t": randf_range(2.0, 5.5) * (1.0 - sk / 250.0), "bob": bob, "from": player.position, "rip": 0.0}
+	view.on_action("shoot")
+	Game.play_sfx("arrow", 0.2)
+	Game.toast.emit("Du wirfst die Angel aus... Warte auf den Biss und drück dann Aktion!", Color("a0d0ff"))
+
+
+func _fishing_tick(delta: float) -> void:
+	if fishing.is_empty():
+		return
+	if player.position.distance_to(fishing["from"]) > 6.0:
+		fishing = {}
+		Game.toast.emit("Du holst die Angel ein.", Color("c0c0c0"))
+		return
+	fishing["t"] = float(fishing["t"]) - delta
+	fishing["rip"] = float(fishing["rip"]) - delta
+	if float(fishing["rip"]) <= 0.0:
+		fishing["rip"] = 0.7 if fishing["state"] == "wait" else 0.15
+		fx.ring(fishing["bob"], 6.0 if fishing["state"] == "wait" else 12.0, Color(0.7, 0.85, 1.0), 10)
+	if float(fishing["t"]) > 0.0:
+		return
+	if fishing["state"] == "wait":
+		fishing["state"] = "bite"
+		fishing["t"] = 0.9 + Game.skills["angeln"] * 0.006
+		Game.play_sfx("select", 0.0)
+		fx.text(player.position + Vector2(0, -26), "!", Color("ffe040"))
+		Game.toast.emit("Ein Biss! Schnell, Aktion!", Color("ffe040"))
+	else:
+		fishing = {}
+		Game.toast.emit("Der Fisch hat sich losgerissen.", Color("ffb080"))
+
+
+func _fish_pull() -> void:
+	var st: String = fishing["state"]
+	fishing = {}
+	if st != "bite":
+		Game.toast.emit("Zu früh gezogen! Der Fisch ist weg.", Color("ffb080"))
+		return
+	var sk: float = Game.skills["angeln"]
+	Game.use_skill("angeln")
+	if randf() > 0.6 + sk * 0.004:
+		Game.toast.emit("Der Fisch zappelt sich frei.", Color("ffb080"))
+		return
+	var t := world.tile_at(player.position)
+	var rk := world.region_at(t.x, t.y)
+	var biome: String = regions[rk]["biome"] if rk >= 0 else "meadow"
+	var fish: String = Game.FISH.get(biome, "forelle")
+	if randf() < 0.04 + sk / 800.0:
+		fish = "riesenhecht"
+	Game.add_item(fish, 1)
+	Game.play_sfx("pickup", 0.0)
+	fx.burst(player.position + player.facing * 14.0, Color(0.6, 0.8, 1.0), 10)
+	Game.toast.emit("Gefangen: %s!" % Game.ITEM_NAMES[fish], Color("a0ffa0") if fish != "riesenhecht" else Color("ffd860"))
+
+
+# ------------------------------------------------------------------ weather & night
+const WEATHER_NAMES := {"klar": "Klar", "regen": "Regen", "nebel": "Nebel", "schnee": "Schneefall", "sturm": "Schneesturm",
+	"sand": "Sandsturm", "asche": "Aschenregen"}
+const WEATHER_TABLE := {
+	"meadow": [["klar", 55], ["regen", 30], ["nebel", 15]], "forest": [["klar", 50], ["regen", 35], ["nebel", 15]],
+	"moor": [["nebel", 60], ["regen", 30], ["klar", 10]], "snow": [["schnee", 45], ["sturm", 25], ["klar", 30]],
+	"desert": [["klar", 60], ["sand", 40]], "shadow": [["nebel", 50], ["asche", 50]],
+}
+var weather := "klar"
+var weather_t := 20.0
+var _weather_biome := ""
+var _was_night := false
+
+
+func is_night() -> bool:
+	return map_name == "world" and day_time > 0.66 and day_time < 0.92
+
+
+func _roll_weather(biome: String) -> void:
+	var tbl: Array = WEATHER_TABLE.get(biome, WEATHER_TABLE["meadow"])
+	var total := 0
+	for w in tbl:
+		total += int(w[1])
+	var r := randi() % total
+	for w in tbl:
+		r -= int(w[1])
+		if r < 0:
+			weather = w[0]
+			break
+	weather_t = randf_range(150.0, 300.0)
+
+
+func _weather_tick(delta: float) -> void:
+	var t := world.tile_at(player.position)
+	var rk := world.region_at(t.x, t.y)
+	var biome: String = regions[rk]["biome"] if rk >= 0 else "meadow"
+	if not Net.client():
+		weather_t -= delta
+		if biome != _weather_biome or weather_t <= 0.0:
+			var old := weather
+			_weather_biome = biome
+			_roll_weather(biome)
+			if weather != old and weather != "klar":
+				Game.toast.emit({"regen": "Es beginnt zu regnen. Blitze treffen härter, Feuer brennt schwächer.",
+					"nebel": "Nebel zieht auf. Monster bemerken dich später.",
+					"schnee": "Schnee fällt. Frost trifft härter.",
+					"sturm": "Ein Schneesturm! Du kommst langsamer voran.",
+					"sand": "Ein Sandsturm! Pfeile fliegen ungenauer.",
+					"asche": "Asche regnet aus dem Riss. Schattenwesen werden stärker."}[weather], Color("c8d8f0"))
+	Game.weather_speed = weather_mult("speed")
+	Game.weather_bow = weather_mult("bow")
+	var night := is_night()
+	if night != _was_night:
+		_was_night = night
+		if night:
+			Game.toast.emit("Die Nacht bricht herein: mehr und stärkere Monster, aber bessere Beute.", Color("a0b0ff"))
+		else:
+			Game.toast.emit("Der Morgen dämmert.", Color("ffe0a0"))
+
+
+## Weather modifiers for gameplay.
+func weather_mult(kind: String) -> float:
+	if map_name != "world":
+		return 1.0
+	match kind:
+		"lightning":
+			return 1.2 if weather == "regen" else 1.0
+		"fire":
+			return 0.85 if weather == "regen" else (1.1 if weather == "sand" else 1.0)
+		"frost":
+			return 1.2 if weather in ["schnee", "sturm"] else 1.0
+		"bow":
+			return 0.85 if weather == "sand" else 1.0
+		"speed":
+			return 0.88 if weather == "sturm" else 1.0
+		"aggro":
+			return 0.7 if weather == "nebel" else (1.15 if is_night() else 1.0)
+		"shadow":
+			return 1.15 if weather == "asche" else 1.0
+	return 1.0
 
 
 func _wq_state(k: int) -> int:
@@ -809,6 +1074,7 @@ func _wq_reward(k: int) -> String:
 	var q: Dictionary = wanderer_quests[k]
 	Game.flags["wq_%d" % k] = 2
 	Game.inv["gold"] += int(q["gold"])
+	Factions.add({"fetch": "liga", "escort": "waldhueter", "bounty": "garde"}[str(q["type"])], 35 + 2 * k)
 	Game.train(q["skill"], float(q["xp"]))
 	var it := Items.roll_loot(int(q["lvl"]) + 2, true)
 	Game.add_item(it, 1, false)
@@ -1284,7 +1550,7 @@ func _spawner(delta: float) -> void:
 		if rk >= 10 and variant == "" and randf() < 0.1 + rk * 0.008:
 			variant = "riss"
 		var e := spawn_enemy(kind, p, lvl, variant)
-		if randf() < 0.02 + 0.004 * lvl:
+		if randf() < (0.02 + 0.004 * lvl) * (2.0 if night else 1.0):
 			e.make_elite()
 		return
 
@@ -1361,6 +1627,9 @@ func map_texture() -> ImageTexture:
 		if not Game.flags.get("rift_%d" % rk, false):
 			var rp: Array = regions[rk]["rift"]
 			img.fill_rect(Rect2i(int(rp[0]) - 3, int(rp[1]) - 3, 7, 7), Color("d060ff"))
+	if not invasion.is_empty():
+		var ip: Array = regions[int(invasion["k"])]["rift"]
+		img.fill_rect(Rect2i(int(ip[0]) - 4, int(ip[1]) - 4, 9, 9), Color("ff3030"))
 	for k in (mini(n_open, wanderer_quests.size()) if map_name == "world" else 0):
 		var st := _wq_state(k)
 		var wq: Dictionary = wanderer_quests[k]
@@ -1436,6 +1705,7 @@ func spawn_projectile(kind: String, pos: Vector2, vel: Vector2, dmg: float, team
 
 ## Casts a spell (from the player or as an on-hit effect of a hybrid weapon).
 func cast_spell(id: String, origin: Vector2, dir: Vector2, dmg: float, from_proc: bool) -> void:
+	dmg *= weather_mult({"feuerball": "fire", "feuersturm": "fire", "frostlanze": "frost", "kettenblitz": "lightning"}.get(id, ""))
 	match id:
 		"feuerball":
 			Game.play_sfx("fireball")
@@ -1546,6 +1816,12 @@ func _process(delta: float) -> void:
 		_discover(delta)
 		_check_rift(delta)
 		_wanderer_tick(delta)
+		_weather_tick(delta)
+		_invasion_tick(delta)
+		_fishing_tick(delta)
+	else:
+		Game.weather_speed = 1.0
+		Game.weather_bow = 1.0
 	if player:
 		Game.area_level = map_level if map_name != "world" else maxi(1, world_level(world.tile_at(player.position)))
 
@@ -1673,13 +1949,16 @@ func do_potion() -> void:
 
 
 func do_interact() -> void:
+	if not fishing.is_empty():
+		_fish_pull()
+		return
 	var front := player.position + player.facing * 12.0
 	for p in [front, player.position + player.facing * 17.0, player.position + player.facing * 6.0]:
 		var t := world.tile_at(p)
 		var c := world.get_c(t.x, t.y)
 		match c:
-			"W", "&", "$":
-				hud.open_menu("craft", "", "", {"W": "bench", "&": "anvil", "$": "brew"}[c])
+			"W", "&", "$", "!":
+				hud.open_menu("craft", "", "", {"W": "bench", "&": "anvil", "$": "brew", "!": "fire"}[c])
 				return
 			"c", "K":
 				world.set_c(t.x, t.y, "O")
@@ -1747,6 +2026,12 @@ func do_interact() -> void:
 				return
 			"D":
 				Game.toast.emit("Die Tür ist verriegelt.", Color("d0d0d0"))
+				return
+	if map_name == "world":
+		for p2 in [player.position + player.facing * 14.0, player.position + player.facing * 24.0]:
+			var wt := world.tile_at(p2)
+			if world.get_c(wt.x, wt.y) == "~":
+				_fish_start(Vector2((wt.x + 0.5) * T, (wt.y + 0.5) * T))
 				return
 	Game.toast.emit("Hier gibt es nichts zu tun.", Color(0.8, 0.8, 0.8, 0.8))
 

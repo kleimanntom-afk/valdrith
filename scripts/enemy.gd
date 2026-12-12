@@ -37,6 +37,7 @@ const VARIANTS := {
 	"sand": {"tint": Color(1.2, 1.0, 0.7), "prefix": "Wüsten"},
 	"riss": {"tint": Color(1.15, 0.7, 1.3), "prefix": "Riss"},
 	"schatten": {"tint": Color(0.5, 0.45, 0.75), "prefix": "Schatten"},
+	"kult": {"tint": Color(1.1, 0.45, 0.45), "prefix": "Kult-"},
 }
 
 
@@ -54,8 +55,10 @@ func setup(k: String, lvl := 1, var_name := "") -> void:
 	if VARIANTS.has(variant):
 		tint = VARIANTS[variant]["tint"]
 		display_name = VARIANTS[variant]["prefix"] + display_name.to_lower()
-		if variant == "riss" or variant == "schatten":
+		if variant == "riss" or variant == "schatten" or variant == "kult":
 			cfg["hp"] = cfg["hp"] * 1.2
+		if variant == "kult":
+			display_name = "Kult-" + cfg["name"]
 			cfg["dmg"] = cfg["dmg"] * 1.1
 	max_hp = cfg["hp"]
 	hp = max_hp
@@ -95,7 +98,7 @@ func _process(delta: float) -> void:
 	var p: Node2D = main.enemy_target(position)
 	var to_p := p.position - position
 	var d := to_p.length()
-	var aggro: float = cfg["aggro"]
+	var aggro: float = cfg["aggro"] * main.weather_mult("aggro")
 	var speed: float = cfg["speed"]
 	var moving := true
 	match kind:
@@ -170,7 +173,7 @@ func die() -> void:
 	Game.play_sfx("enemy_die")
 	var bc := {"skeleton": Color("e8e0c8"), "slime": Color("78c850"), "toad": Color("78c850"), "wisp": Color("a0f0ff")}
 	main.fx.burst(position, bc.get(kind, Color("9090a0")), 12)
-	var g: int = cfg["gold"]
+	var g: int = int(cfg["gold"] * (1.5 if main.is_night() else 1.0))
 	if randf() < 0.7:
 		main.spawn_pickup("gold", randi_range(1, g), position)
 	if randf() < cfg["herb"]:
@@ -181,7 +184,7 @@ func die() -> void:
 		main.spawn_pickup(MATERIAL[kind][0], 2 if kind == "bear" else 1, position + Vector2(-3, 3))
 	if kind == "golem" and randf() < 0.5:
 		main.spawn_pickup("erz", 1 + level / 6, position + Vector2(3, 3))
-	if randf() < (0.6 if elite else 0.08):
+	if randf() < (0.6 if elite else (0.13 if main.is_night() else 0.08)):
 		main.spawn_pickup(Items.roll_loot(level, elite), 1, position + Vector2(0, -4))
 	if kind == "toad" and randf() < 0.35:
 		main.spawn_pickup("pilze", 1, position + Vector2(4, 4))

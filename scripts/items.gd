@@ -86,6 +86,11 @@ const UNIQUES := {
 	"aschenbogen": {"name": "Aschenbogen", "slot": "bogen", "bow": 26, "spell": 10, "proc": "feuerball", "chance": 0.5, "price": 2600, "minlvl": 22},
 	"weltenschneide": {"name": "Weltenschneide", "slot": "waffe", "atk": 48, "spell": 16, "crit": 0.06, "proc": "kettenblitz", "chance": 0.35, "price": 5000, "minlvl": 26},
 	"herz_der_erstgeborenen": {"name": "Herz der Erstgeborenen", "slot": "amulett", "spell": 24, "mana": 60, "regen": 3.0, "hp": 40, "price": 5000, "minlvl": 24},
+	# faction rewards (rank "Geehrt"), never random loot
+	"garde_umhang": {"name": "Umhang der Königsgarde", "slot": "umhang", "def": 10, "hp": 40, "block": 0.04, "price": 1500, "faction": true},
+	"zirkel_ring": {"name": "Siegelring des Zirkels", "slot": "ring", "spell": 14, "mana": 30, "regen": 2.0, "price": 1500, "faction": true},
+	"liga_amulett": {"name": "Goldkette der Händlerliga", "slot": "amulett", "atk": 6, "bow": 6, "hp": 25, "crit": 0.05, "speed": 6, "price": 1500, "faction": true},
+	"waldhueter_bogen": {"name": "Bogen der Waldhüter", "slot": "bogen", "bow": 30, "speed": 6, "crit": 0.06, "proc": "frostlanze", "chance": 0.3, "price": 1500, "faction": true},
 }
 
 ## Legendary items (red): only bosses and rift guardians can drop them, by chance.
@@ -254,7 +259,7 @@ static func roll_loot(level: int, elite := false) -> String:
 	if randf() < (0.05 if elite else 0.008) * (1.0 + level * 0.1):
 		var uk := []
 		for u in UNIQUES:
-			if int(UNIQUES[u].get("minlvl", 1)) <= level + 2:
+			if int(UNIQUES[u].get("minlvl", 1)) <= level + 2 and not UNIQUES[u].get("faction", false):
 				uk.append(u)
 		return uk[randi() % uk.size()]
 	var bk := BASES.keys()
@@ -301,7 +306,7 @@ static func shop_stock(shop_id: String, regions_open: int) -> Array:
 ## What each merchant sells.
 const SHOPS := {
 	"smith": ["dolch", "saebel", "langschwert", "streitkolben", "kriegsaxt", "jagdbogen", "langbogen", "kettenhemd", "eisenhelm", "rundschild", "eisenschild", "panzerhandschuhe", "panzerstiefel"],
-	"merchant": ["trank", "pfeile", "robe", "kapuze", "lederwams", "nietenleder", "lederkappe", "lederhandschuhe", "lederstiefel", "umhang", "amulett", "ring", "holzschild", "kampfstab", "ring_mana", "manatrank", "fackel"],
+	"merchant": ["trank", "pfeile", "robe", "kapuze", "lederwams", "nietenleder", "lederkappe", "lederhandschuhe", "lederstiefel", "umhang", "amulett", "ring", "holzschild", "kampfstab", "ring_mana", "manatrank", "fackel", "angel"],
 	# Eisenwacht (north, ice): steel + mithril
 	"hild": ["trank", "pfeile", "langschwert:1", "zweihaender:1", "kriegsaxt:2", "armbrust:1", "schuppenpanzer:1", "plattenruestung:1", "visierhelm:2", "turmschild:1", "panzerhandschuhe:2", "umhang:2:baer", "ring:2:wolf"],
 	# Sandhafen (desert): magic & exotic
@@ -314,7 +319,9 @@ const SHOPS := {
 ## Prices for consumables / materials (buy price; selling gives 40%).
 const GOODS := {"essenz": 40, "trank": 25, "pfeile": 15, "holz": 5, "erz": 15, "felle": 10, "kraeuter": 8, "pilze": 12,
 	"eisenpfeile": 3, "feuerpfeile": 4, "frostpfeile": 5, "giftpfeile": 4, "frostkristall": 20, "sonnenstaub": 25, "giftdruese": 15, "rissglas": 60, "spinnenseide": 18, "golemkern": 30, "chitin": 28,
-	"trank_klein": 10, "manatrank": 30, "kraft": 45, "schutz": 45, "fackel": 6}
+	"trank_klein": 10, "manatrank": 30, "kraft": 45, "schutz": 45, "fackel": 6,
+	"angel": 30, "forelle": 6, "aal": 10, "eisfisch": 14, "goldkarpfen": 20, "schattenfisch": 30, "riesenhecht": 80,
+	"bratfisch": 15, "aaleintopf": 30, "eissuppe": 40, "karpfen_gewuerzt": 55, "schattenmahl": 70, "festmahl": 150}
 
 ## Legacy loot tiers (still used by a few hand-placed chests).
 const LOOT := [

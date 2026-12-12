@@ -3,7 +3,7 @@ extends Node2D
 ## Tile map storage, rendering and collision.
 
 const T := 16
-const SOLID := "TR~oxHrDWFM#cOLPtIKdq&$zJ89"
+const SOLID := "TR~oxHrDWFM#cOLPtIKdq&$zJ89!"
 const MARKERS := "@ewkvAB12345fi"
 
 var w := 0

@@ -369,6 +369,32 @@ func _std(c: Color, emit := 0.0, alpha := 1.0) -> StandardMaterial3D:
 
 func _proc_lib(key: String) -> Array:
 	match key:
+		"campfire":
+			var stone := _std(Color(0.35, 0.33, 0.32))
+			var out := []
+			for i in 7:
+				var sm := SphereMesh.new()
+				sm.radius = 0.11
+				sm.height = 0.16
+				sm.material = stone
+				var a := TAU * i / 7.0
+				out.append([sm, Transform3D(Basis(), Vector3(cos(a) * 0.32, 0.06, sin(a) * 0.32))])
+			var logm := CylinderMesh.new()
+			logm.top_radius = 0.05
+			logm.bottom_radius = 0.05
+			logm.height = 0.5
+			logm.material = _std(Color(0.3, 0.2, 0.12))
+			out.append([logm, Transform3D(Basis(Vector3.FORWARD, PI / 2).rotated(Vector3.UP, 0.5), Vector3(0, 0.07, 0))])
+			out.append([logm, Transform3D(Basis(Vector3.FORWARD, PI / 2).rotated(Vector3.UP, -0.7), Vector3(0, 0.1, 0))])
+			var fl := PrismMesh.new()
+			fl.size = Vector3(0.28, 0.45, 0.28)
+			fl.material = _std(Color(1.0, 0.55, 0.15), 4.0)
+			out.append([fl, Transform3D(Basis(), Vector3(0, 0.3, 0))])
+			var fl2 := PrismMesh.new()
+			fl2.size = Vector3(0.16, 0.3, 0.16)
+			fl2.material = _std(Color(1.0, 0.85, 0.3), 5.0)
+			out.append([fl2, Transform3D(Basis(Vector3.UP, 0.8), Vector3(0.05, 0.25, 0.04))])
+			return out
 		"wallbox":
 			var bm := BoxMesh.new()
 			bm.size = Vector3(1, 1.7, 1)
@@ -778,6 +804,8 @@ func _tile_props(x: int, y: int, groups: Dictionary) -> void:
 			_add(groups, "anvil", Transform3D(Basis(Vector3.UP, 0.3), base))
 		"$":
 			_add(groups, "brew", Transform3D(Basis(), base))
+		"!":
+			_add(groups, "campfire", Transform3D(Basis(), base))
 		".", ",":
 			if hs % 3 == 0:
 				_add(groups, "grass", Transform3D(b, base + jitter * 2.0))
@@ -850,6 +878,8 @@ func _build_statics() -> void:
 				var c := world.get_c(x, y)
 				if c == "t":
 					_light(Vector3(x + 0.5, 1.4, y + 1.2), Color(1.0, 0.55, 0.22), 3.0, 6.0)
+				elif c == "!":
+					_light(Vector3(x + 0.5, 0.8, y + 0.5), Color(1.0, 0.55, 0.2), 2.5, 5.0)
 				elif c == "U":
 					if theme == "house":
 						_light(Vector3(x + 0.5, 1.2, y + 0.2), Color(1.0, 0.85, 0.6), 1.5, 4.0)
@@ -857,6 +887,11 @@ func _build_statics() -> void:
 						_light(Vector3(x + 0.5, 1.2, y + 0.5), Color(0.6, 0.75, 1.0), 1.5, 4.0)
 		return
 	var wd: Dictionary = main.wdata
+	for tw in wd["towns"]:
+		for y in range(int(tw["y"]), int(tw["y"]) + int(tw["h"])):
+			for x in range(int(tw["x"]), int(tw["x"]) + int(tw["w"])):
+				if world.get_c(x, y) == "!":
+					_light(Vector3(x + 0.5, 0.8, y + 0.5), Color(1.0, 0.55, 0.2), 2.5, 5.0)
 	for key in wd["entrances"]:
 		var parts := str(key).split(",")
 		var ex := int(parts[0])
@@ -1053,7 +1088,8 @@ func refresh_progress() -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		progress_root.add_child(mi)
 	for k in n_open:
-		if Game.flags.get("rift_%d" % k, false):
+		var invaded: bool = not main.invasion.is_empty() and int(main.invasion["k"]) == k
+		if Game.flags.get("rift_%d" % k, false) and not invaded:
 			continue
 		var rp: Array = main.regions[k]["rift"]
 		var base := Vector3(rp[0] + 0.5, tile_h(int(rp[0]), int(rp[1])), rp[1] + 0.5)
@@ -1107,6 +1143,9 @@ func _place_camera(_delta: float) -> void:
 
 func _update_lighting() -> void:
 	if indoor:
+		if weather_fx:
+			weather_fx.emitting = false
+			_weather_kind = ""
 		return
 	var dt: float = main.day_time
 	var nt := 0.0
@@ -1139,7 +1178,100 @@ func _update_lighting() -> void:
 		fogd = 0.04
 	elif under in ["n", "p"]:
 		fogd = 0.028
+	var wt: String = main.weather
+	match wt:
+		"nebel":
+			fogd = maxf(fogd, 0.06)
+		"sturm":
+			fogd = maxf(fogd, 0.05)
+			env.fog_light_color = env.fog_light_color.lerp(Color(0.75, 0.8, 0.9), 0.6)
+		"sand":
+			fogd = maxf(fogd, 0.045)
+			env.fog_light_color = env.fog_light_color.lerp(Color(0.75, 0.55, 0.3), 0.7)
+		"regen":
+			fogd = maxf(fogd, 0.026)
+			sun.light_energy *= 0.7
+		"asche":
+			fogd = maxf(fogd, 0.035)
+			env.fog_light_color = env.fog_light_color.lerp(Color(0.25, 0.15, 0.2), 0.6)
+			sun.light_energy *= 0.75
 	env.fog_density = lerpf(env.fog_density, fogd, 0.02)
+	_update_weather_fx(wt)
+
+
+var weather_fx: CPUParticles3D
+var _weather_kind := ""
+
+
+func _update_weather_fx(wt: String) -> void:
+	if weather_fx == null:
+		weather_fx = CPUParticles3D.new()
+		weather_fx.local_coords = false
+		add_child(weather_fx)
+	weather_fx.position = cam_target + (Vector3(-8, 4, 2) if wt in ["sturm", "sand"] else Vector3(0, 7, 2))
+	if wt == _weather_kind:
+		return
+	_weather_kind = wt
+	if wt == "klar" or wt == "nebel":
+		weather_fx.emitting = false
+		return
+	var qm := QuadMesh.new()
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mat.vertex_color_use_as_albedo = true
+	qm.material = mat
+	var p := weather_fx
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(13, 0.5, 10)
+	p.gravity = Vector3.ZERO
+	p.direction = Vector3(0, -1, 0)
+	p.spread = 4.0
+	match wt:
+		"regen":
+			qm.size = Vector2(0.025, 0.45)
+			p.amount = 700
+			p.lifetime = 0.9
+			p.initial_velocity_min = 10.0
+			p.initial_velocity_max = 13.0
+			p.color = Color(0.7, 0.8, 1.0, 0.45)
+		"schnee":
+			qm.size = Vector2(0.08, 0.08)
+			p.amount = 500
+			p.lifetime = 5.0
+			p.initial_velocity_min = 1.3
+			p.initial_velocity_max = 2.0
+			p.spread = 25.0
+			p.color = Color(1, 1, 1, 0.85)
+		"sturm":
+			qm.size = Vector2(0.07, 0.07)
+			p.amount = 1100
+			p.lifetime = 2.2
+			p.direction = Vector3(1, -0.6, 0.2)
+			p.initial_velocity_min = 6.0
+			p.initial_velocity_max = 9.0
+			p.color = Color(1, 1, 1, 0.8)
+		"sand":
+			qm.size = Vector2(0.06, 0.04)
+			p.amount = 900
+			p.lifetime = 2.0
+			p.direction = Vector3(1, -0.25, 0.1)
+			p.initial_velocity_min = 7.0
+			p.initial_velocity_max = 10.0
+			p.color = Color(0.85, 0.65, 0.4, 0.6)
+		"asche":
+			qm.size = Vector2(0.06, 0.06)
+			p.amount = 450
+			p.lifetime = 5.0
+			p.spread = 30.0
+			p.initial_velocity_min = 0.9
+			p.initial_velocity_max = 1.6
+			p.color = Color(0.3, 0.25, 0.3, 0.8)
+	if wt == "sturm" or wt == "sand":
+		p.emission_box_extents = Vector3(13, 4, 10)
+	p.mesh = qm
+	p.emitting = true
 
 
 # ------------------------------------------------------------------ entities

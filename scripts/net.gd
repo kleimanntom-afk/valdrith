@@ -273,7 +273,7 @@ func _process(delta: float) -> void:
 		_world_t -= delta
 		if _world_t <= 0.0:
 			_world_t = 2.0
-			rpc("c_world", int(Game.flags.get("regions_open", 1)), main.day_time)
+			rpc("c_world", int(Game.flags.get("regions_open", 1)), main.day_time, main.weather)
 	else:
 		# monsters the host no longer reports vanish
 		for nid in mirrors.keys():
@@ -343,7 +343,8 @@ func r_equip(id: int, eq: Dictionary) -> void:
 
 
 @rpc("authority", "unreliable_ordered")
-func c_world(regions: int, day: float) -> void:
+func c_world(regions: int, day: float, wt: String) -> void:
+	main.weather = wt
 	if regions != host_regions:
 		host_regions = regions
 		main.update_locks()

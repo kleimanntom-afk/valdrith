@@ -111,6 +111,12 @@ static func slot_kind(id: String) -> String:
 			return "kraeuter"
 		if id in ["trank_klein", "manatrank", "kraft", "schutz"]:
 			return "trank"
+		if id in ["forelle", "aal", "eisfisch", "goldkarpfen", "schattenfisch", "riesenhecht"]:
+			return "fisch"
+		if id in ["bratfisch", "aaleintopf", "eissuppe", "karpfen_gewuerzt", "schattenmahl", "festmahl"]:
+			return "mahl"
+		if id == "angel":
+			return "bogen"
 		if id == "fackel":
 			return "holz"
 		return id
@@ -201,6 +207,17 @@ static func draw_icon(ci: CanvasItem, kind: String, r: Rect2, col: Color) -> voi
 			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(s, -s), c + Vector2(s * 0.3, -s * 0.8), c + Vector2(s * 0.8, -s * 0.3)]), metal)
 			ci.draw_line(c + Vector2(-s, s), c + Vector2(-s * 0.5, s * 0.9), Color.WHITE, 1.2, true)
 			ci.draw_line(c + Vector2(-s, s), c + Vector2(-s * 0.9, s * 0.5), Color.WHITE, 1.2, true)
+		"fisch":
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-s, 0), c + Vector2(-s * 0.2, -s * 0.5), c + Vector2(s * 0.5, -s * 0.2),
+				c + Vector2(s * 0.5, s * 0.2), c + Vector2(-s * 0.2, s * 0.5)]), Color("7ab0d8"))
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(s * 0.45, 0), c + Vector2(s, -s * 0.45), c + Vector2(s, s * 0.45)]), Color("5a8ab0"))
+			ci.draw_circle(c + Vector2(-s * 0.55, -s * 0.08), s * 0.09, Color("1a1a24"))
+		"mahl":
+			ci.draw_arc(c + Vector2(0, s * 0.1), s * 0.85, 0.0, PI, 16, Color("c8b8a0"), s * 0.25, true)
+			ci.draw_line(c + Vector2(-s * 0.95, s * 0.1), c + Vector2(s * 0.95, s * 0.1), Color("c8b8a0"), s * 0.2, true)
+			ci.draw_circle(c + Vector2(0, -s * 0.05), s * 0.45, Color("d89040"))
+			ci.draw_line(c + Vector2(-s * 0.2, -s * 0.5), c + Vector2(-s * 0.1, -s * 1.0), Color(1, 1, 1, 0.5), s * 0.1, true)
+			ci.draw_line(c + Vector2(s * 0.2, -s * 0.5), c + Vector2(s * 0.3, -s * 1.0), Color(1, 1, 1, 0.5), s * 0.1, true)
 		"kraeuter", "pilze":
 			ci.draw_line(c + Vector2(0, s), c + Vector2(0, -s * 0.2), Color("4a8a3a"), 1.5, true)
 			ci.draw_circle(c + Vector2(-s * 0.35, -s * 0.3), s * 0.4, Color("6a8aff") if kind == "kraeuter" else Color("a060d0"))

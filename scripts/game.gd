@@ -5,11 +5,12 @@ signal skill_gained(skill: String, amount: float, value: float)
 signal toast(text: String, color: Color)
 
 const SKILL_ORDER := ["schwert", "bogen", "magie", "parieren", "heilkunde", "zaehigkeit",
-	"handwerk", "schmieden", "holzfaellen", "bergbau"]
+	"handwerk", "schmieden", "holzfaellen", "bergbau", "angeln", "kochen"]
 const SKILL_NAMES := {
 	"schwert": "Schwertkampf", "bogen": "Bogenschießen", "magie": "Magie",
 	"parieren": "Parieren", "heilkunde": "Heilkunde", "zaehigkeit": "Zähigkeit",
 	"handwerk": "Handwerk", "schmieden": "Schmiedekunst", "holzfaellen": "Holzfällen", "bergbau": "Bergbau",
+	"angeln": "Angeln", "kochen": "Kochen",
 }
 const ITEM_NAMES := {
 	"gold": "Gold", "holz": "Holz", "kraeuter": "Kräuter", "erz": "Erz",
@@ -18,14 +19,33 @@ const ITEM_NAMES := {
 	"frostkristall": "Frostkristall", "sonnenstaub": "Sonnenstaub", "giftdruese": "Giftdrüse", "rissglas": "Rissglas",
 	"spinnenseide": "Spinnenseide", "golemkern": "Golemkern", "chitin": "Chitinplatte",
 	"trank_klein": "Kleine Heiltränke", "manatrank": "Manatränke", "kraft": "Stärketränke", "schutz": "Schutztränke", "fackel": "Fackeln",
+	"angel": "Angel", "forelle": "Forelle", "aal": "Moor-Aal", "eisfisch": "Eisfisch", "goldkarpfen": "Goldkarpfen",
+	"schattenfisch": "Schattenfisch", "riesenhecht": "Riesenhecht",
+	"bratfisch": "Gebratene Forelle", "aaleintopf": "Aal-Eintopf", "eissuppe": "Eisfisch-Suppe",
+	"karpfen_gewuerzt": "Gewürzter Goldkarpfen", "schattenmahl": "Schattenfisch-Ragout", "festmahl": "Hecht-Festmahl",
 }
+## Meals: buff key, duration and description. Only one meal works at a time.
+const MEALS := {
+	"bratfisch": ["m_leben", 300.0, "Regeneriert 5 Minuten lang Leben."],
+	"aaleintopf": ["m_kraft", 300.0, "Nahkampf und Bogen +12 %% für 5 Minuten."],
+	"eissuppe": ["m_geist", 300.0, "Zauberkraft +12 %% und Manaregeneration für 5 Minuten."],
+	"karpfen_gewuerzt": ["m_jaeger", 300.0, "Tempo +8 %% und Bogen +10 %% für 5 Minuten."],
+	"schattenmahl": ["m_schatten", 300.0, "Erlittener Schaden -12 %% für 5 Minuten."],
+	"festmahl": ["m_fest", 600.0, "Leben-Regeneration, Schaden +8 %% und Schaden -8 %% für 10 Minuten."],
+}
+const MEAL_NAMES := {"m_leben": "Sattheit", "m_kraft": "Kraftmahl", "m_geist": "Geistmahl", "m_jaeger": "Jägermahl", "m_schatten": "Schattenmahl", "m_fest": "Festmahl"}
+## Fish per biome (the rare Riesenhecht can bite everywhere).
+const FISH := {"meadow": "forelle", "forest": "forelle", "moor": "aal", "snow": "eisfisch", "desert": "goldkarpfen", "shadow": "schattenfisch"}
 ## Consumables that can be used from the inventory: id -> description
 const USABLE := {
 	"trank": "Heilt viel Leben.", "trank_klein": "Heilt etwas Leben.", "manatrank": "Füllt dein Mana auf.",
 	"kraft": "Nahkampf und Bogen +25 %% für 90 Sekunden.", "schutz": "Erlittener Schaden -25 %% für 90 Sekunden.",
 	"fackel": "Erhellt die Umgebung für 3 Minuten (Nacht und Dungeons).",
+	"bratfisch": "Regeneriert 5 Minuten lang Leben.", "aaleintopf": "Nahkampf und Bogen +12 %% für 5 Minuten.",
+	"eissuppe": "Zauberkraft +12 %% und Manaregeneration für 5 Minuten.", "karpfen_gewuerzt": "Tempo +8 %% und Bogen +10 %% für 5 Minuten.",
+	"schattenmahl": "Erlittener Schaden -12 %% für 5 Minuten.", "festmahl": "Leben-Regeneration, Schaden +8 %% und -8 %% erlittener Schaden für 10 Minuten.",
 }
-const STATION_NAMES := {"bench": "Werkbank", "anvil": "Amboss", "brew": "Braufass", "": "Überall"}
+const STATION_NAMES := {"bench": "Werkbank", "anvil": "Amboss", "brew": "Braufass", "fire": "Feuerstelle", "": "Überall"}
 var buffs := {}
 
 ## Crafting tiers: every tier needs the material of a later region's monsters.
@@ -135,6 +155,13 @@ const RECIPES := [
 	{"id": "armbrust:7:donner+falke", "name": "Rissgeschmiedete Donnerarmbrust", "skill": "handwerk", "cost": {"holz": 30, "erz": 12, "rissglas": 6, "essenz": 8}, "min": 85.0},
 	{"id": "trank_klein", "name": "Kleiner Heiltrank", "skill": "heilkunde", "cost": {"kraeuter": 1}, "station": ""},
 	{"id": "fackel", "name": "Fackel", "skill": "handwerk", "cost": {"holz": 1, "felle": 1}, "station": ""},
+	{"id": "angel", "name": "Angel", "skill": "handwerk", "cost": {"holz": 2, "felle": 1}, "station": ""},
+	{"id": "bratfisch", "name": "Gebratene Forelle", "skill": "kochen", "cost": {"forelle": 1}, "station": "fire"},
+	{"id": "aaleintopf", "name": "Aal-Eintopf", "skill": "kochen", "cost": {"aal": 1, "pilze": 1}, "min": 8.0, "station": "fire"},
+	{"id": "eissuppe", "name": "Eisfisch-Suppe", "skill": "kochen", "cost": {"eisfisch": 1, "kraeuter": 1}, "min": 15.0, "station": "fire"},
+	{"id": "karpfen_gewuerzt", "name": "Gewürzter Goldkarpfen", "skill": "kochen", "cost": {"goldkarpfen": 1, "sonnenstaub": 1}, "min": 20.0, "station": "fire"},
+	{"id": "schattenmahl", "name": "Schattenfisch-Ragout", "skill": "kochen", "cost": {"schattenfisch": 1, "kraeuter": 1}, "min": 30.0, "station": "fire"},
+	{"id": "festmahl", "name": "Hecht-Festmahl", "skill": "kochen", "cost": {"riesenhecht": 1, "kraeuter": 2, "pilze": 1}, "min": 25.0, "station": "fire"},
 	{"id": "trank", "name": "Heiltrank brauen", "skill": "heilkunde", "cost": {"kraeuter": 2}, "station": "brew"},
 	{"id": "manatrank", "name": "Manatrank", "skill": "heilkunde", "cost": {"pilze": 2, "kraeuter": 1}, "min": 8.0, "station": "brew"},
 	{"id": "kraft", "name": "Stärketrank", "skill": "heilkunde", "cost": {"giftdruese": 1, "kraeuter": 2}, "min": 15.0, "station": "brew"},
@@ -280,23 +307,31 @@ func gear_stat(stat: String) -> float:
 
 
 func max_hp() -> float:
-	return 40.0 + skills["zaehigkeit"] * 0.6 + gear_stat("hp")
+	return 40.0 + skills["zaehigkeit"] * 0.6 + gear_stat("hp") + 5.0 * Factions.rank("garde")
 
 
 func crit_chance() -> float:
 	return skills["schwert"] / 300.0 + gear_stat("crit")
 
 
+var weather_speed := 1.0
+var weather_bow := 1.0
+
+
 func move_speed() -> float:
-	return 78.0 + gear_stat("speed")
+	return (78.0 + gear_stat("speed")) * weather_speed * (1.08 if buffs.has("m_jaeger") else 1.0)
+
+
+func meal_dmg() -> float:
+	return 1.12 if buffs.has("m_kraft") else (1.08 if buffs.has("m_fest") else 1.0)
 
 
 func max_mana() -> float:
-	return 20.0 + skills["magie"] * 0.4 + gear_stat("mana")
+	return 20.0 + skills["magie"] * 0.4 + gear_stat("mana") + 6.0 * Factions.rank("zirkel")
 
 
 func defense() -> float:
-	return gear_stat("def")
+	return gear_stat("def") + 3.0 * Factions.rank("garde")
 
 
 func block_chance() -> float:
@@ -306,19 +341,19 @@ func block_chance() -> float:
 
 
 func sword_damage() -> float:
-	return (4.0 + skills["schwert"] * 0.14 + weapon_bonus + gear_stat("atk")) * (1.25 if buffs.has("kraft") else 1.0)
+	return (4.0 + skills["schwert"] * 0.14 + weapon_bonus + gear_stat("atk")) * (1.25 if buffs.has("kraft") else 1.0) * meal_dmg()
 
 
 func bow_damage() -> float:
-	return (3.5 + skills["bogen"] * 0.15 + gear_stat("bow")) * (1.25 if buffs.has("kraft") else 1.0)
+	return (3.5 + skills["bogen"] * 0.15 + gear_stat("bow")) * (1.25 if buffs.has("kraft") else 1.0) * (1.0 + 0.04 * Factions.rank("waldhueter")) * weather_bow * meal_dmg() * (1.1 if buffs.has("m_jaeger") else 1.0)
 
 
 func potion_heal() -> float:
-	return 30.0 + skills["heilkunde"] * 0.5
+	return 30.0 + skills["heilkunde"] * 0.5 + 5.0 * Factions.rank("waldhueter")
 
 
 func spell_damage() -> float:
-	return 8.0 + skills["magie"] * 0.18 + gear_stat("spell") * 1.5
+	return (8.0 + skills["magie"] * 0.18 + gear_stat("spell") * 1.5) * (1.0 + 0.04 * Factions.rank("zirkel")) * (1.12 if buffs.has("m_geist") else 1.0)
 
 
 func spell_cost() -> float:
@@ -335,7 +370,7 @@ func armor_reduction() -> float:
 
 
 func damage_taken(d: float) -> float:
-	return d * (1.0 - skills["zaehigkeit"] * 0.003) * (1.0 - armor_reduction()) * (0.75 if buffs.has("schutz") else 1.0) * (0.5 if buffs.has("manaschild") else 1.0)
+	return d * (1.0 - skills["zaehigkeit"] * 0.003) * (1.0 - armor_reduction()) * (0.75 if buffs.has("schutz") else 1.0) * (0.5 if buffs.has("manaschild") else 1.0) * (0.88 if buffs.has("m_schatten") else (0.92 if buffs.has("m_fest") else 1.0))
 
 
 ## Uses a consumable; returns a message.
@@ -355,6 +390,11 @@ func use_item(id: String) -> String:
 			buffs[id] = 90.0
 		"fackel":
 			buffs["fackel"] = 180.0
+		_ when MEALS.has(id):
+			for k in buffs.keys():
+				if str(k).begins_with("m_"):
+					buffs.erase(k)
+			buffs[MEALS[id][0]] = MEALS[id][1]
 		_:
 			return ""
 	inv[id] = int(inv[id]) - 1
@@ -363,11 +403,15 @@ func use_item(id: String) -> String:
 
 
 func tick_buffs(delta: float) -> void:
+	if buffs.has("m_leben") or buffs.has("m_fest"):
+		hp = minf(max_hp(), hp + max_hp() * (0.012 if buffs.has("m_leben") else 0.008) * delta)
+	if buffs.has("m_geist"):
+		mana = minf(max_mana(), mana + 1.5 * delta)
 	for k in buffs.keys():
 		buffs[k] = float(buffs[k]) - delta
 		if buffs[k] <= 0.0:
 			buffs.erase(k)
-			toast.emit("%s lässt nach." % {"kraft": "Der Stärketrank", "schutz": "Der Schutztrank", "fackel": "Die Fackel", "manaschild": "Der Manaschild"}.get(k, k), Color(0.8, 0.8, 0.8))
+			toast.emit("%s lässt nach." % {"kraft": "Der Stärketrank", "schutz": "Der Schutztrank", "fackel": "Die Fackel", "manaschild": "Der Manaschild"}.get(k, MEAL_NAMES.get(k, k)), Color(0.8, 0.8, 0.8))
 
 
 ## Enemy power curve by area level (1..30): roughly how much stronger the player gets.
@@ -440,8 +484,16 @@ func unequip(slot: String) -> void:
 		hp = minf(hp, max_hp())
 
 
+func buy_price(id: String) -> int:
+	return maxi(1, int(Items.price(id) * (1.0 - 0.05 * Factions.rank("liga"))))
+
+
+func sell_price(id: String) -> int:
+	return maxi(1, int(Items.price(id) * 0.4 * (1.0 + 0.05 * Factions.rank("liga"))))
+
+
 func buy(id: String) -> String:
-	var p := Items.price(id)
+	var p := buy_price(id)
 	if int(inv["gold"]) < p:
 		return "Nicht genug Gold."
 	inv["gold"] -= p
@@ -456,7 +508,7 @@ func sell(id: String) -> String:
 	if int(inv.get(id, 0)) <= 0:
 		return ""
 	inv[id] -= 1
-	var g := maxi(1, int(Items.price(id) * 0.4))
+	var g := sell_price(id)
 	inv["gold"] += g
 	return "%s für %d Gold verkauft." % [Items.item_name(id), g]
 
@@ -592,6 +644,16 @@ func craft(id: String) -> String:
 		var na := 3 + int(h / 15.0)
 		inv[id] = int(inv.get(id, 0)) + na
 		return "Du fertigst %d %s." % [na, ARROWS[id][0]]
+	if id == "angel":
+		inv["angel"] = int(inv.get("angel", 0)) + 1
+		return "Du baust eine Angel. Stell dich ans Wasser und drück Aktion."
+	if MEALS.has(id):
+		var ch2 := clampf(0.7 + (h - need) * 0.02, 0.5, 0.98)
+		if randf() < ch2:
+			var nm := 1 + (1 if randf() < h / 120.0 else 0)
+			inv[id] = int(inv.get(id, 0)) + nm
+			return "Lecker! Du kochst %d× %s." % [nm, ITEM_NAMES[id]]
+		return "Angebrannt! (Erfolgschance %d%%)" % roundi(ch2 * 100.0)
 	if id in ["trank_klein", "manatrank", "kraft", "schutz", "fackel"]:
 		var n2 := 1 + (1 if randf() < h / 100.0 else 0)
 		if id == "fackel":
