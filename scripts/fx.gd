@@ -10,6 +10,7 @@ var marks: Array = []
 
 ## Telegraph circle on the ground (danger zone).
 func mark(pos: Vector2, r: float, life: float, col: Color) -> void:
+	Net.share_mark(pos, r, life, col)
 	marks.append({"p": pos, "r": r, "t": 0.0, "life": life, "c": col})
 
 

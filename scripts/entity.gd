@@ -19,9 +19,15 @@ var dot_t := 0.0
 var dot_dps := 0.0
 var dot_tick := 0.0
 var dot_col := Color.WHITE
+## co-op: a client-side copy of a monster that the host simulates
+var mirror := false
+var net_pos := Vector2.ZERO
 
 
 func apply_status(kind: String, power: float) -> void:
+	if mirror:
+		Net.send_status(self, kind, power)
+		return
 	match kind:
 		"frost":
 			slow_t = maxf(slow_t, 2.5)
@@ -53,6 +59,17 @@ func move(v: Vector2) -> bool:
 		else:
 			hit = true
 	return hit
+
+
+## Mirrors glide to the position the host reports.
+func mirror_move(delta: float) -> void:
+	var mv := net_pos - position
+	if mv.length() > 64.0:
+		position = net_pos
+	else:
+		position = position.lerp(net_pos, clampf(delta * 12.0, 0.0, 1.0))
+	if absf(mv.x) > 0.5:
+		flip = mv.x < 0.0
 
 
 func tick_common(delta: float) -> void:

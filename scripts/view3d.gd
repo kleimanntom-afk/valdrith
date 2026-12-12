@@ -1529,6 +1529,11 @@ func _make_proxy(e: Node) -> Dictionary:
 		px["gear_key"] = ""
 		px["body_path"] = "res://assets/chars/Rogue.glb"
 		return px
+	if e is RemotePlayer:
+		var pxr := _humanoid("res://assets/chars/Rogue.glb", 0.55)
+		pxr["gear_key"] = ""
+		pxr["body_path"] = "res://assets/chars/Rogue.glb"
+		return pxr
 	if e is Npc and not e.quest.is_empty():
 		var bodies := ["res://assets/chars/Barbarian.glb", "res://assets/chars/Rogue.glb", "res://assets/chars/Rogue_Hooded.glb", "res://assets/chars/Mage.glb", "res://assets/chars/Knight.glb"]
 		var wq: Dictionary = e.quest
@@ -1795,9 +1800,12 @@ const SHIELD_MODELS := {
 }
 
 
+var _eq: Dictionary = {}
+
+
 func _body_for_gear() -> String:
-	var abase := Items.base_of(str(Game.equip.get("ruestung", "")))
-	var hbase := Items.base_of(str(Game.equip.get("helm", "")))
+	var abase := Items.base_of(str(_eq.get("ruestung", "")))
+	var hbase := Items.base_of(str(_eq.get("helm", "")))
 	if abase == "robe" or hbase in ["knochenkrone"] and abase == "":
 		return "res://assets/chars/Mage.glb"
 	if abase in ["lederwams", "nietenleder"] or (abase == "" and hbase == "kapuze"):
@@ -1850,6 +1858,7 @@ func _tint_mesh(m: MeshInstance3D, tint: Color, emit := 0.0) -> void:
 
 ## Builds a stand-alone 3D figure of the hero with the current gear (inventory preview).
 func make_preview() -> Dictionary:
+	_eq = Game.equip
 	var body := _body_for_gear()
 	var px := _humanoid(body, 1.0)
 	px["body_path"] = body
@@ -1861,8 +1870,9 @@ func make_preview() -> Dictionary:
 	return px
 
 
-func _update_player_gear(px: Dictionary) -> void:
-	var key := str(Game.equip)
+func _update_player_gear(px: Dictionary, eq: Variant = null) -> void:
+	_eq = Game.equip if eq == null else eq
+	var key := str(_eq)
 	if key == px.get("gear_key", ""):
 		return
 	px["gear_key"] = key
@@ -1882,7 +1892,7 @@ func _update_player_gear(px: Dictionary) -> void:
 		px["oneshot"] = 0.0
 		px["flashing"] = false
 	var model: Node3D = px["model"]
-	var hbase := Items.base_of(str(Game.equip.get("helm", "")))
+	var hbase := Items.base_of(str(_eq.get("helm", "")))
 	# hide every built-in prop, then show what is equipped
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
 		var nm := str(mi.name)
@@ -1890,14 +1900,14 @@ func _update_player_gear(px: Dictionary) -> void:
 		if parent_name.begins_with("handslot") or nm in ["Mug", "Throwable"]:
 			mi.visible = false
 		elif nm.contains("Helmet") or nm.contains("Hat"):
-			mi.visible = Game.equip.has("helm") and hbase != "kapuze"
+			mi.visible = _eq.has("helm") and hbase != "kapuze"
 		elif nm.contains("Cape"):
-			mi.visible = Game.equip.has("umhang")
+			mi.visible = _eq.has("umhang")
 	for k in ["weapon_node", "shield_node"]:
 		if px.has(k) and is_instance_valid(px[k]):
 			px[k].queue_free()
 		px.erase(k)
-	var wid := str(Game.equip.get("waffe", "kurzschwert"))
+	var wid := str(_eq.get("waffe", "kurzschwert"))
 	var wdef := Items.def(wid)
 	var wkey := wid if WEAPON_MODELS.has(wid) else Items.base_of(wid)
 	var wm: Array = WEAPON_MODELS.get(wkey, WEAPON_MODELS["langschwert"])
@@ -1925,7 +1935,7 @@ func _update_player_gear(px: Dictionary) -> void:
 		if wtint != Color(1, 1, 1) or glow > 0.0:
 			for m in w.find_children("*", "MeshInstance3D", true, false):
 				_tint_mesh(m, wtint, glow)
-	var sid := str(Game.equip.get("schild", ""))
+	var sid := str(_eq.get("schild", ""))
 	var ls := _slot_node(model, "handslot_l")
 	if sid != "" and ls:
 		var sp: String = SHIELD_MODELS.get(Items.base_of(sid), "res://assets/weapons/shield_spikes.gltf")
@@ -1939,7 +1949,7 @@ func _update_player_gear(px: Dictionary) -> void:
 	# armor colour by material tier (and dark plate for the unique)
 	if body.contains("Rogue"):
 		_rogue_recolor(model)
-	var aid := str(Game.equip.get("ruestung", ""))
+	var aid := str(_eq.get("ruestung", ""))
 	var at := int(Items.def(aid).get("tier", 0))
 	var tint: Color = TIER_TINT[at]
 	if aid == "schattenplatte":
@@ -2033,7 +2043,7 @@ func _update_proxy(px: Dictionary, e: Node, delta: float) -> void:
 		return
 	# facing
 	var face := Vector2.ZERO
-	if e is Player:
+	if e is Player or e is RemotePlayer:
 		face = e.facing
 	elif spd > 4.0:
 		face = moved.normalized()
@@ -2051,7 +2061,7 @@ func _update_proxy(px: Dictionary, e: Node, delta: float) -> void:
 		px["flashing"] = flashing
 		for mi in n.find_children("*", "MeshInstance3D", true, false):
 			(mi as MeshInstance3D).material_overlay = flash_mat if flashing else null
-		if flashing and px["human"] and not (e is Player) and px["oneshot"] <= 0.0:
+		if flashing and px["human"] and not (e is Player) and not (e is RemotePlayer) and px["oneshot"] <= 0.0:
 			_play(px, "Hit_A", true, 1.4)
 	if e is Witch:
 		n.visible = e.alpha > 0.35
@@ -2059,10 +2069,11 @@ func _update_proxy(px: Dictionary, e: Node, delta: float) -> void:
 	if px["human"]:
 		if e is Enemy:
 			n.scale = Vector3.ONE * scale_k
-		if e is Player:
-			_update_player_gear(px)
+		if e is Player or e is RemotePlayer:
+			var geq: Dictionary = Game.equip if e is Player else e.equip
+			_update_player_gear(px, geq)
 			if e.swing_t > px.get("swing", 0.0) + 0.01:
-				var wb := Items.base_of(str(Game.equip.get("waffe", "")))
+				var wb := Items.base_of(str(geq.get("waffe", "")))
 				var atk := "2H_Melee_Attack_Slice" if wb in ["zweihaender", "kriegsaxt"] else ("1H_Melee_Attack_Slice_Diagonal" if randf() < 0.5 else "1H_Melee_Attack_Slice_Horizontal")
 				_play(px, atk, true, 1.8)
 			px["swing"] = e.swing_t
@@ -2122,7 +2133,17 @@ func _update_proxy(px: Dictionary, e: Node, delta: float) -> void:
 func on_action(a: String) -> void:
 	if main.player == null:
 		return
-	var id: int = main.player.get_instance_id()
+	if a != "hurt":
+		Net.share_action(a)
+	_action_on(main.player, a)
+
+
+func on_remote_action(n: Node, a: String) -> void:
+	_action_on(n, a)
+
+
+func _action_on(e: Node, a: String) -> void:
+	var id: int = e.get_instance_id()
 	if not proxies.has(id):
 		return
 	match a:

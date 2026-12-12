@@ -52,7 +52,7 @@ func _process(delta: float) -> void:
 					continue
 				_impact(e)
 				return
-	else:
+	elif team == "enemy":
 		var p: Player = main.player
 		if position.distance_to(p.position + Vector2(0, -3)) < p.radius + 3.0:
 			p.take_damage(dmg, vel)

@@ -1,0 +1,48 @@
+extends "res://tests/progtest.gd"
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	main = get_parent()
+	hud = main.hud
+	Game.new_game()
+	main.load_map("world", "start")
+	go()
+
+func go() -> void:
+	await wait(0.5)
+	await tap(Vector2(240, 135))
+	await wait(0.3)
+	await skip_dialog()
+	Net.my_name = "Tom"
+	Net.host_game()
+	print("HOST status: ", Net.status)
+	var g := 0
+	while Net.peers.is_empty() and g < 200:
+		g += 1
+		await wait(0.1)
+	print("HOST peers: ", Net.peers.keys(), " names ", Net.player_names())
+	await wait(1.0)
+	# spawn enemies near players
+	Game.hp = 9999
+	for i in 4:
+		main.spawn_enemy("slime", main.player.position + Vector2(40 + i * 10, -30), 1, "")
+	await wait(1.0)
+	print("HOST remotes: ", Net.remotes.size(), " enemies ", main.count_enemies())
+	hud.open_menu("options")
+	await wait(0.3)
+	await shot("co_host_options")
+	hud.close_menu()
+	for t in 60:
+		Game.hp = Game.max_hp()
+		await wait(0.1)
+	await shot("co_host_view")
+	print("HOST enemies after: ", main.count_enemies())
+	# go into a house, client should follow
+	main.load_map("haus-236-229", "stairs")
+	await wait(2.0)
+	print("HOST in house, peer map: ", Net.peers.values()[0]["map"] if not Net.peers.is_empty() else "-")
+	await shot("co_host_house")
+	main.load_map("world", "return")
+	await wait(3.0)
+	print("HOST DONE")
+	get_tree().quit()

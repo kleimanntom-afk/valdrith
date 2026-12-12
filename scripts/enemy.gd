@@ -84,6 +84,14 @@ func _process(delta: float) -> void:
 	anim += delta
 	state_t -= delta
 	throw_cd -= delta
+	if mirror:
+		mirror_move(delta)
+		bob = -absf(sin(anim * 9.0)) * 1.2
+		var lp: Player = main.player
+		if position.distance_to(lp.position) < radius + lp.radius + 3.0:
+			lp.take_damage(cfg["dmg"], (lp.position - position).normalized())
+		queue_redraw()
+		return
 	var p: Node2D = main.enemy_target(position)
 	var to_p := p.position - position
 	var d := to_p.length()
@@ -135,13 +143,19 @@ func _process(delta: float) -> void:
 	if d < radius + float(p.get("radius")) + 3.0:
 		if p is Player:
 			(p as Player).take_damage(cfg["dmg"], to_p.normalized())
-		else:
+		elif p is Npc:
 			p.call("take_hit", float(cfg["dmg"]), Vector2.ZERO)
 	queue_redraw()
 
 
 func take_hit(dmg: float, kb: Vector2, crit := false) -> void:
 	if is_queued_for_deletion() or hp <= 0.0:
+		return
+	if mirror:
+		Net.send_hit(self, dmg, kb, crit)
+		flash = 0.15
+		Game.play_sfx("hit")
+		main.fx.text(position + Vector2(0, -14), ("%d!" if crit else "%d") % roundi(dmg), Color("ffe060") if crit else Color.WHITE)
 		return
 	hp -= dmg
 	flash = 0.15
@@ -185,6 +199,7 @@ func die() -> void:
 	if randf() < (0.35 if elite else 0.03):
 		main.spawn_pickup("essenz", 1, position + Vector2(-4, -4))
 	main.on_enemy_killed(self)
+	Net.on_killed(self)
 	queue_free()
 
 

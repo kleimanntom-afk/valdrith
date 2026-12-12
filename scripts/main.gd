@@ -28,6 +28,7 @@ var tile_hits := {}
 
 
 func _ready() -> void:
+	Net.main = self
 	Art.build_atlas()
 	world = World.new()
 	add_child(world)
@@ -163,6 +164,8 @@ func _load_world_data() -> void:
 
 # ------------------------------------------------------------------ regions & rifts
 func regions_open() -> int:
+	if Net.client():
+		return Net.host_regions
 	return int(Game.flags.get("regions_open", 1))
 
 
@@ -229,7 +232,9 @@ func _check_rift(delta: float) -> void:
 				barrier_t = 6.0
 				Game.toast.emit("Ein Rissschleier versperrt den Weg. Ziel: " + current_goal(), Color("c090ff"))
 				break
-	# rift guardians
+	# rift guardians (in co-op the host spawns them)
+	if Net.client():
+		return
 	for rk in regions_open():
 		if Game.flags.get("rift_%d" % rk, false):
 			continue
@@ -472,6 +477,10 @@ func load_map(n: String, spawn: String) -> void:
 		match mc:
 			"@":
 				start = pos
+			"e", "w", "k", "v", "f", "i" when Net.client():
+				pass
+			"A", "B" when Net.client():
+				pass
 			"e", "w", "k", "v", "f", "i":
 				var kind: String = {"e": "slime", "w": "wolf", "k": "skeleton", "v": "bat", "f": "toad", "i": "wisp"}[mc]
 				var variant := ""
@@ -525,6 +534,7 @@ func load_map(n: String, spawn: String) -> void:
 	camera.reset_smoothing()
 	hud.banner(_region_name() if n == "world" else map_title(n))
 	map_loaded.emit()
+	Net.on_map_loaded()
 	Game.save_game()
 
 
@@ -669,6 +679,7 @@ var escort_start_d := 0.0
 var escort_ambush := false
 var bounty_enemy: Node = null
 var wander_t := 0.0
+var _bounty_req_t := -99999
 
 
 func _wq_state(k: int) -> int:
@@ -844,10 +855,86 @@ func _bounty_tile_calc(k: int) -> Vector2i:
 
 ## Who a monster goes after: the escorted NPC when it is closer than the player.
 func enemy_target(pos: Vector2) -> Node2D:
+	var best: Node2D = boss_target(pos)
 	if escort and is_instance_valid(escort) and escort.following:
-		if pos.distance_to(escort.position) < pos.distance_to(player.position) - 10.0:
+		if pos.distance_to(escort.position) < pos.distance_to(best.position) - 10.0:
 			return escort
-	return player
+	return best
+
+
+## Nearest player (local or co-op partner on this map).
+func boss_target(pos: Vector2) -> Node2D:
+	var best: Node2D = player
+	if Net.active and Net.is_host:
+		var bd := pos.distance_to(player.position)
+		for id in Net.remotes:
+			var r: Node2D = Net.remotes[id]
+			if is_instance_valid(r) and pos.distance_to(r.position) < bd:
+				bd = pos.distance_to(r.position)
+				best = r
+	return best
+
+
+## Damage from a monster to a target: partners take damage on their own machine.
+func hurt(p: Node2D, dmg: float, dir: Vector2) -> void:
+	if p is Player:
+		(p as Player).take_damage(dmg, dir)
+
+
+## Area attack (boss slams, meteors): hits the local player and partners.
+func area_hit(pos: Vector2, r: float, dmg: float) -> void:
+	if player.position.distance_to(pos) < r:
+		player.take_damage(dmg, player.position - pos)
+	Net.share_area(pos, r, dmg)
+
+
+## Client: recreate a monster the host reports.
+func make_mirror(row: Array) -> Node:
+	var pos := Vector2(row[1], row[2])
+	var typ := str(row[5])
+	var m: Node = null
+	if typ == "e":
+		var e := spawn_enemy(str(row[6]), pos, int(row[8]), str(row[7]))
+		if bool(row[9]):
+			e.make_elite()
+		e.display_name = str(row[10])
+		e.draw_scale = float(row[11])
+		if int(row[12]) >= 0:
+			e.set_meta("bounty", int(row[12]))
+		m = e
+	else:
+		var b: Node = Witch.new() if typ == "w" else Boss.new()
+		b.main = self
+		b.position = pos
+		var rk := int(row[7])
+		if rk >= 0:
+			var g: Array = Story.GUARDIANS[rk]
+			b.setup_rift(rk, g[0], int(row[8]), g[2])
+			rift_guardian = b
+		elif str(row[6]) != "":
+			b.set_variant(str(row[6]))
+		b.apply_level(int(row[8]))
+		entities.add_child(b)
+		boss = b
+		m = b
+	m.mirror = true
+	m.position = pos
+	m.net_pos = pos
+	return m
+
+
+## Client: follow the host to a map.
+func net_goto(map: String, pos: Vector2) -> void:
+	if map != map_name:
+		if map == "world":
+			load_map("world", "return" if Game.flags.has("return_x") else "start")
+		else:
+			load_map(map, "stairs")
+	player.position = pos + Vector2(14, 10)
+	if world.blocked(player.position, player.radius):
+		player.position = pos
+	camera.position = player.position
+	camera.reset_smoothing()
 
 
 func _wanderer_tick(delta: float) -> void:
@@ -865,6 +952,9 @@ func _wanderer_tick(delta: float) -> void:
 			for i in 3 + k / 10:
 				var f: Array = fam[i % fam.size()]
 				var ang := randf() * TAU
+				if Net.client():
+					Net.request_spawn(f[0], escort.position + Vector2.from_angle(ang) * 110.0, region_level(k), f[1], false, -1, "")
+					continue
 				var e := spawn_enemy(f[0], escort.position + Vector2.from_angle(ang) * 110.0, region_level(k), f[1])
 				e.position = escort.position + Vector2.from_angle(ang) * 110.0
 			Game.toast.emit("Ein Hinterhalt! Beschütze %s!" % escort.display_name, Color("ff9060"))
@@ -886,6 +976,14 @@ func _wanderer_tick(delta: float) -> void:
 			continue
 		var bt := _bounty_tile(k)
 		var bp := Vector2((bt.x + 0.5) * T, (bt.y + 0.5) * T)
+		if bp.distance_to(player.position) < 26.0 * T and Net.client():
+			for mm in get_enemies():
+				if int(mm.get_meta("bounty", -1)) == k:
+					return
+			if Time.get_ticks_msec() - _bounty_req_t > 8000:
+				_bounty_req_t = Time.get_ticks_msec()
+				Net.request_spawn(str(q["target"]), bp, region_level(k) + 2, "riss" if k >= 10 else "", true, k, str(q["boss_name"]))
+			return
 		if bp.distance_to(player.position) < 26.0 * T:
 			var e := spawn_enemy(str(q["target"]), bp, region_level(k) + 2, "riss" if k >= 10 else "")
 			e.make_elite()
@@ -1143,6 +1241,8 @@ func world_level(t: Vector2i) -> int:
 
 
 func _spawner(delta: float) -> void:
+	if Net.client():
+		return
 	spawn_t -= delta
 	if spawn_t > 0.0:
 		return
@@ -1329,6 +1429,8 @@ func spawn_projectile(kind: String, pos: Vector2, vel: Vector2, dmg: float, team
 	if kind == "fireball":
 		p.life = 1.2
 	entities.add_child(p)
+	if Net.active and team != "ghost":
+		Net.share_projectile(kind, pos, vel, team, dmg)
 	return p
 
 
@@ -1469,7 +1571,12 @@ func _check_tile_under_player() -> void:
 				Game.play_sfx("door")
 				load_map("haus-%d-%d" % [front.x, front.y], "stairs")
 				return
-		if wdata["entrances"].has(key):
+		if wdata["entrances"].has(key) and Net.client():
+			trig = true
+			if not on_trigger:
+				on_trigger = true
+				Game.toast.emit("Im Koop führt der Gastgeber die Gruppe in Gewölbe. Du folgst automatisch.", Color("c0d0ff"))
+		elif wdata["entrances"].has(key):
 			trig = true
 			if not on_trigger:
 				on_trigger = true
@@ -1480,6 +1587,11 @@ func _check_tile_under_player() -> void:
 				return
 	elif c == "{":
 		_step_switch(t)
+	elif c == "U" and Net.client() and not map_name.begins_with("haus-"):
+		trig = true
+		if not on_trigger:
+			on_trigger = true
+			Game.toast.emit("Der Gastgeber führt die Gruppe wieder hinaus.", Color("c0d0ff"))
 	elif c == "U":
 		trig = true
 		if not on_trigger:
@@ -1737,6 +1849,10 @@ func shard_collected() -> void:
 func player_died() -> void:
 	Game.hp = Game.max_hp()
 	Game.mana = Game.max_mana()
+	if Net.client():
+		Net.follow_host_after_death()
+		hud.show_dialog("", ["Alles wird schwarz...", "Deine Gefährten ziehen dich aus dem Kampf. Du erwachst bei der Gruppe."])
+		return
 	var lost := int(Game.inv["gold"] / 2)
 	Game.inv["gold"] -= lost
 	load_map("world", "start")

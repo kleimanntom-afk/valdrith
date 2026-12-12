@@ -826,7 +826,7 @@ func _compare_rows(det: Control, id2: String) -> void:
 
 
 func _tab_options(body: Control) -> void:
-	var left := _column(body, "Lautstärke", false)
+	var left := _column(body, "Lautstärke")
 	for bus in Game.VOLUME_BUSES:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 6)
@@ -854,6 +854,7 @@ func _tab_options(body: Control) -> void:
 		row.add_child(sl)
 		row.add_child(pct)
 		left.add_child(row)
+	_coop_section(left)
 	var right := _column(body, "Spiel", false, 170)
 	right.add_child(_button("Spiel speichern", func():
 		Game.save_game()
@@ -869,6 +870,69 @@ func _tab_options(body: Control) -> void:
 			"I: Spezialattacke · O: Spezial wechseln",
 			"E: Aktion · Q: Heiltrank", "Tab / M / Esc: Menü"]:
 		right.add_child(Ui.label(line, 8, Ui.TEXT))
+
+
+var _net_hooked := false
+var coop_addr := ""
+
+
+func _coop_section(col: VBoxContainer) -> void:
+	if not _net_hooked:
+		_net_hooked = true
+		Net.changed.connect(func():
+			if menu and menu_tab == "options":
+				_build_menu())
+	col.add_child(Control.new())
+	col.add_child(Ui.label("Online-Koop (bis zu 4 Spieler)", 10, Ui.GOLD))
+	var r1 := HBoxContainer.new()
+	r1.add_theme_constant_override("separation", 5)
+	r1.add_child(Ui.label("Dein Name", 8))
+	var name_in := LineEdit.new()
+	name_in.text = Net.my_name
+	name_in.max_length = 16
+	name_in.custom_minimum_size = Vector2(110, 16)
+	name_in.add_theme_font_size_override("font_size", 8)
+	name_in.text_changed.connect(func(t: String):
+		Net.my_name = t if t.strip_edges() != "" else "Held"
+		Game.flags["net_name"] = Net.my_name)
+	r1.add_child(name_in)
+	col.add_child(r1)
+	if not Net.active:
+		var r2 := HBoxContainer.new()
+		r2.add_theme_constant_override("separation", 5)
+		r2.add_child(_button("Spiel hosten", func():
+			Net.host_game()
+			_build_menu()))
+		var ip_in := LineEdit.new()
+		ip_in.placeholder_text = "IP des Gastgebers"
+		ip_in.text = coop_addr if coop_addr != "" else str(Game.flags.get("net_last_ip", ""))
+		ip_in.custom_minimum_size = Vector2(100, 16)
+		ip_in.add_theme_font_size_override("font_size", 8)
+		ip_in.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ip_in.text_changed.connect(func(t: String): coop_addr = t)
+		r2.add_child(ip_in)
+		r2.add_child(_button("Beitreten", func():
+			var a: String = ip_in.text
+			Game.flags["net_last_ip"] = a
+			Net.join_game(a)
+			_build_menu()))
+		col.add_child(r2)
+	else:
+		col.add_child(Ui.label("Gruppe: " + ", ".join(Net.player_names()), 8, Color("80e0ff")))
+		if Net.is_host and Net.host_ips != "":
+			var ipl := Ui.label(Net.host_ips, 8, Ui.TEXT)
+			ipl.autowrap_mode = TextServer.AUTOWRAP_WORD
+			col.add_child(ipl)
+		col.add_child(_button("Koop verlassen", func():
+			Net.leave_game()
+			_build_menu()))
+	if Net.status != "":
+		var st := Ui.label(Net.status, 8, Color("c0ffc0"))
+		st.autowrap_mode = TextServer.AUTOWRAP_WORD
+		col.add_child(st)
+	var hint := Ui.label("Jeder behält seinen eigenen Helden, Beute und Spielstand. Der Gastgeber bestimmt die Welt und führt die Gruppe in Gewölbe.", 7, Ui.TEXT_DIM)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD
+	col.add_child(hint)
 
 
 func _tab_quest(body: Control) -> void:

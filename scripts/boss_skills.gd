@@ -46,7 +46,7 @@ static func run(b: Node, name: String) -> float:
 
 static func _ground_slam(b: Node) -> void:
 	var main: Node = b.main
-	var target: Vector2 = main.player.position
+	var target: Vector2 = main.boss_target(b.position).position
 	main.fx.mark(target, 30.0, 0.7, Color(1.0, 0.4, 0.2))
 	Game.play_sfx("roar", 0.2)
 	await b.get_tree().create_timer(0.7).timeout
@@ -55,15 +55,14 @@ static func _ground_slam(b: Node) -> void:
 	Game.play_sfx("explode", 0.1)
 	main.shake(5.0)
 	main.fx.ring(target, 30.0, Color("ffa060"), 30)
-	if main.player.position.distance_to(target) < 32.0:
-		main.player.take_damage(11.0 * b.dmg_mult, main.player.position - target)
+	main.area_hit(target, 32.0, 11.0 * b.dmg_mult)
 	for i in 8:
 		main.spawn_projectile("bone", target, Vector2.from_angle(TAU * i / 8.0) * 90.0, 5.0 * b.dmg_mult, "enemy", "")
 
 
 static func _leap(b: Node) -> void:
 	var main: Node = b.main
-	var target: Vector2 = main.player.position
+	var target: Vector2 = main.boss_target(b.position).position
 	main.fx.mark(target, 24.0, 0.6, Color(1.0, 0.2, 0.2))
 	b.bob = -14.0
 	await b.get_tree().create_timer(0.6).timeout
@@ -75,8 +74,7 @@ static func _leap(b: Node) -> void:
 	Game.play_sfx("explode", 0.0)
 	main.shake(6.0)
 	main.fx.ring(target, 26.0, Color("e0d0c0"), 26)
-	if main.player.position.distance_to(target) < 28.0:
-		main.player.take_damage(13.0 * b.dmg_mult, main.player.position - target)
+	main.area_hit(target, 28.0, 13.0 * b.dmg_mult)
 
 
 static func _spiral(b: Node) -> void:
@@ -98,7 +96,7 @@ static func _meteor(b: Node) -> void:
 	var spots := []
 	var n := 4 if b.phase < 2 else 6
 	for i in n:
-		var p: Vector2 = main.player.position + (Vector2.ZERO if i == 0 else Vector2.from_angle(randf() * TAU) * randf_range(18.0, 60.0))
+		var p: Vector2 = main.boss_target(b.position).position + (Vector2.ZERO if i == 0 else Vector2.from_angle(randf() * TAU) * randf_range(18.0, 60.0))
 		spots.append(p)
 		main.fx.mark(p, 18.0, 0.9, Color(1.0, 0.55, 0.1))
 	Game.play_sfx("fireball", 0.2)
@@ -109,8 +107,7 @@ static func _meteor(b: Node) -> void:
 		Game.play_sfx("explode", 0.2)
 		main.fx.burst(p, Color("ff8a30"), 18)
 		main.shake(2.0)
-		if main.player.position.distance_to(p) < 20.0:
-			main.player.take_damage(10.0 * b.dmg_mult, main.player.position - p)
+		main.area_hit(p, 20.0, 10.0 * b.dmg_mult)
 		await b.get_tree().create_timer(0.08).timeout
 
 

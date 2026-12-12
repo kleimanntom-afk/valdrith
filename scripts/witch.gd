@@ -83,7 +83,14 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	tick_common(delta)
 	anim += delta
-	var p: Player = main.player
+	if mirror:
+		mirror_move(delta)
+		var lp: Player = main.player
+		if active and position.distance_to(lp.position) < radius + lp.radius + 4.0:
+			lp.take_damage(8.0 * dmg_mult, (lp.position - position).normalized())
+		queue_redraw()
+		return
+	var p: Node2D = main.boss_target(position)
 	var to_p := p.position - position
 	var d := to_p.length()
 	if not active:
@@ -119,8 +126,8 @@ func _process(delta: float) -> void:
 				mode = "float"
 				mode_t = 1.8 if phase == 1 else 1.2
 	flip = to_p.x < 0.0
-	if alpha > 0.5 and d < radius + p.radius + 3.0:
-		p.take_damage(8.0 * dmg_mult, to_p.normalized())
+	if alpha > 0.5 and d < radius + float(p.get("radius")) + 3.0:
+		main.hurt(p, 8.0 * dmg_mult, to_p.normalized())
 	queue_redraw()
 
 
@@ -146,7 +153,7 @@ func _pick_attack() -> void:
 		return
 	mode = "cast"
 	mode_t = 0.6
-	var p: Player = main.player
+	var p: Node2D = main.boss_target(position)
 	var base := (p.position - position).angle()
 	var n := 3 if phase == 1 else 5
 	for i in n:
@@ -177,7 +184,7 @@ func _do_attack(a: String) -> void:
 		"fan":
 			mode = "cast"
 			mode_t = 0.6
-			var p: Player = main.player
+			var p: Node2D = main.boss_target(position)
 			var base := (p.position - position).angle()
 			var n := 3 if phase == 1 else 5
 			for i in n:
@@ -190,7 +197,7 @@ func _do_attack(a: String) -> void:
 
 
 func _reappear() -> void:
-	var p: Player = main.player
+	var p: Node2D = main.boss_target(position)
 	for i in 20:
 		var cand := p.position + Vector2.from_angle(randf() * TAU) * randf_range(55.0, 100.0)
 		if not main.world.blocked(cand, radius + 2.0):
@@ -210,6 +217,12 @@ func _ring() -> void:
 
 func take_hit(dmg: float, kb: Vector2, crit := false) -> void:
 	if is_queued_for_deletion() or hp <= 0.0:
+		return
+	if mirror:
+		Net.send_hit(self, dmg, kb, crit)
+		flash = 0.12
+		Game.play_sfx("hit")
+		main.fx.text(position + Vector2(0, -30), ("%d!" if crit else "%d") % roundi(dmg), Color("ffe060") if crit else Color.WHITE)
 		return
 	if alpha < 0.5:
 		return
@@ -237,6 +250,7 @@ func take_hit(dmg: float, kb: Vector2, crit := false) -> void:
 
 
 func die() -> void:
+	Net.on_killed(self)
 	Game.play_sfx("explode")
 	main.shake(8.0)
 	for i in 4:

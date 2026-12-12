@@ -85,6 +85,14 @@ func _draw() -> void:
 			draw_rect(Rect2(sp4.x - 2, y - 6, 4, 6), Color("ffe060"))
 			draw_rect(Rect2(sp4.x - 0.5, y - 5, 1, 2.5), Color("1a1424"))
 			draw_rect(Rect2(sp4.x - 0.5, y - 1.8, 1, 1), Color("1a1424"))
+		if e is RemotePlayer:
+			var spr := view.to_screen(e.position, 1.9)
+			var nmr: String = e.pname
+			var wr := font.get_string_size(nmr, HORIZONTAL_ALIGNMENT_LEFT, -1, 7).x
+			draw_string_outline(font, spr + Vector2(-wr / 2, -8), nmr, HORIZONTAL_ALIGNMENT_LEFT, -1, 7, 2, Color(0, 0, 0, 0.8))
+			draw_string(font, spr + Vector2(-wr / 2, -8), nmr, HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color("80e0ff"))
+			draw_rect(Rect2(spr.x - 11, spr.y - 5, 22, 3), Color(0, 0, 0, 0.65))
+			draw_rect(Rect2(spr.x - 10.5, spr.y - 4.5, 21.0 * clampf(e.hp_ratio, 0.0, 1.0), 2), Color("60e070"))
 		if e is Npc and e.region_k >= 0:
 			var spw := view.to_screen(e.position, 1.75)
 			var stw := int(Game.flags.get("wq_%d" % e.region_k, 0))
