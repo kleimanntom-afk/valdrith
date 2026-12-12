@@ -146,3 +146,58 @@ static func quests(k: int, reg: Dictionary, dungeon: Array) -> Array:
 			"text": "Die Waldhüter melden eine Bestie in %s. Besiege %d Elite-Gegner dort." % [reg["name"], 1 + k / 12],
 			"gold": 30 * lvl, "skill": ["parieren", "zaehigkeit"][k % 2], "xp": 2.0 + lvl * 0.05, "item": true})
 	return out
+
+
+## ------------------------------------------------------------------ wandering NPCs
+## One per region: [name, model, tint]. Model index into Npc.WANDER_BODIES.
+const WANDERERS := [
+	["Hirtin Wiebke", 1, Color(1.0, 0.9, 0.75)], ["Pilger Anselm", 3, Color(0.9, 0.85, 0.7)], ["Bäuerin Grete", 1, Color(1.0, 0.85, 0.65)],
+	["Kräuterfrau Ilse", 2, Color(0.8, 1.0, 0.75)], ["Torfstecher Jost", 0, Color(0.75, 0.7, 0.6)], ["Novizin Liesel", 3, Color(0.85, 0.8, 1.0)],
+	["Kartograf Edrik", 1, Color(1.0, 0.95, 0.8)], ["Waldläuferin Svea", 2, Color(0.75, 0.95, 0.7)], ["Spielmann Fiete", 1, Color(1.0, 0.75, 0.75)],
+	["Köhler Bruno", 0, Color(0.6, 0.55, 0.5)], ["Pelzhändler Ragnar", 0, Color(0.85, 0.9, 1.0)], ["Eisfischerin Tove", 2, Color(0.8, 0.9, 1.1)],
+	["Bergführer Halvar", 4, Color(0.9, 0.95, 1.05)], ["Gardistin Brann", 4, Color(0.95, 0.95, 1.0)], ["Runenleser Oddvar", 3, Color(0.75, 0.85, 1.1)],
+	["Froschfänger Mats", 1, Color(0.8, 0.9, 0.7)], ["Winzerin Rosa", 1, Color(1.05, 0.85, 0.8)], ["Steinmetz Gerold", 0, Color(0.8, 0.8, 0.8)],
+	["Heilerin Almut", 3, Color(1.0, 1.0, 0.9)], ["Imker Detlef", 1, Color(1.1, 1.0, 0.6)], ["Wurzelhexe Morla", 2, Color(0.6, 0.8, 0.55)],
+	["Karawanenführer Sadik", 1, Color(1.1, 0.95, 0.7)], ["Sternendeuterin Nailah", 3, Color(1.0, 0.9, 1.1)], ["Söldner Varek", 4, Color(0.9, 0.8, 0.7)],
+	["Archäologin Fenja", 2, Color(1.05, 0.95, 0.75)], ["Salzsieder Kasim", 1, Color(1.1, 1.0, 0.85)], ["Ordensritter Leomar", 4, Color(1.0, 1.0, 1.1)],
+	["Kristallsucher Yorr", 0, Color(0.75, 0.85, 1.15)], ["Sturmrufer Eskil", 3, Color(0.85, 0.9, 1.15)], ["Abtrünnige Sera", 2, Color(0.7, 0.6, 0.9)],
+]
+const KIND_ONE := {"slime": "Schleimer", "wolf": "Graufang", "bat": "Nachtflügel", "skeleton": "Knochenmann", "toad": "Sumpfmaul", "wisp": "Irrschein",
+	"spider": "Spinnmutter", "golem": "Felsenherz", "scorpion": "Glutstachel", "bear": "Pranke", "shade": "Schemen"}
+const BOUNTY_TITLES := ["der Schlächter", "die Bestie", "der Graue", "die Alte", "der Unhold", "die Plage", "der Wilde", "der Verfluchte"]
+
+
+## The wanderer quest of region k. type: fetch / escort / bounty.
+static func wanderer_quest(k: int, reg: Dictionary) -> Dictionary:
+	var w: Array = WANDERERS[k % WANDERERS.size()]
+	var lvl := int(reg["level"])
+	var biome: String = reg["biome"]
+	var q := {"name": w[0], "body": w[1], "tint": w[2], "gold": 40 * lvl + 40, "xp": 2.5 + lvl * 0.08, "lvl": lvl}
+	match k % 3:
+		0:
+			var goods: Array = BIOME_GOODS.get(biome, BIOME_GOODS["meadow"])
+			var g: Array = goods[(k + 1) % goods.size()]
+			var n := 3 + k / 5
+			if g[0] in ["essenz", "rissglas", "golemkern"]:
+				n = 1 + k / 12
+			q.merge({"type": "fetch", "target": g[0], "n": n, "skill": g[1],
+				"title": "%s: %d %s" % [w[0], n, GOOD_NAMES[g[0]]],
+				"ask": ["Bitte, ich brauche dringend %d %s. Ohne sie überstehe ich die nächsten Tage nicht." % [n, GOOD_NAMES[g[0]]],
+					"Bring sie mir, und ich zahle dich gut. Ich warte hier."],
+				"thanks": "Du bist ein Segen! Nimm das, du hast es dir verdient."})
+		1:
+			q.merge({"type": "escort", "skill": COMBAT[k % 3],
+				"title": "Eskorte: %s" % w[0],
+				"ask": ["Die Wege sind voller Bestien, seit der Riss aufgebrochen ist. Allein komme ich nicht durch.",
+					"Begleite mich bis zum Ziel. Bleib in meiner Nähe und halte mir die Biester vom Leib!"],
+				"thanks": "Wir haben es geschafft! Ohne dich wäre ich jetzt Wolfsfutter. Hier, dein Lohn."})
+		_:
+			var fam := region_monsters(k, biome)
+			var kind: String = fam[(k / 3) % fam.size()][0]
+			var bname := "%s %s" % [KIND_ONE.get(kind, "Biest"), BOUNTY_TITLES[k % BOUNTY_TITLES.size()]]
+			q.merge({"type": "bounty", "target": kind, "boss_name": bname, "skill": COMBAT[(k + 1) % 3],
+				"title": "Kopfgeld: %s" % bname,
+				"ask": ["Ein Ungeheuer streift hier umher, man nennt es %s. Es hat schon drei Reisende gerissen." % bname,
+					"Es haust nicht weit von hier. Erlege es, und das Kopfgeld gehört dir."],
+				"thanks": "Es ist tot? Endlich können wir wieder ruhig schlafen! Hier ist das Kopfgeld."})
+	return q

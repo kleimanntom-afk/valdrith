@@ -57,6 +57,7 @@ const THEMES := {
 	"bog": {"floor": Color(0.22, 0.27, 0.2), "wall": Color(0.25, 0.32, 0.25), "amb": Color(0.3, 0.45, 0.35), "fog": Color(0.04, 0.08, 0.06)},
 	"ice": {"floor": Color(0.36, 0.42, 0.5), "wall": Color(0.5, 0.6, 0.72), "amb": Color(0.4, 0.5, 0.7), "fog": Color(0.08, 0.1, 0.15)},
 	"sand": {"floor": Color(0.38, 0.31, 0.21), "wall": Color(0.5, 0.42, 0.3), "amb": Color(0.55, 0.45, 0.32), "fog": Color(0.1, 0.07, 0.04)},
+	"house": {"floor": Color(0.42, 0.3, 0.2), "wall": Color(0.55, 0.45, 0.36), "amb": Color(0.62, 0.5, 0.4), "fog": Color(0.09, 0.06, 0.04)},
 }
 
 const GROUND := {
@@ -88,6 +89,7 @@ const PROPS := {
 	"reeds": ["res://assets/nature/waterplant_A.gltf", 4.0, Color(0.7, 0.8, 0.5)],
 	"fence": ["res://assets/buildings/fence_wood_straight.gltf", 0.9, Color(0.8, 0.7, 0.6)],
 	"bench": ["res://assets/dungeon/table_medium_decorated_A.gltf.glb", 0.3, Color(1, 1, 1)],
+	"brew": ["res://assets/dungeon/barrel_large_decorated.gltf.glb", 0.42, Color(1, 1, 1)],
 	"pillar": ["res://assets/dungeon/pillar.gltf.glb", 0.45, Color(1, 1, 1)],
 	"chest": ["res://assets/dungeon/chest.glb", 0.42, Color(1, 1, 1)],
 	"chest_gold": ["res://assets/dungeon/chest_gold.glb", 0.42, Color(1, 1, 1)],
@@ -96,6 +98,12 @@ const PROPS := {
 	"torch_m": ["res://assets/dungeon/torch_mounted.gltf.glb", 0.6, Color(1, 1, 1)],
 	"stairs": ["res://assets/dungeon/stairs.gltf.glb", 0.2, Color(1, 1, 1)],
 	"gravestone": ["res://assets/halloween/gravestone.gltf", 0.8, Color(1, 1, 1)],
+	"bed": ["res://assets/dungeon/bed_decorated.gltf.glb", 0.42, Color(1, 1, 1)],
+	"keg": ["res://assets/dungeon/keg_decorated.gltf.glb", 0.42, Color(1, 1, 1)],
+	"table": ["res://assets/dungeon/table_medium_tablecloth_decorated_B.gltf.glb", 0.4, Color(1, 1, 1)],
+	"shelf": ["res://assets/dungeon/shelf_small_candles.gltf.glb", 0.42, Color(1, 1, 1)],
+	"stool": ["res://assets/dungeon/stool.gltf.glb", 0.42, Color(1, 1, 1)],
+	"bottles": ["res://assets/dungeon/bottle_A_labeled_green.gltf.glb", 0.42, Color(1, 1, 1)],
 }
 
 
@@ -366,6 +374,22 @@ func _proc_lib(key: String) -> Array:
 			bm.size = Vector3(1, 1.7, 1)
 			bm.material = mats["wall"]
 			return [[bm, Transform3D(Basis(), Vector3(0, 0.85, 0))]]
+		"anvil":
+			var iron := _std(Color(0.22, 0.22, 0.25))
+			var top := BoxMesh.new()
+			top.size = Vector3(0.75, 0.16, 0.3)
+			top.material = iron
+			var horn := PrismMesh.new()
+			horn.size = Vector3(0.3, 0.16, 0.24)
+			horn.material = iron
+			var waist := BoxMesh.new()
+			waist.size = Vector3(0.28, 0.3, 0.2)
+			waist.material = iron
+			var block := BoxMesh.new()
+			block.size = Vector3(0.6, 0.22, 0.5)
+			block.material = _std(Color(0.35, 0.24, 0.15))
+			return [[block, Transform3D(Basis(), Vector3(0, 0.11, 0))], [waist, Transform3D(Basis(), Vector3(0, 0.37, 0))],
+				[top, Transform3D(Basis(), Vector3(0, 0.6, 0))], [horn, Transform3D(Basis(Vector3.FORWARD, -PI / 2), Vector3(0.52, 0.6, 0))]]
 		"runegate":
 			var bars := BoxMesh.new()
 			bars.size = Vector3(0.12, 1.7, 0.12)
@@ -691,11 +715,27 @@ func _tile_props(x: int, y: int, groups: Dictionary) -> void:
 			"}":
 				_add(groups, "switch_on", Transform3D(Basis(), base))
 			"U":
+				if theme == "house":
+					return
 				_add(groups, "stairs", Transform3D(Basis(Vector3.UP, PI), base + Vector3(0, 0, 0.4)))
+			"z":
+				_add(groups, "bed", Transform3D(Basis(), base + Vector3(0, 0, 0.3)))
+			"J":
+				_add(groups, "keg", Transform3D(Basis(Vector3.UP, rot), base))
+			"8":
+				_add(groups, "table", Transform3D(Basis(), base + Vector3(0.5, 0, 0)))
+			"9":
+				_add(groups, "shelf", Transform3D(Basis(), base + Vector3(0, 0, -0.3)))
+			"W":
+				_add(groups, "bench", Transform3D(Basis(), base))
+			"&":
+				_add(groups, "anvil", Transform3D(Basis(Vector3.UP, 0.3), base))
+			"$":
+				_add(groups, "brew", Transform3D(Basis(), base))
 			"g":
 				_add(groups, "bones" if hs % 2 == 0 else "skull", Transform3D(b, base + jitter))
 			"_":
-				if hs % 41 == 0:
+				if hs % 41 == 0 and theme != "house":
 					_add(groups, "bones", Transform3D(b, base + jitter))
 		return
 	match c:
@@ -734,6 +774,10 @@ func _tile_props(x: int, y: int, groups: Dictionary) -> void:
 			_add(groups, "plank", Transform3D(Basis(Vector3.UP, 0.0 if vert else PI / 2), Vector3(cx, 0.0, cz)))
 		"W":
 			_add(groups, "bench", Transform3D(Basis(), base))
+		"&":
+			_add(groups, "anvil", Transform3D(Basis(Vector3.UP, 0.3), base))
+		"$":
+			_add(groups, "brew", Transform3D(Basis(), base))
 		".", ",":
 			if hs % 3 == 0:
 				_add(groups, "grass", Transform3D(b, base + jitter * 2.0))
@@ -799,13 +843,18 @@ func on_map_loaded() -> void:
 
 func _build_statics() -> void:
 	if indoor:
+		if theme == "house":
+			_light(Vector3(world.w / 2.0, 2.2, world.h / 2.0), Color(1.0, 0.75, 0.45), 2.2, 9.0)
 		for y in world.h:
 			for x in world.w:
 				var c := world.get_c(x, y)
 				if c == "t":
 					_light(Vector3(x + 0.5, 1.4, y + 1.2), Color(1.0, 0.55, 0.22), 3.0, 6.0)
 				elif c == "U":
-					_light(Vector3(x + 0.5, 1.2, y + 0.5), Color(0.6, 0.75, 1.0), 1.5, 4.0)
+					if theme == "house":
+						_light(Vector3(x + 0.5, 1.2, y + 0.2), Color(1.0, 0.85, 0.6), 1.5, 4.0)
+					else:
+						_light(Vector3(x + 0.5, 1.2, y + 0.5), Color(0.6, 0.75, 1.0), 1.5, 4.0)
 		return
 	var wd: Dictionary = main.wdata
 	for key in wd["entrances"]:
@@ -1480,6 +1529,12 @@ func _make_proxy(e: Node) -> Dictionary:
 		px["gear_key"] = ""
 		px["body_path"] = "res://assets/chars/Rogue.glb"
 		return px
+	if e is Npc and not e.quest.is_empty():
+		var bodies := ["res://assets/chars/Barbarian.glb", "res://assets/chars/Rogue.glb", "res://assets/chars/Rogue_Hooded.glb", "res://assets/chars/Mage.glb", "res://assets/chars/Knight.glb"]
+		var wq: Dictionary = e.quest
+		var pxw := _humanoid(bodies[int(wq["body"]) % bodies.size()], 0.55, wq["tint"])
+		_hide_npc_weapons(pxw["model"], "wanderer")
+		return pxw
 	if e is Npc:
 		var id: String = e.npc_id
 		var defs := {
@@ -1528,7 +1583,7 @@ func _make_proxy(e: Node) -> Dictionary:
 			px3 = _humanoid("res://assets/chars/Knight.glb", 1.0, Color(0.6, 0.8, 1.3))
 			_hide_meshes(px3["model"], ["1H_Sword", "1H_Sword_Offhand", "Badge_Shield", "Rectangle_Shield", "Round_Shield", "Spike_Shield"])
 		elif v == "schatten":
-			px3 = _humanoid("res://assets/skel/Skeleton_Warrior.glb", 1.15, Color(0.5, 0.4, 0.75))
+			px3 = _humanoid("res://assets/skel/Skeleton_Warrior.glb", 1.55, Color(0.5, 0.4, 0.75))
 			_attach(px3["model"], "res://assets/skel/Skeleton_Axe.gltf")
 		else:
 			px3 = _humanoid("res://assets/skel/Skeleton_Mage.glb", 1.0, Color(0.9, 0.85, 1.0))
@@ -1616,7 +1671,7 @@ func _projectile_proxy(kind: String) -> Dictionary:
 			b.scale = Vector3.ONE * 1.2
 			body.add_child(b)
 		_:
-			var col: Color = {"fireball": Color(1.0, 0.5, 0.15), "poison": Color(0.5, 1.0, 0.3), "orb": Color(0.5, 0.9, 1.0)}.get(kind, Color.WHITE)
+			var col: Color = {"fireball": Color(1.0, 0.5, 0.15), "poison": Color(0.5, 1.0, 0.3), "orb": Color(0.5, 0.9, 1.0), "ice": Color(0.7, 0.95, 1.0)}.get(kind, Color.WHITE)
 			var m := MeshInstance3D.new()
 			var sm := SphereMesh.new()
 			sm.radius = 0.14 if kind == "fireball" else 0.1
@@ -1793,6 +1848,19 @@ func _tint_mesh(m: MeshInstance3D, tint: Color, emit := 0.0) -> void:
 		m.material_override = md
 
 
+## Builds a stand-alone 3D figure of the hero with the current gear (inventory preview).
+func make_preview() -> Dictionary:
+	var body := _body_for_gear()
+	var px := _humanoid(body, 1.0)
+	px["body_path"] = body
+	px["gear_key"] = ""
+	_update_player_gear(px)
+	var m: Node3D = px["model"]
+	m.scale = Vector3.ONE
+	_play(px, "Idle", false)
+	return px
+
+
 func _update_player_gear(px: Dictionary) -> void:
 	var key := str(Game.equip)
 	if key == px.get("gear_key", ""):
@@ -1804,7 +1872,7 @@ func _update_player_gear(px: Dictionary) -> void:
 		var old: Node3D = px["model"]
 		old.queue_free()
 		var n := _inst(body)
-		n.scale = Vector3.ONE * 0.55
+		n.scale = old.scale
 		px["node"].add_child(n)
 		px["model"] = n
 		px["ap"] = _find_ap(n)
@@ -1851,6 +1919,9 @@ func _update_player_gear(px: Dictionary) -> void:
 		if wdef.has("proc"):
 			wtint = PROC_TINT.get(str(wdef["proc"]), wtint)
 			glow = 1.4
+		if wdef.get("legendary", false):
+			wtint = Color(1.5, 0.55, 0.5)
+			glow = 1.1
 		if wtint != Color(1, 1, 1) or glow > 0.0:
 			for m in w.find_children("*", "MeshInstance3D", true, false):
 				_tint_mesh(m, wtint, glow)
@@ -2061,6 +2132,12 @@ func on_action(a: String) -> void:
 			_play(proxies[id], "Spellcast_Shoot", true, 1.6)
 		"drink":
 			_play(proxies[id], "Use_Item", true, 1.5)
+		"spin":
+			_play(proxies[id], "2H_Melee_Attack_Spin", true, 1.8)
+		"dash":
+			_play(proxies[id], "Dodge_Forward", true, 1.6)
+		"heavy":
+			_play(proxies[id], "2H_Melee_Attack_Chop", true, 1.4)
 		"hurt":
 			if proxies[id]["oneshot"] <= 0.0:
 				_play(proxies[id], "Hit_A", true, 1.6)

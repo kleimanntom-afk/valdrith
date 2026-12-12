@@ -88,7 +88,25 @@ const UNIQUES := {
 	"herz_der_erstgeborenen": {"name": "Herz der Erstgeborenen", "slot": "amulett", "spell": 24, "mana": 60, "regen": 3.0, "hp": 40, "price": 5000, "minlvl": 24},
 }
 
-const RARITY_COLORS := [Color("e8e8e8"), Color("70a8ff"), Color("ffd860"), Color("ff9a3a")]
+## Legendary items (red): only bosses and rift guardians can drop them, by chance.
+## Id "leg:<key>:<level>": stats grow with the level of the boss that dropped it.
+const LEGENDARIES := {
+	"sonnenbrecher": {"name": "Sonnenbrecher", "base": "zweihaender", "mult": 1.7, "extra": {"crit": 0.08, "proc": "feuersturm", "chance": 0.18, "hp": 12}},
+	"klinge_des_tempus": {"name": "Klinge des Tempus", "base": "saebel", "mult": 1.8, "extra": {"speed": 14, "crit": 0.12, "proc": "kettenblitz", "chance": 0.3}},
+	"umbras_kuss": {"name": "Umbras Kuss", "base": "dolch", "mult": 2.2, "extra": {"crit": 0.2, "speed": 8, "proc": "frostlanze", "chance": 0.35}},
+	"aetherstab": {"name": "Ätherstab des Zirkels", "base": "zauberstab", "mult": 1.8, "extra": {"mana": 30, "regen": 3.0, "proc": "kettenblitz", "chance": 0.4}},
+	"gaias_sehne": {"name": "Gaias Sehne", "base": "kompositbogen", "mult": 1.75, "extra": {"speed": 8, "crit": 0.1, "proc": "frostlanze", "chance": 0.35}},
+	"sternenfall": {"name": "Sternenfall", "base": "langbogen", "mult": 1.8, "extra": {"crit": 0.08, "proc": "feuerball", "chance": 0.55, "spell": 6}},
+	"ferrums_bollwerk": {"name": "Ferrums Bollwerk", "base": "plattenruestung", "mult": 1.7, "extra": {"hp": 50, "regen": 1.5, "speed": 4}},
+	"mantel_der_leere": {"name": "Mantel der Leere", "base": "robe", "mult": 2.0, "extra": {"mana": 50, "spell": 10, "hp": 25, "speed": 6}},
+	"krone_der_waechter": {"name": "Krone der Wächter", "base": "visierhelm", "mult": 1.8, "extra": {"hp": 30, "spell": 6, "regen": 1.5}},
+	"wall_von_hollerbrunn": {"name": "Wall von Hollerbrunn", "base": "turmschild", "mult": 1.7, "extra": {"block": 0.12, "hp": 35}},
+	"solis_herz": {"name": "Solis' Herz", "base": "", "slot": "amulett", "stats": {"hp": 3.0, "spell": 1.4, "mana": 2.0, "atk": 0.8}, "extra": {"regen": 2.5}},
+	"ring_der_ersten_flamme": {"name": "Ring der ersten Flamme", "base": "", "slot": "ring", "stats": {"atk": 1.0, "bow": 1.0, "spell": 1.0, "hp": 1.5}, "extra": {"crit": 0.08}},
+}
+
+const RARITY_COLORS := [Color("e8e8e8"), Color("70a8ff"), Color("ffd860"), Color("ff9a3a"), Color("ff4a5a")]
+const RARITY_NAMES := ["Gewöhnlich", "Magisch", "Selten", "Einzigartig", "Legendär"]
 
 static var _cache := {}
 
@@ -100,6 +118,8 @@ static func def(id: String) -> Dictionary:
 	if UNIQUES.has(id):
 		d = UNIQUES[id].duplicate()
 		d["rarity"] = 3
+	elif id.begins_with("leg:"):
+		d = _legendary(id)
 	else:
 		var parts := id.split(":")
 		if BASES.has(parts[0]):
@@ -136,11 +156,81 @@ static func def(id: String) -> Dictionary:
 					d[k] = d.get(k, 0.0) + v
 			if not anames.is_empty():
 				nm += " " + " und ".join(anames)
+			# crafted quality "qNN": stats scale 75 %..125 %
+			if parts.size() > 3 and parts[3].begins_with("q"):
+				var q := clampi(int(parts[3].substr(1)), 0, 100)
+				var qm := 0.75 + 0.5 * q / 100.0
+				for k in ["atk", "bow", "def", "hp", "mana", "spell"]:
+					if d.has(k):
+						d[k] = roundf(float(d[k]) * qm)
+				d["quality"] = q
+				nm = ("Meisterhaftes " if q >= 90 else ("Feines " if q >= 65 else ("Grobes " if q < 25 else ""))) + nm
 			d["name"] = nm
 			d["rarity"] = anames.size()
 			d["price"] = int(b["price"] * pow(m, 1.5) * (1.0 + 0.7 * anames.size()))
 	_cache[id] = d
 	return d
+
+
+static func _legendary(id: String) -> Dictionary:
+	var parts := id.split(":")
+	if parts.size() < 2 or not LEGENDARIES.has(parts[1]):
+		return {}
+	var L: Dictionary = LEGENDARIES[parts[1]]
+	var lvl := clampi(int(parts[2]) if parts.size() > 2 else 1, 1, 40)
+	var tier := clampi(tier_for_level(lvl) + 1, 0, TIERS.size() - 1)
+	var d := {}
+	if str(L["base"]) != "":
+		d = def("%s:%d" % [L["base"], tier]).duplicate()
+		var mult: float = L["mult"]
+		for k in ["atk", "bow", "def", "hp", "mana", "spell"]:
+			if d.has(k):
+				d[k] = roundf(float(d[k]) * mult + 2.0)
+	else:
+		d = {"slot": L["slot"], "tier": tier}
+		for k in L["stats"]:
+			d[k] = roundf(float(L["stats"][k]) * (3.0 + 0.8 * lvl))
+	var ex: Dictionary = L["extra"]
+	var scale := 1.0 + lvl * 0.08
+	for k in ex:
+		if k in ["proc"]:
+			d[k] = ex[k]
+		elif k in ["hp", "mana", "spell", "atk", "bow", "def"]:
+			d[k] = float(d.get(k, 0.0)) + roundf(float(ex[k]) * scale)
+		else:
+			d[k] = float(d.get(k, 0.0)) + float(ex[k])
+	d["name"] = L["name"]
+	d["rarity"] = 4
+	d["legendary"] = true
+	d["level"] = lvl
+	d["price"] = 2000 + 400 * lvl
+	return d
+
+
+## A boss drop roll: legendary with chance `chance`, matching the boss level.
+static func roll_legendary(level: int, chance: float) -> String:
+	if randf() >= chance:
+		return ""
+	var keys := LEGENDARIES.keys()
+	return "leg:%s:%d" % [keys[randi() % keys.size()], clampi(level, 1, 40)]
+
+
+## Stat range of a crafted item: {stat: [min, max]}
+static func craft_range(id: String) -> Dictionary:
+	var lo := def(_with_q(id, 0))
+	var hi := def(_with_q(id, 100))
+	var out := {}
+	for k in ["atk", "bow", "def", "hp", "mana", "spell"]:
+		if lo.has(k) or hi.has(k):
+			out[k] = [int(lo.get(k, 0)), int(hi.get(k, 0))]
+	return out
+
+
+static func _with_q(id: String, q: int) -> String:
+	var parts := id.split(":")
+	while parts.size() < 3:
+		parts.append("0" if parts.size() == 1 else "")
+	return "%s:%s:%s:q%d" % [parts[0], parts[1], parts[2], q]
 
 
 static func is_gear(id: String) -> bool:
@@ -211,7 +301,7 @@ static func shop_stock(shop_id: String, regions_open: int) -> Array:
 ## What each merchant sells.
 const SHOPS := {
 	"smith": ["dolch", "saebel", "langschwert", "streitkolben", "kriegsaxt", "jagdbogen", "langbogen", "kettenhemd", "eisenhelm", "rundschild", "eisenschild", "panzerhandschuhe", "panzerstiefel"],
-	"merchant": ["trank", "pfeile", "robe", "kapuze", "lederwams", "nietenleder", "lederkappe", "lederhandschuhe", "lederstiefel", "umhang", "amulett", "ring", "holzschild", "kampfstab", "ring_mana"],
+	"merchant": ["trank", "pfeile", "robe", "kapuze", "lederwams", "nietenleder", "lederkappe", "lederhandschuhe", "lederstiefel", "umhang", "amulett", "ring", "holzschild", "kampfstab", "ring_mana", "manatrank", "fackel"],
 	# Eisenwacht (north, ice): steel + mithril
 	"hild": ["trank", "pfeile", "langschwert:1", "zweihaender:1", "kriegsaxt:2", "armbrust:1", "schuppenpanzer:1", "plattenruestung:1", "visierhelm:2", "turmschild:1", "panzerhandschuhe:2", "umhang:2:baer", "ring:2:wolf"],
 	# Sandhafen (desert): magic & exotic
@@ -223,7 +313,8 @@ const SHOPS := {
 }
 ## Prices for consumables / materials (buy price; selling gives 40%).
 const GOODS := {"essenz": 40, "trank": 25, "pfeile": 15, "holz": 5, "erz": 15, "felle": 10, "kraeuter": 8, "pilze": 12,
-	"eisenpfeile": 3, "feuerpfeile": 4, "frostpfeile": 5, "giftpfeile": 4, "frostkristall": 20, "sonnenstaub": 25, "giftdruese": 15, "rissglas": 60, "spinnenseide": 18, "golemkern": 30, "chitin": 28}
+	"eisenpfeile": 3, "feuerpfeile": 4, "frostpfeile": 5, "giftpfeile": 4, "frostkristall": 20, "sonnenstaub": 25, "giftdruese": 15, "rissglas": 60, "spinnenseide": 18, "golemkern": 30, "chitin": 28,
+	"trank_klein": 10, "manatrank": 30, "kraft": 45, "schutz": 45, "fackel": 6}
 
 ## Legacy loot tiers (still used by a few hand-placed chests).
 const LOOT := [

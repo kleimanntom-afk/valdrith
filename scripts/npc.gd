@@ -4,6 +4,15 @@ extends Entity
 var npc_id := ""
 var display_name := ""
 var t := 0.0
+## wandering quest NPCs ("w<k>")
+var region_k := -1
+var quest := {}
+var home := Vector2.ZERO
+var following := false
+var stuck_t := 0.0
+var hurt_cd := 0.0
+var moving := false
+var seed_i := 0
 
 const LOOKS := {
 	"elder": {"h": Color("e8e8e8"), "u": Color("7a5a3a"), "U": Color("5a3a22"), "r": Color("3a6a3a"), "y": Color("c8a060")},
@@ -26,10 +35,61 @@ func setup(id: String) -> void:
 	radius = 5.0
 
 
+func setup_resident(nm: String, h: int) -> void:
+	npc_id = "resident"
+	display_name = nm
+	seed_i = h
+	tex = Art.sprite("hero_down", LOOKS["merchant"])
+	radius = 5.0
+	var tints := [Color(1.0, 0.9, 0.75), Color(0.85, 0.9, 1.0), Color(0.9, 1.0, 0.8), Color(1.05, 0.85, 0.85)]
+	quest = {"body": h % 4, "tint": tints[(h / 5) % tints.size()]}
+
+
+func setup_wanderer(k: int, q: Dictionary, pos: Vector2) -> void:
+	npc_id = "w%d" % k
+	region_k = k
+	quest = q
+	display_name = str(q["name"])
+	tex = Art.sprite("hero_down", LOOKS["merchant"])
+	radius = 4.0
+	position = pos
+	home = pos
+	max_hp = 60.0 + 14.0 * float(q["lvl"])
+	hp = max_hp
+
+
 func _process(delta: float) -> void:
 	t += delta
-	bob = -absf(sin(t * 1.5)) * 0.8
+	hurt_cd = maxf(0.0, hurt_cd - delta)
+	tick_common(delta)
+	moving = false
+	if following and main:
+		var to_p: Vector2 = main.player.position - position
+		var d := to_p.length()
+		if d > 22.0:
+			var blocked := move(to_p.normalized() * minf(95.0, 40.0 + d) * delta)
+			moving = true
+			flip = to_p.x < 0.0
+			stuck_t = stuck_t + delta if blocked else maxf(0.0, stuck_t - delta)
+			# lost or stuck: catch up behind the player
+			if stuck_t > 2.0 or d > 200.0:
+				stuck_t = 0.0
+				position = main.player.position - main.player.facing * 14.0
+	bob = -absf(sin(t * (9.0 if moving else 1.5))) * (1.2 if moving else 0.8)
 	queue_redraw()
+
+
+## Escorted NPCs can be hurt by monsters.
+func take_hit(dmg: float, _kb: Vector2, _crit := false) -> void:
+	if not following or hurt_cd > 0.0 or hp <= 0.0:
+		return
+	hurt_cd = 0.6
+	hp -= dmg
+	flash = 0.2
+	if main:
+		main.fx.text(position + Vector2(0, -20), str(int(ceil(dmg))), Color("ff8080"))
+		if hp <= 0.0:
+			main.escort_failed(self)
 
 
 func near(p: Vector2) -> bool:
@@ -48,6 +108,10 @@ func _draw() -> void:
 
 func dialog() -> Array:
 	## Returns lines and applies quest effects.
+	if region_k >= 0:
+		return main.wanderer_dialog(self)
+	if npc_id == "resident":
+		return main.resident_dialog(self)
 	var f := Game.flags
 	match npc_id:
 		"elder":

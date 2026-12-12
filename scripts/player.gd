@@ -10,6 +10,10 @@ var walk_t := 0.0
 var tex_down: Texture2D
 var tex_up: Texture2D
 var tex_side: Texture2D
+var special_cd := {}
+var dash_t := 0.0
+var dash_dir := Vector2.ZERO
+var dash_hit: Array = []
 
 
 func _ready() -> void:
@@ -47,6 +51,18 @@ func _process(delta: float) -> void:
 	tick_common(delta)
 	_update_look()
 	attack_cd = maxf(0.0, attack_cd - delta)
+	for k in special_cd.keys():
+		special_cd[k] = maxf(0.0, float(special_cd[k]) - delta)
+	if dash_t > 0.0:
+		dash_t -= delta
+		move(dash_dir * 260.0 * delta)
+		for e in main.get_enemies():
+			if not dash_hit.has(e) and e.position.distance_to(position) < 14.0 + e.radius:
+				dash_hit.append(e)
+				e.take_hit(Game.sword_damage() * 1.6, dash_dir * 200.0, true)
+		invuln = maxf(invuln, 0.1)
+		queue_redraw()
+		return
 	swing_t = maxf(0.0, swing_t - delta)
 	invuln = maxf(0.0, invuln - delta)
 	var inp: Vector2 = main.get_move_input()
@@ -68,6 +84,7 @@ func _process(delta: float) -> void:
 	else:
 		tex = tex_up if facing.y < 0.0 else tex_down
 		flip = false
+	Game.tick_buffs(delta)
 	# regeneration
 	Game.mana = minf(Game.max_mana(), Game.mana + (0.9 + Game.skills["magie"] * 0.02 + Game.gear_stat("regen")) * delta)
 	Game.hp = minf(Game.max_hp(), Game.hp + 0.25 * delta)
@@ -141,7 +158,116 @@ func cast() -> void:
 	main.cast_spell(sp, position, facing, Game.spell_damage(), false)
 
 
+## Skill-unlocked special attack (see Game.SPECIALS).
+func special() -> void:
+	var id := Game.current_special()
+	if id == "":
+		Game.toast.emit("Noch keine Spezialattacke. Ab Schwertkampf, Bogen 20 oder Magie 35.", Color("d0d0d0"))
+		return
+	if float(special_cd.get(id, 0.0)) > 0.0:
+		Game.toast.emit("%s lädt noch (%ds)." % [Game.SPECIALS[id]["name"], ceili(special_cd[id])], Color("d0d0d0"))
+		return
+	var d: Dictionary = Game.SPECIALS[id]
+	special_cd[id] = float(d["cd"])
+	attack_cd = 0.4
+	main.fx.text(position + Vector2(0, -22), str(d["name"]), Color("ffe080"))
+	match id:
+		"wirbel":
+			swing_t = 0.3
+			Game.play_sfx("swing", 0.0)
+			main.fx.ring(position, 22.0, Color("e0e8ff"), 24)
+			for e in main.get_enemies():
+				if e.position.distance_to(position) < 30.0 + e.radius:
+					e.take_hit(Game.sword_damage() * 1.3, (e.position - position).normalized() * 180.0)
+			Game.use_skill("schwert")
+			main.shake(2.5)
+			main.view.on_action("spin")
+		"sturm":
+			dash_t = 0.28
+			dash_dir = facing
+			dash_hit = []
+			Game.play_sfx("swing", 0.0)
+			Game.use_skill("schwert")
+			main.view.on_action("dash")
+		"hinrichtung":
+			swing_t = 0.25
+			Game.play_sfx("explode", 0.2)
+			var center := position + facing * 12.0
+			for e in main.get_enemies():
+				if e.position.distance_to(center) < 16.0 + e.radius:
+					e.take_hit(Game.sword_damage() * 3.0, facing * 250.0, true)
+					if is_instance_valid(e):
+						e.apply_status("frost", 1.0)
+			main.fx.burst(center, Color("ffd060"), 18)
+			main.shake(5.0)
+			main.hitstop(0.08)
+			Game.use_skill("schwert")
+			main.view.on_action("heavy")
+		"faecher", "durchschuss", "pfeilhagel":
+			var ammo := Game.current_arrow()
+			if int(Game.inv.get(ammo, 0)) <= 0:
+				special_cd[id] = 0.0
+				Game.toast.emit("Keine Pfeile!", Color("ff9070"))
+				return
+			Game.inv[ammo] = int(Game.inv[ammo]) - 1
+			Game.play_sfx("arrow", 0.0)
+			Game.use_skill("bogen")
+			main.view.on_action("shoot")
+			var spd: float = 190.0 + Game.skills["bogen"] * 1.5
+			if id == "faecher":
+				for i in 5:
+					var dv := facing.rotated((i - 2) * 0.18)
+					main.spawn_projectile("arrow", position + dv * 6.0, dv * spd, Game.bow_damage(), "player", "")
+			elif id == "durchschuss":
+				var pr: Projectile = main.spawn_projectile("arrow_pierce", position + facing * 6.0, facing * spd * 1.3, Game.bow_damage() * 2.5, "player", "")
+				pr.hit_list = []
+				pr.set_meta("pierce_all", true)
+			else:
+				var target := position + facing * 70.0
+				main.fx.ring(target, 30.0, Color("e0d0a0"), 30)
+				for k in 3:
+					await get_tree().create_timer(0.18).timeout
+					if not is_instance_valid(self):
+						return
+					for i in 6:
+						var off := Vector2(randf_range(-30, 30), randf_range(-30, 30))
+						main.fx.burst(target + off, Color("d8c8a0"), 3)
+					for e in main.get_enemies():
+						if e.position.distance_to(target) < 38.0:
+							e.take_hit(Game.bow_damage() * 0.9, Vector2.ZERO)
+		"arkan":
+			if Game.mana < Game.spell_cost() * 1.5:
+				special_cd[id] = 0.0
+				Game.toast.emit("Nicht genug Mana.", Color("8090ff"))
+				return
+			Game.mana -= Game.spell_cost() * 1.5
+			Game.play_sfx("fireball", 0.2)
+			main.fx.ring(position, 40.0, Color("a080ff"), 36)
+			for e in main.get_enemies():
+				if e.position.distance_to(position) < 50.0:
+					e.take_hit(Game.spell_damage() * 0.8, (e.position - position).normalized() * 320.0)
+					if is_instance_valid(e):
+						e.apply_status("frost", 1.0)
+			Game.use_skill("magie")
+			main.view.on_action("cast")
+		"manaschild":
+			Game.buffs["manaschild"] = 8.0
+			Game.play_sfx("skill", 0.0)
+			main.fx.ring(position, 16.0, Color("80b0ff"), 24)
+			Game.use_skill("magie")
+			main.view.on_action("cast")
+
+
 func drink() -> void:
+	if Game.inv["trank"] <= 0 and int(Game.inv.get("trank_klein", 0)) > 0:
+		var before := Game.hp
+		var msg := Game.use_item("trank_klein")
+		if Game.hp > before:
+			main.fx.text(position + Vector2(0, -16), "+%d" % roundi(Game.hp - before), Color("60ff80"))
+			main.fx.burst(position, Color("60ff80"), 8)
+		else:
+			Game.toast.emit(msg, Color("d0d0d0"))
+		return
 	if Game.inv["trank"] <= 0:
 		Game.toast.emit("Keine Heiltränke.", Color("ff9070"))
 		return

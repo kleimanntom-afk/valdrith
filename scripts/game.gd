@@ -17,7 +17,16 @@ const ITEM_NAMES := {
 	"eisenpfeile": "Eisenpfeile", "feuerpfeile": "Feuerpfeile", "frostpfeile": "Frostpfeile", "giftpfeile": "Giftpfeile",
 	"frostkristall": "Frostkristall", "sonnenstaub": "Sonnenstaub", "giftdruese": "Giftdrüse", "rissglas": "Rissglas",
 	"spinnenseide": "Spinnenseide", "golemkern": "Golemkern", "chitin": "Chitinplatte",
+	"trank_klein": "Kleine Heiltränke", "manatrank": "Manatränke", "kraft": "Stärketränke", "schutz": "Schutztränke", "fackel": "Fackeln",
 }
+## Consumables that can be used from the inventory: id -> description
+const USABLE := {
+	"trank": "Heilt viel Leben.", "trank_klein": "Heilt etwas Leben.", "manatrank": "Füllt dein Mana auf.",
+	"kraft": "Nahkampf und Bogen +25 %% für 90 Sekunden.", "schutz": "Erlittener Schaden -25 %% für 90 Sekunden.",
+	"fackel": "Erhellt die Umgebung für 3 Minuten (Nacht und Dungeons).",
+}
+const STATION_NAMES := {"bench": "Werkbank", "anvil": "Amboss", "brew": "Braufass", "": "Überall"}
+var buffs := {}
 
 ## Crafting tiers: every tier needs the material of a later region's monsters.
 const TIER_MATERIAL := ["", "erz", "spinnenseide", "frostkristall", "golemkern", "chitin", "sonnenstaub", "rissglas", "rissglas", "rissglas"]
@@ -31,7 +40,12 @@ var recipes: Array = []
 
 
 func _build_recipes() -> void:
-	recipes = RECIPES.duplicate()
+	recipes = []
+	for r in RECIPES:
+		var rr: Dictionary = r.duplicate()
+		if not rr.has("station"):
+			rr["station"] = "anvil" if rr["skill"] == "schmieden" else "bench"
+		recipes.append(rr)
 	for t in range(1, 10):
 		for tc in TIER_CRAFT:
 			var cost := {tc[2]: 4 + 3 * t}
@@ -41,7 +55,7 @@ func _build_recipes() -> void:
 			if t >= 4:
 				cost["essenz"] = t - 2
 			recipes.append({"id": "%s:%d" % [tc[0], t], "name": Items.item_name("%s:%d" % [tc[0], t]), "skill": tc[1],
-				"cost": cost, "min": 8.0 + 10.0 * t, "tier": t})
+				"cost": cost, "min": 8.0 + 10.0 * t, "tier": t, "station": "anvil" if tc[1] == "schmieden" else "bench"})
 
 ## Arrow types: id -> [name, effect, damage multiplier]
 const ARROWS := {
@@ -61,9 +75,48 @@ const SPELLS := {
 	"heilung": {"name": "Heilung", "cost": 1.8, "desc": "Heilt dich sofort, stärker mit Magie und Heilkunde."},
 	"feuersturm": {"name": "Feuersturm", "cost": 2.6, "desc": "Ein Flammenring um dich herum trifft alle Gegner in der Nähe."},
 }
+## Special attacks, unlocked by skill value (no classes). id -> data
+const SPECIALS := {
+	"wirbel": {"name": "Wirbelschlag", "skill": "schwert", "min": 20.0, "cd": 6.0, "desc": "Trifft alle Gegner rund um dich."},
+	"sturm": {"name": "Sturmangriff", "skill": "schwert", "min": 45.0, "cd": 8.0, "desc": "Stürmt nach vorn und trifft alles auf dem Weg."},
+	"hinrichtung": {"name": "Hinrichtung", "skill": "schwert", "min": 70.0, "cd": 12.0, "desc": "Ein gewaltiger Hieb mit dreifachem Schaden, betäubt."},
+	"faecher": {"name": "Fächerschuss", "skill": "bogen", "min": 20.0, "cd": 6.0, "desc": "Fünf Pfeile auf einmal (kostet 1 Pfeil)."},
+	"durchschuss": {"name": "Durchschuss", "skill": "bogen", "min": 45.0, "cd": 8.0, "desc": "Ein schwerer Pfeil, der alles durchschlägt."},
+	"pfeilhagel": {"name": "Pfeilhagel", "skill": "bogen", "min": 70.0, "cd": 14.0, "desc": "Pfeile regnen vor dir auf ein großes Gebiet."},
+	"arkan": {"name": "Arkane Welle", "skill": "magie", "min": 35.0, "cd": 9.0, "desc": "Stößt Gegner zurück und verlangsamt sie."},
+	"manaschild": {"name": "Manaschild", "skill": "magie", "min": 60.0, "cd": 20.0, "desc": "Halbiert Schaden für 8 Sekunden."},
+}
+const SPECIAL_ORDER := ["wirbel", "sturm", "hinrichtung", "faecher", "durchschuss", "pfeilhagel", "arkan", "manaschild"]
+
+
+func special_known(id: String) -> bool:
+	var d: Dictionary = SPECIALS[id]
+	return float(skills[d["skill"]]) >= float(d["min"])
+
+
+func current_special() -> String:
+	var s: String = flags.get("special_sel", "")
+	if s != "" and special_known(s):
+		return s
+	for k in SPECIAL_ORDER:
+		if special_known(k):
+			return k
+	return ""
+
+
+func cycle_special() -> String:
+	var cur := SPECIAL_ORDER.find(current_special())
+	for i in range(1, SPECIAL_ORDER.size() + 1):
+		var nx: String = SPECIAL_ORDER[(cur + i) % SPECIAL_ORDER.size()]
+		if special_known(nx):
+			flags["special_sel"] = nx
+			return nx
+	return ""
+
+
 const SPELL_ORDER := ["feuerball", "frostlanze", "kettenblitz", "heilung", "feuersturm"]
 const RECIPES := [
-	{"id": "pfeile", "name": "Pfeile schnitzen", "skill": "handwerk", "cost": {"holz": 1}},
+	{"id": "pfeile", "name": "Pfeile schnitzen", "skill": "handwerk", "cost": {"holz": 1}, "station": ""},
 	{"id": "eisenpfeile", "name": "Eisenpfeile (durchschlagend)", "skill": "handwerk", "cost": {"holz": 1, "erz": 1}, "min": 8.0},
 	{"id": "feuerpfeile", "name": "Feuerpfeile (Brand)", "skill": "handwerk", "cost": {"holz": 1, "pilze": 1}, "min": 12.0},
 	{"id": "giftpfeile", "name": "Giftpfeile (Gift)", "skill": "handwerk", "cost": {"holz": 1, "giftdruese": 1}, "min": 15.0},
@@ -80,7 +133,12 @@ const RECIPES := [
 	{"id": "kompositbogen:4:donner", "name": "Sturmsehne (Kettenblitz bei Treffer)", "skill": "handwerk", "cost": {"holz": 24, "sonnenstaub": 6, "essenz": 5}, "min": 62.0},
 	{"id": "zweihaender:7:glut+wolf", "name": "Rissgeschmiedeter Glutzweihänder", "skill": "schmieden", "cost": {"erz": 40, "rissglas": 6, "essenz": 8}, "min": 85.0},
 	{"id": "armbrust:7:donner+falke", "name": "Rissgeschmiedete Donnerarmbrust", "skill": "handwerk", "cost": {"holz": 30, "erz": 12, "rissglas": 6, "essenz": 8}, "min": 85.0},
-	{"id": "trank", "name": "Heiltrank brauen", "skill": "heilkunde", "cost": {"kraeuter": 2}},
+	{"id": "trank_klein", "name": "Kleiner Heiltrank", "skill": "heilkunde", "cost": {"kraeuter": 1}, "station": ""},
+	{"id": "fackel", "name": "Fackel", "skill": "handwerk", "cost": {"holz": 1, "felle": 1}, "station": ""},
+	{"id": "trank", "name": "Heiltrank brauen", "skill": "heilkunde", "cost": {"kraeuter": 2}, "station": "brew"},
+	{"id": "manatrank", "name": "Manatrank", "skill": "heilkunde", "cost": {"pilze": 2, "kraeuter": 1}, "min": 8.0, "station": "brew"},
+	{"id": "kraft", "name": "Stärketrank", "skill": "heilkunde", "cost": {"giftdruese": 1, "kraeuter": 2}, "min": 15.0, "station": "brew"},
+	{"id": "schutz", "name": "Schutztrank", "skill": "heilkunde", "cost": {"erz": 1, "pilze": 1, "kraeuter": 2}, "min": 20.0, "station": "brew"},
 	{"id": "lederkappe", "name": "Lederkappe", "skill": "handwerk", "cost": {"felle": 2}, "min": 5.0},
 	{"id": "lederwams", "name": "Lederwams", "skill": "handwerk", "cost": {"felle": 4}, "min": 10.0},
 	{"id": "holzschild", "name": "Holzschild", "skill": "handwerk", "cost": {"holz": 4}, "min": 8.0},
@@ -133,8 +191,45 @@ const MUSIC_SETS := {
 }
 
 
+## Volume settings (0..1) kept in their own file, independent of the save game.
+const SETTINGS_PATH := "user://valdrith_settings.json"
+const VOLUME_BUSES := {"Master": "Gesamt", "Music": "Musik", "Combat": "Kampf", "Ui": "Effekte & Menü"}
+const COMBAT_SFX := ["swing", "hit", "arrow", "fireball", "explode", "hurt", "roar", "enemy_die"]
+var volumes := {"Master": 1.0, "Music": 0.8, "Combat": 0.9, "Ui": 0.8}
+
+
+func _setup_buses() -> void:
+	for b in ["Music", "Combat", "Ui"]:
+		if AudioServer.get_bus_index(b) == -1:
+			AudioServer.add_bus()
+			var i := AudioServer.bus_count - 1
+			AudioServer.set_bus_name(i, b)
+			AudioServer.set_bus_send(i, "Master")
+	if FileAccess.file_exists(SETTINGS_PATH):
+		var d = JSON.parse_string(FileAccess.get_file_as_string(SETTINGS_PATH))
+		if typeof(d) == TYPE_DICTIONARY:
+			for k in d.get("volumes", {}):
+				if volumes.has(k):
+					volumes[k] = clampf(float(d["volumes"][k]), 0.0, 1.0)
+	for k in volumes:
+		set_volume(k, volumes[k], false)
+
+
+func set_volume(bus: String, v: float, store := true) -> void:
+	volumes[bus] = v
+	var i := AudioServer.get_bus_index(bus)
+	if i >= 0:
+		AudioServer.set_bus_volume_db(i, linear_to_db(maxf(v, 0.0001)))
+		AudioServer.set_bus_mute(i, v <= 0.001)
+	if store:
+		var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
+		if f:
+			f.store_string(JSON.stringify({"volumes": volumes}))
+
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_setup_buses()
 	_build_recipes()
 	reset_state()
 	load_game()
@@ -148,6 +243,7 @@ func _ready() -> void:
 	for i in 2:
 		var mp := AudioStreamPlayer.new()
 		mp.volume_db = -80.0
+		mp.bus = "Music"
 		add_child(mp)
 		mp.finished.connect(_on_music_finished.bind(mp))
 		_music_players.append(mp)
@@ -165,7 +261,9 @@ func reset_state() -> void:
 	explored.resize(4096)
 	inv = {"gold": 0, "holz": 0, "kraeuter": 0, "erz": 0, "pfeile": 15, "trank": 2, "schluessel": 0, "splitter": 0, "pilze": 0, "felle": 0,
 		"essenz": 0, "eisenpfeile": 0, "feuerpfeile": 0, "frostpfeile": 0, "giftpfeile": 0,
-		"frostkristall": 0, "sonnenstaub": 0, "giftdruese": 0, "rissglas": 0, "spinnenseide": 0, "golemkern": 0, "chitin": 0}
+		"frostkristall": 0, "sonnenstaub": 0, "giftdruese": 0, "rissglas": 0, "spinnenseide": 0, "golemkern": 0, "chitin": 0,
+		"trank_klein": 2, "manatrank": 0, "kraft": 0, "schutz": 0, "fackel": 1}
+	buffs = {}
 	flags = {}
 	weapon_bonus = 0
 	hp = max_hp()
@@ -208,11 +306,11 @@ func block_chance() -> float:
 
 
 func sword_damage() -> float:
-	return 4.0 + skills["schwert"] * 0.14 + weapon_bonus + gear_stat("atk")
+	return (4.0 + skills["schwert"] * 0.14 + weapon_bonus + gear_stat("atk")) * (1.25 if buffs.has("kraft") else 1.0)
 
 
 func bow_damage() -> float:
-	return 3.5 + skills["bogen"] * 0.15 + gear_stat("bow")
+	return (3.5 + skills["bogen"] * 0.15 + gear_stat("bow")) * (1.25 if buffs.has("kraft") else 1.0)
 
 
 func potion_heal() -> float:
@@ -237,7 +335,39 @@ func armor_reduction() -> float:
 
 
 func damage_taken(d: float) -> float:
-	return d * (1.0 - skills["zaehigkeit"] * 0.003) * (1.0 - armor_reduction())
+	return d * (1.0 - skills["zaehigkeit"] * 0.003) * (1.0 - armor_reduction()) * (0.75 if buffs.has("schutz") else 1.0) * (0.5 if buffs.has("manaschild") else 1.0)
+
+
+## Uses a consumable; returns a message.
+func use_item(id: String) -> String:
+	if int(inv.get(id, 0)) <= 0:
+		return "Nichts mehr da."
+	match id:
+		"trank", "trank_klein":
+			if hp >= max_hp() - 0.5:
+				return "Du bist unverletzt."
+			var heal := potion_heal() * (1.0 if id == "trank" else 0.5)
+			hp = minf(max_hp(), hp + heal)
+			use_skill("heilkunde")
+		"manatrank":
+			mana = max_mana()
+		"kraft", "schutz":
+			buffs[id] = 90.0
+		"fackel":
+			buffs["fackel"] = 180.0
+		_:
+			return ""
+	inv[id] = int(inv[id]) - 1
+	play_sfx("pickup", 0.0)
+	return "%s benutzt." % ITEM_NAMES.get(id, id)
+
+
+func tick_buffs(delta: float) -> void:
+	for k in buffs.keys():
+		buffs[k] = float(buffs[k]) - delta
+		if buffs[k] <= 0.0:
+			buffs.erase(k)
+			toast.emit("%s lässt nach." % {"kraft": "Der Stärketrank", "schutz": "Der Schutztrank", "fackel": "Die Fackel", "manaschild": "Der Manaschild"}.get(k, k), Color(0.8, 0.8, 0.8))
 
 
 ## Enemy power curve by area level (1..30): roughly how much stronger the player gets.
@@ -462,6 +592,14 @@ func craft(id: String) -> String:
 		var na := 3 + int(h / 15.0)
 		inv[id] = int(inv.get(id, 0)) + na
 		return "Du fertigst %d %s." % [na, ARROWS[id][0]]
+	if id in ["trank_klein", "manatrank", "kraft", "schutz", "fackel"]:
+		var n2 := 1 + (1 if randf() < h / 100.0 else 0)
+		if id == "fackel":
+			n2 = 2
+		if id == "trank_klein" or id == "fackel" or randf() < 0.55 + h * 0.005:
+			inv[id] = int(inv.get(id, 0)) + n2
+			return "Hergestellt: %d %s." % [n2, ITEM_NAMES[id]]
+		return "Misslungen. Die Zutaten sind verloren."
 	match id:
 		"pfeile":
 			var n := 3 + int(h / 12.0)
@@ -484,8 +622,12 @@ func craft(id: String) -> String:
 	# gear recipes: success depends on how far the skill exceeds the minimum
 	var chance := clampf(0.3 + (h - need) * 0.03, 0.05, 0.95)
 	if randf() < chance:
-		add_item(id, 1, false)
-		return "Du stellst %s her! (Erfolgschance %d%%)" % [Items.item_name(id), roundi(chance * 100.0)]
+		# roll the quality: the higher the skill above the minimum, the better the odds
+		var bias := 1.0 + maxf(0.0, h - need) / 12.0
+		var q := clampi(roundi(100.0 * pow(randf(), 1.0 / bias)), 0, 100)
+		var out_id := Items._with_q(id, q)
+		add_item(out_id, 1, false)
+		return "Du stellst %s her! Qualität %d%%. (Erfolgschance %d%%)" % [Items.item_name(out_id), q, roundi(chance * 100.0)]
 	return "Misslungen. (Erfolgschance %d%%) Die Materialien sind verloren." % roundi(chance * 100.0)
 
 
@@ -543,6 +685,7 @@ func play_sfx(n: String, pitch_var := 0.08) -> void:
 	var p := _sfx_players[_sfx_next]
 	_sfx_next = (_sfx_next + 1) % _sfx_players.size()
 	p.stream = _sfx[n]
+	p.bus = "Combat" if COMBAT_SFX.has(n) else "Ui"
 	p.pitch_scale = 1.0 + randf_range(-pitch_var, pitch_var)
 	p.play()
 

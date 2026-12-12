@@ -6,7 +6,7 @@ import json, math, random
 from collections import deque
 
 N = 30
-SOLID = set("TR~oxHrDWFM#cOLPtIKdqpyG")
+SOLID = set("TR~oxHrDWFM#cOLPtIKdqpyG&$")
 d = json.load(open("data/world.json"))
 w, h = d["w"], d["h"]
 grid = open("data/world.bin", "rb").read()

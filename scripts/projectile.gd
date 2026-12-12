@@ -46,7 +46,7 @@ func _process(delta: float) -> void:
 				_on_hit(e)
 				if kind == "frostlanze" or kind == "arrow_pierce":
 					hit_list.append(e)
-					if hit_list.size() >= (4 if kind == "frostlanze" else 2):
+					if hit_list.size() >= (4 if kind == "frostlanze" else (99 if has_meta("pierce_all") else 2)):
 						_impact(e)
 						return
 					continue
@@ -56,6 +56,8 @@ func _process(delta: float) -> void:
 		var p: Player = main.player
 		if position.distance_to(p.position + Vector2(0, -3)) < p.radius + 3.0:
 			p.take_damage(dmg, vel)
+			if kind == "ice":
+				p.slow_t = maxf(p.slow_t, 1.2)
 			_impact()
 			return
 	queue_redraw()

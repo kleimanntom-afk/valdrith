@@ -5,6 +5,12 @@ extends Node2D
 var texts: Array = []
 var parts: Array = []
 var bolts: Array = []
+var marks: Array = []
+
+
+## Telegraph circle on the ground (danger zone).
+func mark(pos: Vector2, r: float, life: float, col: Color) -> void:
+	marks.append({"p": pos, "r": r, "t": 0.0, "life": life, "c": col})
 
 
 func bolt(a: Vector2, b: Vector2, col: Color) -> void:
@@ -43,6 +49,7 @@ func clear() -> void:
 	texts.clear()
 	parts.clear()
 	bolts.clear()
+	marks.clear()
 
 
 func _process(delta: float) -> void:
@@ -55,6 +62,9 @@ func _process(delta: float) -> void:
 		pt["p"] += pt["v"] * delta
 		pt["v"] *= 0.9
 	parts = parts.filter(func(pt): return pt["t"] < pt["life"])
+	for mk in marks:
+		mk["t"] += delta
+	marks = marks.filter(func(mk): return mk["t"] < mk["life"])
 	for bo in bolts:
 		bo["t"] += delta
 	bolts = bolts.filter(func(bo): return bo["t"] < 0.4)

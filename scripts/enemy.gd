@@ -84,7 +84,7 @@ func _process(delta: float) -> void:
 	anim += delta
 	state_t -= delta
 	throw_cd -= delta
-	var p: Player = main.player
+	var p: Node2D = main.enemy_target(position)
 	var to_p := p.position - position
 	var d := to_p.length()
 	var aggro: float = cfg["aggro"]
@@ -132,8 +132,11 @@ func _process(delta: float) -> void:
 		move((dir * speed + knock) * delta)
 	else:
 		move(knock * delta)
-	if d < radius + p.radius + 3.0:
-		p.take_damage(cfg["dmg"], to_p.normalized())
+	if d < radius + float(p.get("radius")) + 3.0:
+		if p is Player:
+			(p as Player).take_damage(cfg["dmg"], to_p.normalized())
+		else:
+			p.call("take_hit", float(cfg["dmg"]), Vector2.ZERO)
 	queue_redraw()
 
 

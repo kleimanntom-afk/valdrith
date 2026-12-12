@@ -36,6 +36,20 @@ func _draw() -> void:
 			var tw := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
 			draw_string_outline(font, sp4 + Vector2(-tw / 2, 0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, 3, Color(0, 0, 0, 0.8))
 			draw_string(font, sp4 + Vector2(-tw / 2, 0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("e0c0ff"))
+	for mk in fx.marks:
+		var k: float = mk["t"] / mk["life"]
+		var pts := PackedVector2Array()
+		for i in 25:
+			var a := TAU * i / 24.0
+			pts.append(view.to_screen(mk["p"] + Vector2.from_angle(a) * mk["r"], 0.05))
+		var mc: Color = mk["c"]
+		draw_colored_polygon(pts, Color(mc.r, mc.g, mc.b, 0.12 + 0.2 * k))
+		draw_polyline(pts, Color(mc.r, mc.g, mc.b, 0.9), 1.5)
+		var inner := PackedVector2Array()
+		for i in 25:
+			var a2 := TAU * i / 24.0
+			inner.append(view.to_screen(mk["p"] + Vector2.from_angle(a2) * mk["r"] * k, 0.05))
+		draw_polyline(inner, Color(1, 1, 1, 0.6), 1.0)
 	for bo in fx.bolts:
 		var pa := view.to_screen(bo["a"], 0.6)
 		var pb := view.to_screen(bo["b"], 0.6)
@@ -71,6 +85,17 @@ func _draw() -> void:
 			draw_rect(Rect2(sp4.x - 2, y - 6, 4, 6), Color("ffe060"))
 			draw_rect(Rect2(sp4.x - 0.5, y - 5, 1, 2.5), Color("1a1424"))
 			draw_rect(Rect2(sp4.x - 0.5, y - 1.8, 1, 1), Color("1a1424"))
+		if e is Npc and e.region_k >= 0:
+			var spw := view.to_screen(e.position, 1.75)
+			var stw := int(Game.flags.get("wq_%d" % e.region_k, 0))
+			if stw < 2 and not e.near(main.player.position) and main.player.position.distance_to(e.position) < 260.0:
+				var mk := "!" if stw == 0 else "?"
+				var bobw := sin(Time.get_ticks_msec() * 0.005) * 1.5
+				draw_string_outline(font, spw + Vector2(-2.5, -4 + bobw), mk, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 3, Color(0, 0, 0, 0.8))
+				draw_string(font, spw + Vector2(-2.5, -4 + bobw), mk, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("ffd040") if stw == 0 else Color("c0c0c0"))
+			if e.following:
+				draw_rect(Rect2(spw.x - 11, spw.y + 2, 22, 3), Color(0, 0, 0, 0.65))
+				draw_rect(Rect2(spw.x - 10.5, spw.y + 2.5, 21.0 * e.hp / e.max_hp, 2), Color("60e070"))
 		if e is Npc and main.player.position.distance_to(e.position) < 90.0:
 			var sp5 := view.to_screen(e.position, 1.6)
 			var nm2: String = e.display_name

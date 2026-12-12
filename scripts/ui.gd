@@ -109,6 +109,10 @@ static func slot_kind(id: String) -> String:
 			return "felle"
 		if id == "giftdruese":
 			return "kraeuter"
+		if id in ["trank_klein", "manatrank", "kraft", "schutz"]:
+			return "trank"
+		if id == "fackel":
+			return "holz"
 		return id
 	var base: String = str(d.get("base", id))
 	if base in ["kriegsaxt", "streitkolben"]:
@@ -207,7 +211,9 @@ static func draw_icon(ci: CanvasItem, kind: String, r: Rect2, col: Color) -> voi
 
 static func tier_color(id: String) -> Color:
 	var t := int(Items.def(id).get("tier", 0))
-	return [Color("b8b8c0"), Color("d0d8e8"), Color("a8d8ff"), Color("ffd070"), Color("ff7860"), Color("d8a0ff")][t]
+	const TC := [Color("b8b8c0"), Color("d0d8e8"), Color("a8d8ff"), Color("ffd070"), Color("ff7860"), Color("d8a0ff"),
+		Color("80f0ff"), Color("e070ff"), Color("90ff90"), Color("fff0b0")]
+	return TC[clampi(t, 0, TC.size() - 1)]
 
 
 ## Item slot widget: frame coloured by rarity, icon, count. Emits pressed.

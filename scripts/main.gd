@@ -118,7 +118,7 @@ void fragment() {
 # ------------------------------------------------------------------ maps
 const THEME_TINT := {
 	"crypt": Color(0.82, 0.78, 0.92), "cave": Color(0.85, 0.8, 0.72), "bog": Color(0.72, 0.9, 0.78),
-	"ice": Color(0.75, 0.88, 1.0), "sand": Color(1.0, 0.88, 0.7),
+	"ice": Color(0.75, 0.88, 1.0), "sand": Color(1.0, 0.88, 0.7), "house": Color(1.0, 0.9, 0.78),
 }
 const NPC_IDS := {"1": "smith", "2": "mage", "3": "elder", "4": "hermit", "5": "merchant",
 	"6": "hild", "7": "omarin", "8": "elva", "9": "reinhold"}
@@ -246,6 +246,9 @@ func _check_rift(delta: float) -> void:
 					barrier_t = 6.0
 					Game.toast.emit("Nur das vereinte Weltenherz kann den Urriss schließen.", Color("c090ff"))
 				continue
+			if rk == regions.size() - 1:
+				rift_closed(rk)
+				return
 			_spawn_rift_guardian(rk)
 
 
@@ -281,6 +284,7 @@ func rift_closed(k: int) -> void:
 		Game.flags["regions_open"] = nk + 1
 	update_locks()
 	view.refresh_progress()
+	_spawn_wanderers()
 	lines.append("Der Weg nach %s ist frei. Die Gegner dort sind stärker (Stufe %d), aber auch die Beute wird besser." % [regions[nk]["name"], region_level(nk)])
 	if nk % 5 == 0:
 		var ch: Dictionary = Story.CHAPTERS[chapter_of(nk)]
@@ -293,6 +297,11 @@ func rift_closed(k: int) -> void:
 func on_enemy_killed(e: Node) -> void:
 	if map_name != "world":
 		return
+	if e.has_meta("bounty"):
+		var bk := int(e.get_meta("bounty"))
+		Game.flags["wq_%d_kill" % bk] = true
+		bounty_enemy = null
+		Game.toast.emit("Kopfgeld erledigt! Kehre zu %s zurück." % str(wanderer_quests[bk]["name"]), Color("a0ffa0"))
 	var t := world.tile_at(e.position)
 	var k := world.region_at(t.x, t.y)
 	if k < 0 or k >= region_quests.size():
@@ -357,6 +366,8 @@ func map_title(n: String) -> String:
 			return "Gruft von Morvenhall"
 		"temple":
 			return "Versunkener Tempel"
+	if n.begins_with("haus-"):
+		return house_info(n)["title"]
 	return wdata["dungeons"][n]["name"]
 
 
@@ -368,6 +379,9 @@ func load_map(n: String, spawn: String) -> void:
 		c.queue_free()
 		entities.remove_child(c)
 	npcs.clear()
+	wanderers.clear()
+	escort = null
+	bounty_enemy = null
 	boss = null
 	rift_guardian = null
 	cur_region = -1
@@ -396,6 +410,9 @@ func load_map(n: String, spawn: String) -> void:
 			"temple":
 				text = Maps.TEMPLE
 				map_theme = "bog"
+			_ when n.begins_with("haus-"):
+				text = _house_text(n)
+				map_theme = "house"
 				map_level = 3
 			_:
 				var dd: Dictionary = wdata["dungeons"][n]
@@ -409,7 +426,7 @@ func load_map(n: String, spawn: String) -> void:
 		world.region = PackedByteArray()
 		markers = world.load_text(text, "_")
 		base_tint = THEME_TINT.get(map_theme, Color.WHITE)
-		Game.play_music("music_dungeon")
+		Game.play_music("town" if map_theme == "house" else "music_dungeon")
 	for l in lights.get_children():
 		l.queue_free()
 	if n != "world":
@@ -436,6 +453,8 @@ func load_map(n: String, spawn: String) -> void:
 					world.set_c(int(parts[1]), int(parts[2]), "O")
 				elif parts.size() >= 4 and ks.begins_with("chest_" + n + "_"):
 					world.set_c(int(parts[parts.size() - 2]), int(parts[parts.size() - 1]), "O")
+	if n.begins_with("haus-"):
+		_spawn_resident(n)
 	puzzles = []
 	if n.begins_with("dg_"):
 		_build_puzzles(n)
@@ -477,6 +496,7 @@ func load_map(n: String, spawn: String) -> void:
 					entities.add_child(npc)
 					npcs.append(npc)
 	if n == "world":
+		_spawn_wanderers()
 		var rp: Vector2 = Vector2.ZERO
 		if spawn == "return" and Game.flags.has("return_x"):
 			rp = Vector2(Game.flags["return_x"], Game.flags["return_y"])
@@ -537,6 +557,346 @@ func _spawn_boss(n: String, pos: Vector2) -> void:
 
 # ------------------------------------------------------------------ switch puzzles
 var puzzles: Array = []
+
+# ------------------------------------------------------------------ houses
+const HOUSE_KINDS := [
+	["Wohnhaus", "home"], ["Wohnhaus", "home"], ["Taverne", "tavern"], ["Werkstatt", "workshop"], ["Alchemistenstube", "alchemist"]]
+const RESIDENTS := ["Witwe Hedda", "Fischer Ole", "Wirt Bodo", "Magd Lene", "Tischler Arno", "Alchemistin Vela", "Schuster Kuno", "Weberin Ida",
+	"Bauer Ewald", "Großmutter Trude", "Lehrling Pit", "Zimmermann Gunnar", "Barde Linus", "Kräuterweib Frieda"]
+const RESIDENT_LINES := [
+	"Seit die Risse aufbrechen, schlafe ich kaum noch. Nachts hört man die Biester bis ins Dorf.",
+	"Die Händlerliga zahlt gut für Waren aus den äußeren Gebieten. Schau ins Auftragsbuch!",
+	"Am Amboss draußen kann man Waffen schmieden. Mit etwas Übung kommen richtig feine Stücke heraus.",
+	"Im Braufass kann man starke Tränke brauen. Stärketränke und Schutztränke haben mir schon das Leben gerettet.",
+	"Man erzählt sich, dass Bosse manchmal legendäre Waffen fallen lassen. Rot glänzend, sagt man.",
+	"Wenn du ein Bett siehst, ruh dich ruhig aus. Hier drin bist du sicher.",
+	"Die Wanderer da draußen brauchen oft Hilfe. Ein gelbes Ausrufezeichen verrät sie.",
+	"Fackeln helfen in dunklen Nächten und tiefen Gewölben. Holz und Felle reichen dafür.",
+	"Die Runensteine in den Gewölben öffnen versiegelte Kammern. Achte auf die Reihenfolge!",
+	"Spezialangriffe lernst du mit genug Übung im Schwert, Bogen oder in der Magie.",
+]
+
+
+func _house_hash(n: String) -> int:
+	return absi(hash(n))
+
+
+func house_info(n: String) -> Dictionary:
+	var h := _house_hash(n)
+	var kd: Array = HOUSE_KINDS[h % HOUSE_KINDS.size()]
+	var res: String = RESIDENTS[(h / 7) % RESIDENTS.size()]
+	var t := "%s von %s" % [kd[0], res.split(" ")[res.split(" ").size() - 1]] if kd[1] != "tavern" else "Taverne „Zum %s“" % ["Krummen Krug", "Goldenen Hahn", "Müden Wanderer", "Grauen Bär"][(h / 3) % 4]
+	return {"kind": kd[1], "resident": res, "title": t}
+
+
+func _house_text(n: String) -> String:
+	var info := house_info(n)
+	var rows := [
+		"##############",
+		"#9__________9#",
+		"#____________#",
+		"#____________#",
+		"#____________#",
+		"#____________#",
+		"#____________#",
+		"######UU######"]
+	var g := []
+	for r in rows:
+		g.append(r.split(""))
+	var put := func(x: int, y: int, c: String) -> void:
+		g[y][x] = c
+	match str(info["kind"]):
+		"home":
+			put.call(2, 1, "z")
+			put.call(11, 2, "c")
+			put.call(6, 3, "8")
+			put.call(1, 5, "J")
+		"tavern":
+			put.call(3, 2, "8")
+			put.call(8, 2, "8")
+			put.call(3, 5, "8")
+			put.call(8, 5, "8")
+			put.call(12, 1, "J")
+			put.call(12, 2, "J")
+			put.call(1, 6, "z")
+		"workshop":
+			put.call(2, 1, "W")
+			put.call(6, 1, "&")
+			put.call(11, 2, "c")
+			put.call(1, 5, "J")
+			put.call(12, 5, "J")
+		"alchemist":
+			put.call(3, 1, "$")
+			put.call(6, 1, "W")
+			put.call(11, 1, "9")
+			put.call(11, 3, "c")
+			put.call(6, 4, "8")
+	put.call(1, 1, "t") if info["kind"] != "tavern" else null
+	var out := ""
+	for r in g:
+		out += "".join(r) + "\n"
+	return out
+
+
+func _spawn_resident(n: String) -> void:
+	var info := house_info(n)
+	var npc := Npc.new()
+	npc.main = self
+	npc.setup_resident(str(info["resident"]), _house_hash(n))
+	npc.position = Vector2(10.5 * T, 4.5 * T)
+	entities.add_child(npc)
+	npcs.append(npc)
+
+
+func resident_dialog(npc: Npc) -> Array:
+	var h: int = npc.seed_i
+	var lines: Array = ["Willkommen in meinem Heim, Wanderer. Mach es dir bequem."]
+	if house_info(map_name)["kind"] == "tavern":
+		lines = ["Willkommen in der Taverne! Setz dich, wärm dich auf."]
+		if not Game.flags.get("tavern_meal_" + map_name, false):
+			Game.flags["tavern_meal_" + map_name] = true
+			Game.hp = Game.max_hp()
+			lines.append("Hier, eine warme Suppe aufs Haus. (Leben voll)")
+	lines.append(RESIDENT_LINES[(h + int(Time.get_ticks_msec() / 4000)) % RESIDENT_LINES.size()])
+	return lines
+
+
+# ------------------------------------------------------------------ wandering NPCs (fetch / escort / bounty)
+var wanderer_quests: Array = []
+var wanderers := {}
+var escort: Npc = null
+var escort_start_d := 0.0
+var escort_ambush := false
+var bounty_enemy: Node = null
+var wander_t := 0.0
+
+
+func _wq_state(k: int) -> int:
+	return int(Game.flags.get("wq_%d" % k, 0))
+
+
+func _walkable_near(c: Vector2i, k: int, min_r := 0) -> Vector2i:
+	for r in range(min_r, 40):
+		for i in 24:
+			var a := TAU * i / 24.0 + r * 0.7
+			var x := c.x + int(round(cos(a) * r))
+			var y := c.y + int(round(sin(a) * r))
+			if x < 2 or y < 2 or x >= world.w - 2 or y >= world.h - 2:
+				continue
+			if world.is_solid(x, y) or world.region_at(x, y) != k:
+				continue
+			var ch := world.get_c(x, y)
+			if ch in ["~", "b", "=", "U", "Q"] or in_town(Vector2i(x, y), 2) != "":
+				continue
+			var open := true
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				if world.is_solid(x + d.x, y + d.y):
+					open = false
+			if open:
+				return Vector2i(x, y)
+	return c
+
+
+var _dest_cache := {}
+var _bounty_cache := {}
+
+
+func escort_dest(k: int) -> Dictionary:
+	if _dest_cache.has(k):
+		return _dest_cache[k]
+	if map_name != "world":
+		var pc: Array = regions[maxi(k - 1, 0)]["center"]
+		return {"name": str(regions[maxi(k - 1, 0)]["name"]), "tile": Vector2i(int(pc[0]), int(pc[1]))}
+	_dest_cache[k] = _escort_dest(k)
+	return _dest_cache[k]
+
+
+func _escort_dest(k: int) -> Dictionary:
+	var pk := maxi(k - 1, 0)
+	var town: String = regions[pk]["town"]
+	if town != "":
+		for tw in wdata["towns"]:
+			if tw["name"] == town:
+				return {"name": town, "tile": Vector2i(int(tw["stone"][0]), int(tw["stone"][1]) + 2)}
+	var c: Array = regions[pk]["center"]
+	return {"name": "das Lager in " + str(regions[pk]["name"]), "tile": _walkable_near(Vector2i(int(c[0]), int(c[1])), pk)}
+
+
+func _spawn_wanderers() -> void:
+	if map_name != "world":
+		return
+	if wanderer_quests.is_empty():
+		for k in regions.size():
+			wanderer_quests.append(Story.wanderer_quest(k, regions[k]))
+	for k in regions_open():
+		if wanderers.has(k) and is_instance_valid(wanderers[k]):
+			continue
+		var q: Dictionary = wanderer_quests[k]
+		var c: Array = regions[k]["center"]
+		var home := _walkable_near(Vector2i(int(c[0]) + 6, int(c[1]) + 4), k)
+		var npc := Npc.new()
+		npc.main = self
+		var pos := Vector2((home.x + 0.5) * T, (home.y + 0.5) * T)
+		npc.setup_wanderer(k, q, pos)
+		if q["type"] == "escort" and _wq_state(k) >= 2:
+			var dt: Vector2i = escort_dest(k)["tile"]
+			npc.position = Vector2((dt.x + 1.5) * T, (dt.y + 0.5) * T)
+		entities.add_child(npc)
+		npcs.append(npc)
+		wanderers[k] = npc
+
+
+func wanderer_dialog(n: Npc) -> Array:
+	var k: int = n.region_k
+	var q: Dictionary = n.quest
+	var st := _wq_state(k)
+	var key := "wq_%d" % k
+	if st >= 2:
+		return ["Danke noch einmal für deine Hilfe, Wanderer. Mögen die Götter über dich wachen."]
+	match str(q["type"]):
+		"fetch":
+			if st == 0:
+				Game.flags[key] = 1
+				Game.toast.emit("Neue Bitte: " + str(q["title"]), Color("ffe080"))
+				return (q["ask"] as Array).duplicate()
+			var have := int(Game.inv.get(q["target"], 0))
+			if have >= int(q["n"]):
+				Game.inv[q["target"]] = have - int(q["n"])
+				return [str(q["thanks"]), _wq_reward(k)]
+			return ["Du hast %d von %d %s. Ich warte hier auf dich." % [have, q["n"], Story.GOOD_NAMES[q["target"]]]]
+		"escort":
+			var dest := escort_dest(k)
+			if st == 0 or not n.following:
+				if escort and is_instance_valid(escort) and escort != n:
+					return ["Du begleitest doch schon jemanden. Bring erst diese Person ans Ziel."]
+				Game.flags[key] = 1
+				_start_escort(n)
+				var lines: Array = (q["ask"] as Array).duplicate() if st == 0 else ["Weiter geht's! Ich bleibe dicht hinter dir."]
+				lines.append("Unser Ziel: %s. Ich folge dir." % dest["name"])
+				return lines
+			return ["Wir müssen nach %s. Ich bleibe dicht hinter dir!" % dest["name"]]
+		"bounty":
+			if st == 0:
+				Game.flags[key] = 1
+				Game.toast.emit("Neue Bitte: " + str(q["title"]), Color("ffe080"))
+				var lines2: Array = (q["ask"] as Array).duplicate()
+				lines2.append("Es streift %s von hier umher." % _dir_name(_bounty_tile(k) - world.tile_at(n.position)))
+				return lines2
+			if Game.flags.get(key + "_kill", false):
+				return [str(q["thanks"]), _wq_reward(k)]
+			return ["%s lebt noch. Es streift %s von hier umher." % [q["boss_name"], _dir_name(_bounty_tile(k) - world.tile_at(n.position))]]
+	return ["..."]
+
+
+func _dir_name(d: Vector2i) -> String:
+	var a := rad_to_deg(Vector2(d).angle())
+	var names := ["im Osten", "im Südosten", "im Süden", "im Südwesten", "im Westen", "im Nordwesten", "im Norden", "im Nordosten"]
+	return names[int(round(fposmod(a, 360.0) / 45.0)) % 8]
+
+
+func _wq_reward(k: int) -> String:
+	var q: Dictionary = wanderer_quests[k]
+	Game.flags["wq_%d" % k] = 2
+	Game.inv["gold"] += int(q["gold"])
+	Game.train(q["skill"], float(q["xp"]))
+	var it := Items.roll_loot(int(q["lvl"]) + 2, true)
+	Game.add_item(it, 1, false)
+	Game.play_sfx("victory", 0.0)
+	Game.save_game()
+	return "Belohnung: %d Gold, %s +%.1f und %s." % [q["gold"], Game.SKILL_NAMES[q["skill"]], q["xp"], Items.item_name(it)]
+
+
+func _start_escort(n: Npc) -> void:
+	escort = n
+	n.following = true
+	n.hp = n.max_hp
+	var dt: Vector2i = escort_dest(n.region_k)["tile"]
+	escort_start_d = n.position.distance_to(Vector2((dt.x + 0.5) * T, (dt.y + 0.5) * T))
+	escort_ambush = false
+
+
+func escort_failed(n: Npc) -> void:
+	n.following = false
+	n.hp = n.max_hp
+	n.position = n.home
+	escort = null
+	Game.flags["wq_%d" % n.region_k] = 0
+	Game.toast.emit("%s ist schwer verletzt und flieht zurück. Eskorte gescheitert!" % n.display_name, Color("ff7060"))
+
+
+func _bounty_tile(k: int) -> Vector2i:
+	if _bounty_cache.has(k):
+		return _bounty_cache[k]
+	if map_name != "world":
+		return Vector2i(int(regions[k]["center"][0]), int(regions[k]["center"][1]))
+	_bounty_cache[k] = _bounty_tile_calc(k)
+	return _bounty_cache[k]
+
+
+func _bounty_tile_calc(k: int) -> Vector2i:
+	var c: Array = regions[k]["center"]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7919 * (k + 3)
+	var a := rng.randf() * TAU
+	var base := Vector2i(int(c[0] + cos(a) * 22.0), int(c[1] + sin(a) * 22.0))
+	return _walkable_near(base, k)
+
+
+## Who a monster goes after: the escorted NPC when it is closer than the player.
+func enemy_target(pos: Vector2) -> Node2D:
+	if escort and is_instance_valid(escort) and escort.following:
+		if pos.distance_to(escort.position) < pos.distance_to(player.position) - 10.0:
+			return escort
+	return player
+
+
+func _wanderer_tick(delta: float) -> void:
+	if map_name != "world":
+		return
+	wander_t -= delta
+	if escort and is_instance_valid(escort) and escort.following:
+		var k := escort.region_k
+		var dt: Vector2i = escort_dest(k)["tile"]
+		var dp := Vector2((dt.x + 0.5) * T, (dt.y + 0.5) * T)
+		var d := escort.position.distance_to(dp)
+		if not escort_ambush and d < escort_start_d * 0.55:
+			escort_ambush = true
+			var fam := Story.region_monsters(k, str(regions[k]["biome"]))
+			for i in 3 + k / 10:
+				var f: Array = fam[i % fam.size()]
+				var ang := randf() * TAU
+				var e := spawn_enemy(f[0], escort.position + Vector2.from_angle(ang) * 110.0, region_level(k), f[1])
+				e.position = escort.position + Vector2.from_angle(ang) * 110.0
+			Game.toast.emit("Ein Hinterhalt! Beschütze %s!" % escort.display_name, Color("ff9060"))
+		if d < 6.0 * T:
+			var n := escort
+			n.following = false
+			escort = null
+			hud.show_dialog(n.display_name, [str(n.quest["thanks"]), _wq_reward(k)])
+	if wander_t > 0.0:
+		return
+	wander_t = 1.0
+	# bounty monsters appear when the player comes close to their lair
+	if bounty_enemy and is_instance_valid(bounty_enemy):
+		return
+	bounty_enemy = null
+	for k in regions_open():
+		var q: Dictionary = wanderer_quests[k] if k < wanderer_quests.size() else {}
+		if q.is_empty() or q["type"] != "bounty" or _wq_state(k) != 1 or Game.flags.get("wq_%d_kill" % k, false):
+			continue
+		var bt := _bounty_tile(k)
+		var bp := Vector2((bt.x + 0.5) * T, (bt.y + 0.5) * T)
+		if bp.distance_to(player.position) < 26.0 * T:
+			var e := spawn_enemy(str(q["target"]), bp, region_level(k) + 2, "riss" if k >= 10 else "")
+			e.make_elite()
+			e.max_hp *= 2.2
+			e.hp = e.max_hp
+			e.draw_scale = 1.6
+			e.display_name = str(q["boss_name"])
+			e.set_meta("bounty", k)
+			bounty_enemy = e
+			Game.toast.emit("%s wittert dich!" % q["boss_name"], Color("ffb060"))
+			return
 
 
 ## Seals two rooms with rune gates: the first opens with 2 rune stones elsewhere in the dungeon,
@@ -789,7 +1149,7 @@ func _spawner(delta: float) -> void:
 	spawn_t = 0.6
 	var enemies := get_enemies()
 	for e in enemies:
-		if e.position.distance_to(player.position) > 520.0 and e is Enemy:
+		if e.position.distance_to(player.position) > 520.0 and e is Enemy and not e.has_meta("bounty"):
 			e.queue_free()
 	var night := day_time > 0.65 and day_time < 0.92
 	if enemies.size() >= (9 if night else 7):
@@ -901,6 +1261,18 @@ func map_texture() -> ImageTexture:
 		if not Game.flags.get("rift_%d" % rk, false):
 			var rp: Array = regions[rk]["rift"]
 			img.fill_rect(Rect2i(int(rp[0]) - 3, int(rp[1]) - 3, 7, 7), Color("d060ff"))
+	for k in (mini(n_open, wanderer_quests.size()) if map_name == "world" else 0):
+		var st := _wq_state(k)
+		var wq: Dictionary = wanderer_quests[k]
+		if st == 0 and wanderers.has(k) and is_instance_valid(wanderers[k]):
+			var wt := world.tile_at(wanderers[k].position)
+			img.fill_rect(Rect2i(wt.x - 2, wt.y - 2, 5, 5), Color("ffd040"))
+		elif st == 1 and wq["type"] == "bounty" and not Game.flags.get("wq_%d_kill" % k, false):
+			var bt := _bounty_tile(k)
+			img.fill_rect(Rect2i(bt.x - 3, bt.y - 3, 7, 7), Color("ff3030"))
+		elif st == 1 and wq["type"] == "escort":
+			var et: Vector2i = escort_dest(k)["tile"]
+			img.fill_rect(Rect2i(et.x - 3, et.y - 3, 7, 7), Color("60ff80"))
 	if map_name == "world":
 		var t := world.tile_at(player.position)
 		img.fill_rect(Rect2i(t.x - 3, t.y - 3, 7, 7), Color.WHITE)
@@ -1071,6 +1443,7 @@ func _process(delta: float) -> void:
 		_spawner(delta)
 		_discover(delta)
 		_check_rift(delta)
+		_wanderer_tick(delta)
 	if player:
 		Game.area_level = map_level if map_name != "world" else maxi(1, world_level(world.tile_at(player.position)))
 
@@ -1087,6 +1460,15 @@ func _check_tile_under_player() -> void:
 		# entrances are solid-looking cave tiles; trigger when touching from below
 		var front := world.tile_at(player.position + Vector2(0, -12))
 		var key := "%d,%d" % [front.x, front.y]
+		if world.get_c(front.x, front.y) == "D" and player.facing.y < -0.5:
+			trig = true
+			if not on_trigger:
+				on_trigger = true
+				Game.flags["return_x"] = front.x
+				Game.flags["return_y"] = front.y + 1
+				Game.play_sfx("door")
+				load_map("haus-%d-%d" % [front.x, front.y], "stairs")
+				return
 		if wdata["entrances"].has(key):
 			trig = true
 			if not on_trigger:
@@ -1136,6 +1518,8 @@ func _update_light(delta: float) -> void:
 		tint.color = Color(0.32, 0.3, 0.42) * base_tint
 		player_light.energy = 1.15
 		ambient.set_mode("dungeon")
+	if Game.buffs.has("fackel"):
+		player_light.energy = maxf(player_light.energy, 1.0) * 1.4
 	player_light.enabled = player_light.energy > 0.02
 	if player:
 		player_light.position = player.position + Vector2(0, -6)
@@ -1167,6 +1551,10 @@ func do_cast() -> void:
 	player.cast()
 
 
+func do_special() -> void:
+	player.special()
+
+
 func do_potion() -> void:
 	player.drink()
 	view.on_action("drink")
@@ -1178,8 +1566,8 @@ func do_interact() -> void:
 		var t := world.tile_at(p)
 		var c := world.get_c(t.x, t.y)
 		match c:
-			"W":
-				hud.open_menu("craft")
+			"W", "&", "$":
+				hud.open_menu("craft", "", "", {"W": "bench", "&": "anvil", "$": "brew"}[c])
 				return
 			"c", "K":
 				world.set_c(t.x, t.y, "O")
@@ -1199,6 +1587,19 @@ func do_interact() -> void:
 					Game.add_item("pfeile", 5)
 					Game.add_item("gold", 15)
 				Game.save_game()
+				return
+			"z":
+				Game.hp = Game.max_hp()
+				Game.mana = Game.max_mana()
+				Game.save_game()
+				Game.play_sfx("select", 0.0)
+				hud.show_dialog("", ["Du legst dich kurz hin und ruhst dich aus.", "Leben und Mana sind wieder voll. Das Spiel wurde gespeichert."])
+				return
+			"D" when map_name == "world":
+				Game.flags["return_x"] = t.x
+				Game.flags["return_y"] = t.y + 1
+				Game.play_sfx("door")
+				load_map("haus-%d-%d" % [t.x, t.y], "stairs")
 				return
 			"G":
 				hud.open_menu("travel")
@@ -1293,6 +1694,18 @@ func boss_intro(b: Entity) -> void:
 	else:
 		hud.show_dialog("Morgrath", ["Wer wagt es, meinen Schlaf zu stören?",
 			"Der Splitter des Weltenherzens gehört MIR. Deine Knochen werden meine Gruft schmücken!"])
+
+
+func boss_phase(b: Node, ph: int) -> void:
+	Game.play_sfx("roar", 0.0)
+	shake(8.0)
+	if ph == 2:
+		hud.show_dialog(str(b.display_name), ["Du bist stärker, als ich dachte...", "Doch die Schatten gehorchen MIR. Steht auf, meine Diener!"])
+	else:
+		Game.play_music("final")
+		hud.show_dialog(str(b.display_name), ["GENUG! Ich bin älter als die Welt selbst!", "Ich war ein Erstgeborener. Ich zerbrach das Herz, und ich zerbreche DICH!"])
+		b.tint = Color(0.35, 0.2, 0.6)
+		b.dmg_mult *= 1.2
 
 
 func boss_defeated() -> void:

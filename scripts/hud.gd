@@ -20,6 +20,7 @@ var t := 0.0
 var menu: Control
 var menu_at_stone := false
 var menu_at_bench := false
+var menu_station := ""
 var menu_msg := ""
 var confirm_new := false
 
@@ -48,6 +49,8 @@ func _layout() -> void:
 		{"id": "potion", "label": "Trank", "pos": Vector2(W - 92, 46), "r": 12.0, "col": Color("a03048")},
 		{"id": "menu", "label": "Menü", "pos": Vector2(W - 92, 17), "r": 12.0, "col": Color("4a4a5a")},
 		{"id": "swap_arrow", "label": "Pfeil", "pos": Vector2(W - 132, H - 22), "r": 10.0, "col": Color("3a6a3a")},
+		{"id": "special", "label": "Spezial", "pos": Vector2(W - 148, H - 64), "r": 15.0, "col": Color("b08020")},
+		{"id": "swap_special", "label": "", "pos": Vector2(W - 168, H - 90), "r": 9.0, "col": Color("806020")},
 		{"id": "swap_spell", "label": "Zauber", "pos": Vector2(W - 64, H - 124), "r": 10.0, "col": Color("5a3a8a")},
 	]
 
@@ -165,6 +168,10 @@ func _on_key(k: int) -> void:
 			_press("potion")
 		KEY_R:
 			_press("swap_arrow")
+		KEY_I:
+			_press("special")
+		KEY_O:
+			_press("swap_special")
 		KEY_F:
 			_press("swap_spell")
 		KEY_TAB, KEY_M, KEY_ESCAPE:
@@ -185,6 +192,12 @@ func _press(id: String) -> void:
 			main.do_potion()
 		"menu":
 			open_menu("char")
+		"special":
+			main.do_special()
+		"swap_special":
+			var spc := Game.cycle_special()
+			Game.play_sfx("select", 0.0)
+			add_toast("Spezialattacke: %s" % (Game.SPECIALS[spc]["name"] if spc != "" else "keine"), Color("ffe0a0"))
 		"swap_arrow":
 			var a := Game.cycle_arrow()
 			Game.play_sfx("select", 0.0)
@@ -288,6 +301,8 @@ func _draw_bars() -> void:
 		extra.append("Schlüssel %d" % Game.inv["schluessel"])
 	if Game.flags.get("moorstiefel", false):
 		extra.append("Moorstiefel")
+	for bk in Game.buffs:
+		extra.append("%s %ds" % [{"kraft": "Stärke", "schutz": "Schutz", "fackel": "Fackel"}.get(bk, bk), ceili(Game.buffs[bk])])
 	if not extra.is_empty():
 		_text_f("   ".join(extra), Vector2(8, 64), 7, Ui.GOLD)
 	_draw_minimap()
@@ -401,6 +416,14 @@ func _draw_controls(s: Vector2) -> void:
 		var sp := Game.current_spell()
 		_text_c("%d" % ceili(Game.spell_cost_of(sp)), mb["pos"] + Vector2(mb["r"] * 0.75, -mb["r"] * 0.6), 6, Color("b0c8ff"))
 		_text_f(Game.SPELLS[sp]["name"], mb["pos"] + Vector2(0, -mb["r"] - 4), 6, Color("d8c0ff"), true)
+	var spb: Dictionary = buttons.filter(func(bb): return bb["id"] == "special")[0]
+	var spc := Game.current_special()
+	if spc != "" and main.player:
+		_text_f(Game.SPECIALS[spc]["name"], spb["pos"] + Vector2(0, -spb["r"] - 3), 6, Color("ffe0a0"), true)
+		var cdv: float = main.player.special_cd.get(spc, 0.0)
+		if cdv > 0.0:
+			var frac: float = cdv / float(Game.SPECIALS[spc]["cd"])
+			draw_arc(spb["pos"], spb["r"] - 2.0, -PI / 2, -PI / 2 + TAU * frac, 24, Color(0, 0, 0, 0.6), 4.0)
 	var sbn = buttons[1]
 	var am := Game.current_arrow()
 	if am != "pfeile":
@@ -410,7 +433,10 @@ func _draw_controls(s: Vector2) -> void:
 func _icon(id: String, p: Vector2, s: float) -> void:
 	var w := Color(1, 1, 1, 0.95)
 	match id:
-		"swap_arrow", "swap_spell":
+		"special":
+			draw_colored_polygon(PackedVector2Array([p + Vector2(0, -s), p + Vector2(s * 0.3, -s * 0.3), p + Vector2(s, 0), p + Vector2(s * 0.3, s * 0.3),
+				p + Vector2(0, s), p + Vector2(-s * 0.3, s * 0.3), p + Vector2(-s, 0), p + Vector2(-s * 0.3, -s * 0.3)]), Color("ffe080"))
+		"swap_arrow", "swap_spell", "swap_special":
 			draw_arc(p, s * 0.8, 0.3, TAU - 0.6, 20, w, 1.4, true)
 			var tip := p + Vector2.from_angle(0.3) * s * 0.8
 			draw_colored_polygon(PackedVector2Array([tip + Vector2(-2.5, -1.5), tip + Vector2(2.5, -1.5), tip + Vector2(0, 2.5)]), w)
@@ -489,11 +515,12 @@ var menu_shop := ""
 var menu_shop_name := ""
 
 
-func open_menu(tab := "char", shop := "", shop_name := "") -> void:
+func open_menu(tab := "char", shop := "", shop_name := "", station := "") -> void:
 	menu_tab = tab
 	menu_shop = shop
 	menu_shop_name = shop_name
-	menu_at_bench = tab == "craft"
+	menu_station = station
+	menu_at_bench = station != ""
 	menu_at_stone = tab == "travel"
 	menu_msg = ""
 	confirm_new = false
@@ -551,7 +578,7 @@ func _build_menu() -> void:
 	var ttl := Ui.label("VALDRITH", 11, Ui.GOLD, true)
 	ttl.custom_minimum_size = Vector2(62, 0)
 	tabs.add_child(ttl)
-	var tab_list := [["char", "Charakter"], ["gear", "Inventar"], ["craft", "Herstellen"], ["quest", "Aufträge"], ["map", "Karte"]]
+	var tab_list := [["char", "Charakter"], ["gear", "Inventar"], ["craft", "Herstellen"], ["quest", "Aufträge"], ["map", "Karte"], ["options", "Optionen"]]
 	if menu_shop != "":
 		tab_list.append(["shop", "Handel"])
 	if menu_at_stone:
@@ -593,6 +620,8 @@ func _build_menu() -> void:
 			_tab_map(body)
 		"quest":
 			_tab_quest(body)
+		"options":
+			_tab_options(body)
 		"travel":
 			_tab_travel(body)
 	if menu_msg != "":
@@ -702,10 +731,172 @@ func _tab_char(body: Control) -> void:
 	right.add_child(Ui.label("Musik: Tanner Helland (CC BY 4.0)", 7, Ui.TEXT_DIM))
 
 
+var _preview_yaw := 0.4
+
+
+func _preview_view() -> Control:
+	var svc := SubViewportContainer.new()
+	svc.stretch = true
+	svc.custom_minimum_size = Vector2(88, 112)
+	svc.process_mode = Node.PROCESS_MODE_ALWAYS
+	var sv := SubViewport.new()
+	sv.own_world_3d = true
+	sv.transparent_bg = true
+	sv.msaa_3d = Viewport.MSAA_2X
+	sv.process_mode = Node.PROCESS_MODE_ALWAYS
+	svc.add_child(sv)
+	var root3 := Node3D.new()
+	sv.add_child(root3)
+	var px: Dictionary = main.view.make_preview()
+	var fig: Node3D = px["node"]
+	fig.rotation.y = _preview_yaw
+	root3.add_child(fig)
+	if px["ap"]:
+		(px["ap"] as Node).process_mode = Node.PROCESS_MODE_ALWAYS
+	var cam := Camera3D.new()
+	cam.fov = 30.0
+	cam.position = Vector3(0, 1.25, 4.6)
+	root3.add_child(cam)
+	cam.look_at(Vector3(0, 0.95, 0))
+	var key := DirectionalLight3D.new()
+	key.rotation = Vector3(-0.6, 0.5, 0)
+	key.light_energy = 1.3
+	root3.add_child(key)
+	var rim := OmniLight3D.new()
+	rim.position = Vector3(-1.5, 2.2, -1.5)
+	rim.light_color = Color(1.0, 0.85, 0.6)
+	rim.light_energy = 2.0
+	rim.omni_range = 6.0
+	root3.add_child(rim)
+	var we := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_CLEAR_COLOR
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.55, 0.55, 0.65)
+	env.ambient_light_energy = 0.8
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	we.environment = env
+	root3.add_child(we)
+	# slow turntable; drag left/right to turn
+	svc.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseMotion and (ev.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+			_preview_yaw += ev.relative.x * 0.03
+			fig.rotation.y = _preview_yaw
+		elif ev is InputEventScreenDrag:
+			_preview_yaw += ev.relative.x * 0.03
+			fig.rotation.y = _preview_yaw)
+	return svc
+
+
+var craft_sel := ""
+
+
+## Stat lines of an item, with the difference to what is equipped in that slot.
+func _compare_rows(det: Control, id2: String) -> void:
+	var d := Items.def(id2)
+	var rar: String = Items.RARITY_NAMES[int(d.get("rarity", 0))]
+	det.add_child(Ui.label("%s · %s" % [Items.SLOT_NAMES[d["slot"]], rar], 8, Ui.TEXT_DIM))
+	var cur := str(Game.equip.get(d["slot"], ""))
+	var cd := Items.def(cur) if cur != "" else {}
+	var names := {"atk": "Angriff", "bow": "Bogen", "spell": "Magie", "def": "Rüstung", "block": "Block", "crit": "Kritisch", "hp": "Leben", "mana": "Mana", "regen": "Manaregen", "speed": "Tempo"}
+	for st in names:
+		var v := float(d.get(st, 0.0))
+		var cv := float(cd.get(st, 0.0))
+		if v == 0.0 and cv == 0.0:
+			continue
+		var row := HBoxContainer.new()
+		var a := Ui.label(names[st], 9, Ui.TEXT_DIM)
+		a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(a)
+		var pct: bool = st in ["block", "crit"]
+		row.add_child(Ui.label(("%d%%" % roundi(v * 100)) if pct else ("%+.0f" % v if st == "speed" else ("%.1f" % v if st == "regen" else "%d" % roundi(v))), 9, Ui.TEXT))
+		var diff := v - cv
+		if absf(diff) > 0.001:
+			var dt := ("%+d%%" % roundi(diff * 100)) if pct else ("%+.1f" % diff if st == "regen" else "%+d" % roundi(diff))
+			row.add_child(Ui.label("  " + dt, 8, Ui.GOOD if diff > 0 else Ui.BAD))
+		det.add_child(row)
+	if d.has("proc"):
+		var pl := Ui.label("%d%% %s bei Treffer" % [roundi(Items.proc_chance(id2) * 100.0), Game.SPELLS[d["proc"]]["name"]], 8, Color("ffb070"))
+		pl.autowrap_mode = TextServer.AUTOWRAP_WORD
+		det.add_child(pl)
+	var cl := Ui.label("Vergleich mit: " + (Items.item_name(cur) if cur != "" else "nichts angelegt"), 7, Ui.TEXT_DIM)
+	cl.autowrap_mode = TextServer.AUTOWRAP_WORD
+	cl.custom_minimum_size = Vector2(130, 0)
+	det.add_child(cl)
+
+
+func _tab_options(body: Control) -> void:
+	var left := _column(body, "Lautstärke", false)
+	for bus in Game.VOLUME_BUSES:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		var l := Ui.label(Game.VOLUME_BUSES[bus], 9)
+		l.custom_minimum_size = Vector2(90, 0)
+		row.add_child(l)
+		var sl := HSlider.new()
+		sl.min_value = 0.0
+		sl.max_value = 1.0
+		sl.step = 0.05
+		sl.value = Game.volumes[bus]
+		sl.custom_minimum_size = Vector2(150, 14)
+		sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var pct := Ui.label("%d%%" % roundi(Game.volumes[bus] * 100.0), 9, Ui.GOLD)
+		pct.custom_minimum_size = Vector2(34, 0)
+		var bname: String = bus
+		sl.value_changed.connect(func(v: float):
+			Game.set_volume(bname, v)
+			pct.text = "%d%%" % roundi(v * 100.0)
+			if bname == "Combat":
+				Game.play_sfx("hit", 0.0)
+			elif bname == "Ui":
+				Game.play_sfx("select", 0.0))
+		row.add_child(sl)
+		row.add_child(pct)
+		left.add_child(row)
+	var right := _column(body, "Spiel", false, 170)
+	right.add_child(_button("Spiel speichern", func():
+		Game.save_game()
+		Game.play_sfx("chest", 0.0)
+		menu_msg = "Spiel gespeichert (%s)." % Time.get_time_string_from_system().substr(0, 5)
+		_build_menu()))
+	var info := Ui.label("Das Spiel speichert außerdem automatisch beim Betreten neuer Orte, beim Schließen des Menüs und beim Beenden.", 8, Ui.TEXT_DIM)
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD
+	right.add_child(info)
+	right.add_child(Control.new())
+	right.add_child(Ui.label("Steuerung (PC)", 9, Ui.GOLD))
+	for line in ["WASD / Pfeile: Laufen", "J / Leertaste: Schwert", "K: Bogen · R: Pfeilart", "L: Zauber · F: Zauber wechseln",
+			"I: Spezialattacke · O: Spezial wechseln",
+			"E: Aktion · Q: Heiltrank", "Tab / M / Esc: Menü"]:
+		right.add_child(Ui.label(line, 8, Ui.TEXT))
+
+
 func _tab_quest(body: Control) -> void:
 	var left := _column(body, "Aufträge")
 	var n: int = main.regions_open()
 	var shown := 0
+	# requests of wandering NPCs
+	for k in range(n - 1, -1, -1):
+		if k >= main.wanderer_quests.size():
+			continue
+		var st := int(Game.flags.get("wq_%d" % k, 0))
+		if st != 1:
+			continue
+		var wq: Dictionary = main.wanderer_quests[k]
+		var info := ""
+		match str(wq["type"]):
+			"fetch":
+				info = "%d/%d %s, zurück zu %s" % [mini(int(Game.inv.get(wq["target"], 0)), int(wq["n"])), wq["n"], Story.GOOD_NAMES[wq["target"]], wq["name"]]
+			"escort":
+				info = "Begleite %s nach %s%s" % [wq["name"], main.escort_dest(k)["name"], "" if main.escort and main.escort.region_k == k else " (ansprechen zum Weitergehen)"]
+			"bounty":
+				info = "Erledigt, zurück zu %s" % wq["name"] if Game.flags.get("wq_%d_kill" % k, false) else "Erlege %s (rotes Zeichen auf der Karte)" % wq["boss_name"]
+		var v2 := VBoxContainer.new()
+		v2.add_theme_constant_override("separation", 0)
+		v2.add_child(Ui.label("✧ " + str(wq["title"]), 9, Color("ffe080")))
+		v2.add_child(Ui.label("%s · %s · %d Gold, %s +%.1f, Ausrüstung" % [info, main.regions[k]["name"], wq["gold"], Game.SKILL_NAMES[wq["skill"]], wq["xp"]], 7, Ui.TEXT_DIM))
+		left.add_child(v2)
+		shown += 1
 	for k in range(n - 1, -1, -1):
 		var qs: Array = main.region_quests[k]
 		for i in qs.size():
@@ -818,9 +1009,12 @@ func _tab_gear(body: Control) -> void:
 			Game.play_sfx("select", 0.0)
 			_build_menu())
 		grid_eq.add_child(sl)
-	doll.add_child(Ui.label("Angriff %.0f" % Game.sword_damage(), 8, Ui.TEXT_DIM))
-	doll.add_child(Ui.label("Rüstung %d" % roundi(Game.defense()), 8, Ui.TEXT_DIM))
-	doll.add_child(Ui.label("Leben %d" % roundi(Game.max_hp()), 8, Ui.TEXT_DIM))
+	# live 3D preview of the hero with the current gear
+	var pv := _card(body, "", 92, false)
+	pv.add_child(_preview_view())
+	pv.add_child(Ui.label("Angriff %.0f" % Game.sword_damage(), 8, Ui.TEXT_DIM))
+	pv.add_child(Ui.label("Rüstung %d" % roundi(Game.defense()), 8, Ui.TEXT_DIM))
+	pv.add_child(Ui.label("Leben %d" % roundi(Game.max_hp()), 8, Ui.TEXT_DIM))
 	# bag
 	var bag := _card(body, "Gepäck")
 	var sc := ScrollContainer.new()
@@ -828,7 +1022,7 @@ func _tab_gear(body: Control) -> void:
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	bag.add_child(sc)
 	var grid := GridContainer.new()
-	grid.columns = 7
+	grid.columns = 5
 	grid.add_theme_constant_override("h_separation", 3)
 	grid.add_theme_constant_override("v_separation", 3)
 	sc.add_child(grid)
@@ -837,7 +1031,7 @@ func _tab_gear(body: Control) -> void:
 		if Items.is_gear(k) and int(Game.inv[k]) > 0:
 			keys.append(k)
 	keys.sort_custom(func(x, y): return Items.def(x).get("rarity", 0) * 10 + Items.def(x).get("tier", 0) > Items.def(y).get("rarity", 0) * 10 + Items.def(y).get("tier", 0))
-	for k in ["trank", "pfeile", "eisenpfeile", "feuerpfeile", "frostpfeile", "giftpfeile", "holz", "erz", "felle", "kraeuter", "pilze",
+	for k in ["trank", "trank_klein", "manatrank", "kraft", "schutz", "fackel", "pfeile", "eisenpfeile", "feuerpfeile", "frostpfeile", "giftpfeile", "holz", "erz", "felle", "kraeuter", "pilze",
 			"spinnenseide", "giftdruese", "frostkristall", "golemkern", "chitin", "sonnenstaub", "essenz", "rissglas", "schluessel"]:
 		if int(Game.inv.get(k, 0)) > 0:
 			keys.append(k)
@@ -853,7 +1047,7 @@ func _tab_gear(body: Control) -> void:
 			_build_menu())
 		grid.add_child(sl2)
 		shown += 1
-	for i in maxi(0, 28 - shown):
+	for i in maxi(0, 20 - shown):
 		grid.add_child(Ui.Slot.new("", "", 0, 24.0))
 	var junk := _button("Alles Einfache zerlegen", func():
 		menu_msg = Game.salvage_all_junk()
@@ -877,11 +1071,20 @@ func _tab_gear(body: Control) -> void:
 	nl.custom_minimum_size = Vector2(140, 0)
 	det.add_child(nl)
 	if not is_gear:
-		det.add_child(Ui.label("Material / Verbrauchsgut", 8, Ui.TEXT_DIM))
+		var usable: bool = Game.USABLE.has(id2)
+		det.add_child(Ui.label("Verbrauchsgut" if usable else "Material", 8, Ui.TEXT_DIM))
 		det.add_child(Ui.label("Anzahl: %d" % int(Game.inv.get(id2, 0)), 9))
+		if usable:
+			var ul := Ui.label(Game.USABLE[id2].replace("%%", "%"), 8, Ui.TEXT)
+			ul.autowrap_mode = TextServer.AUTOWRAP_WORD
+			ul.custom_minimum_size = Vector2(140, 0)
+			det.add_child(ul)
+			det.add_child(_button("Benutzen", func():
+				menu_msg = Game.use_item(id2)
+				_build_menu()))
 		return
 	var d := Items.def(id2)
-	var rar: String = ["Gewöhnlich", "Magisch", "Selten", "Einzigartig"][int(d.get("rarity", 0))]
+	var rar: String = Items.RARITY_NAMES[int(d.get("rarity", 0))]
 	det.add_child(Ui.label("%s · %s" % [Items.SLOT_NAMES[d["slot"]], rar], 8, Ui.TEXT_DIM))
 	var cur := ""
 	if menu_sel_slot == "":
@@ -972,12 +1175,14 @@ func _item_row(id: String, n := 0) -> HBoxContainer:
 
 
 func _tab_craft(body: Control) -> void:
-	var col := _column(body, "Werkbank" if menu_at_bench else "Rezepte")
-	if not menu_at_bench:
-		var hint := Ui.label("Stell dich an eine Werkbank (in jeder Stadt) und drücke Aktion, um herzustellen.", 8, Color("ffb080"))
-		hint.autowrap_mode = TextServer.AUTOWRAP_WORD
-		col.add_child(hint)
+	var col := _column(body, Game.STATION_NAMES[menu_station] if menu_station != "" else "Unterwegs herstellen")
+	var hint_txt := "Pfeile, kleine Heiltränke und Fackeln gehen überall. Schmieden nur am Amboss, Tränke am Braufass, Schnitzen und Schriftrollen an der Werkbank (in jeder Stadt)."
+	var hint := Ui.label(hint_txt, 8, Color("ffb080"))
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD
+	col.add_child(hint)
 	for r in Game.recipes:
+		if r["station"] != "" and r["station"] != menu_station:
+			continue
 		# only show what the player can almost make (keeps the list short)
 		var rsk: float = Game.skills[r["skill"]]
 		if float(r.get("min", 0.0)) > rsk + 15.0:
@@ -991,7 +1196,11 @@ func _tab_craft(body: Control) -> void:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 5)
 		var sl := Ui.Slot.new(rid, "", 0, 20.0)
-		sl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		sl.selected = craft_sel == rid
+		sl.pressed.connect(func():
+			craft_sel = rid
+			Game.play_sfx("select", 0.0)
+			_build_menu())
 		row.add_child(sl)
 		var v := VBoxContainer.new()
 		v.add_theme_constant_override("separation", 0)
@@ -1005,10 +1214,28 @@ func _tab_craft(body: Control) -> void:
 			menu_msg = Game.craft(rid)
 			Game.play_sfx("craft", 0.05)
 			_build_menu())
-		btn.disabled = not menu_at_bench or not ok
+		btn.disabled = not ok
 		btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(btn)
 		col.add_child(row)
+	# details of the selected recipe: stat range + comparison with the equipped item
+	var det := _card(body, "Vorschau", 150, false)
+	if craft_sel == "" or not Items.is_gear(craft_sel):
+		var hl := Ui.label("Tippe auf ein Symbol, um die Werte zu sehen und mit deiner Ausrüstung zu vergleichen.", 8, Ui.TEXT_DIM)
+		hl.autowrap_mode = TextServer.AUTOWRAP_WORD
+		hl.custom_minimum_size = Vector2(140, 0)
+		det.add_child(hl)
+		return
+	var nl := Ui.label(Items.item_name(craft_sel), 10, Items.rarity_color(craft_sel))
+	nl.autowrap_mode = TextServer.AUTOWRAP_WORD
+	nl.custom_minimum_size = Vector2(140, 0)
+	det.add_child(nl)
+	var rng := Items.craft_range(craft_sel)
+	var rnames := {"atk": "Angriff", "bow": "Bogen", "spell": "Magie", "def": "Rüstung", "hp": "Leben", "mana": "Mana"}
+	for k in rng:
+		det.add_child(Ui.label("%s %d–%d" % [rnames[k], rng[k][0], rng[k][1]], 9, Ui.GOLD))
+	det.add_child(Ui.label("Durchschnitt im Vergleich:", 7, Ui.TEXT_DIM))
+	_compare_rows(det, Items._with_q(craft_sel, 50))
 
 
 func _tab_shop(body: Control) -> void:

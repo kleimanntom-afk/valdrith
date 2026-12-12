@@ -22,7 +22,11 @@ var tint := Color.WHITE
 var dmg_mult := 1.0
 var level := 1
 var rift_k := -1
-const HP_FACTOR := {"kaldor": 1.0, "zirra": 1.0, "schatten": 1.25, "": 0.8}
+## attack mix (empty = classic pattern); phase_sets overrides per phase (final boss)
+var attacks: Array = []
+var phase_sets: Array = []
+var minion := "skeleton" if true else "wisp"
+const HP_FACTOR := {"kaldor": 1.0, "zirra": 1.0, "schatten": 1.9, "": 0.8}
 
 
 ## Scales a dungeon boss to the area level.
@@ -41,6 +45,7 @@ func setup_rift(k: int, nm: String, lvl: int, col: Color) -> void:
 	level = lvl
 	dmg_mult = 1.0 + 0.17 * (lvl - 1)
 	set_meta("hp_override", (300.0 + 70.0 * lvl) * (0.45 if k < 29 else 1.0))
+	attacks = BossSkills.guardian_set(k, false)
 
 
 func set_variant(v: String) -> void:
@@ -50,6 +55,17 @@ func set_variant(v: String) -> void:
 	tint = d["tint"]
 	dmg_mult = 1.0 + (d["hp"] - 400.0) / 500.0
 	set_meta("hp_override", d["hp"])
+	match v:
+		"kaldor":
+			attacks = ["charge", "frost_nova", "leap", "ground_slam"]
+			set_meta("bullet", "ice")
+		"zirra":
+			attacks = ["fan", "spiral", "vanish", "meteor"]
+		"schatten":
+			minion = "shade"
+			phase_sets = [["charge", "spiral", "bone_ring"], ["meteor", "leap", "summon", "spiral"],
+				["meteor", "spiral", "frost_nova", "leap", "ground_slam", "charge"]]
+			attacks = phase_sets[0]
 
 
 func _ready() -> void:
@@ -76,7 +92,7 @@ func _process(delta: float) -> void:
 		queue_redraw()
 		return
 	mode_t -= delta
-	var spd := 30.0 if phase == 1 else 44.0
+	var spd := 30.0 if phase == 1 else (44.0 if phase == 2 else 58.0)
 	match mode:
 		"walk":
 			move((to_p.normalized() * spd + knock) * delta)
@@ -105,10 +121,11 @@ func _process(delta: float) -> void:
 				mode = "walk"
 				mode_t = 1.6
 		"cast":
-			bob = -3.0
+			if bob > -10.0:
+				bob = -3.0
 			if mode_t <= 0.0:
 				mode = "walk"
-				mode_t = 2.0 if phase == 1 else 1.4
+				mode_t = 2.0 if phase == 1 else (1.4 if phase == 2 else 0.9)
 	if to_p.x != 0.0:
 		flip = to_p.x < 0.0
 	if d < radius + p.radius + 4.0:
@@ -118,6 +135,10 @@ func _process(delta: float) -> void:
 
 func _pick_attack() -> void:
 	next_attack += 1
+	if not attacks.is_empty():
+		var list: Array = attacks if phase_sets.is_empty() else phase_sets[mini(phase - 1, phase_sets.size() - 1)]
+		_do_attack(str(list[next_attack % list.size()]))
+		return
 	if phase == 2 and next_attack % 3 == 0 and main.count_enemies() < 5:
 		mode = "cast"
 		mode_t = 0.8
@@ -142,6 +163,34 @@ func _pick_attack() -> void:
 		Game.play_sfx("fireball", 0.1)
 
 
+func _do_attack(a: String) -> void:
+	match a:
+		"charge":
+			mode = "telegraph"
+			mode_t = 0.65 if phase < 3 else 0.45
+			flash = 0.65
+		"bone_ring":
+			mode = "cast"
+			mode_t = 0.6
+			var n := 10 if phase == 1 else 14
+			var off := randf() * TAU
+			for i in n:
+				main.spawn_projectile(get_meta("bullet", "bone"), position, Vector2.from_angle(off + TAU * i / n) * (85.0 if phase == 1 else 105.0), 6.0 * dmg_mult, "enemy", "")
+			Game.play_sfx("fireball", 0.1)
+		"summon":
+			mode = "cast"
+			mode_t = 0.8
+			if main.count_enemies() < 6:
+				for i in 2:
+					var off2 := Vector2.from_angle(randf() * TAU) * 28.0
+					main.spawn_enemy(minion, position + off2, level, "schatten" if minion == "shade" else "")
+					main.fx.burst(position + off2, Color("a060ff"), 14)
+			Game.play_sfx("roar", 0.2)
+		_:
+			mode = "cast"
+			mode_t = BossSkills.run(self, a) * (0.7 if phase >= 3 else 1.0)
+
+
 func take_hit(dmg: float, kb: Vector2, crit := false) -> void:
 	if is_queued_for_deletion() or hp <= 0.0:
 		return
@@ -154,7 +203,13 @@ func take_hit(dmg: float, kb: Vector2, crit := false) -> void:
 	knock = kb * 0.25
 	Game.play_sfx("hit")
 	main.fx.text(position + Vector2(0, -30), ("%d!" if crit or mult > 1.0 else "%d") % roundi(dmg * mult), Color("ffe060") if crit or mult > 1.0 else Color.WHITE)
-	if phase == 1 and hp < max_hp * 0.5:
+	if not phase_sets.is_empty() and phase == 2 and hp < max_hp * 0.33:
+		phase = 3
+		main.boss_phase(self, 3)
+	if not phase_sets.is_empty() and phase == 1 and hp < max_hp * 0.66:
+		phase = 2
+		main.boss_phase(self, 2)
+	elif phase == 1 and hp < max_hp * 0.5 and phase_sets.is_empty():
 		phase = 2
 		Game.toast.emit(display_name.split(",")[0] + " rast vor Zorn!", Color("ff6060"))
 		Game.play_sfx("roar", 0.0)
@@ -174,6 +229,7 @@ func die() -> void:
 		main.spawn_pickup(Items.roll_loot(level + 1, true), 1, position + Vector2(-12, 0))
 		main.spawn_pickup(Items.roll_loot(level, true), 1, position + Vector2(0, 12))
 		main.spawn_pickup("essenz", 1 + level / 6, position + Vector2(0, -12))
+		_drop_legendary(0.5 if rift_k == 29 else 0.1 + 0.004 * level)
 		main.boss_defeated()
 		main.rift_closed(rift_k)
 		queue_free()
@@ -182,9 +238,23 @@ func die() -> void:
 	Game.flags[vd["flag"]] = true
 	main.spawn_pickup("splitter", 1, position)
 	main.spawn_pickup("gold", vd["gold"], position + Vector2(12, 0))
-	main.spawn_pickup(vd["drop"], 1, position + Vector2(-12, 0))
+	if randf() < 0.6:
+		main.spawn_pickup(vd["drop"], 1, position + Vector2(-12, 0))
+	else:
+		main.spawn_pickup(Items.roll_loot(level + 2, true), 1, position + Vector2(-12, 0))
+	_drop_legendary(0.45 if variant == "schatten" else 0.3)
 	main.boss_defeated()
 	queue_free()
+
+
+## Legendary gear: can drop, but does not have to.
+func _drop_legendary(chance: float) -> void:
+	var lid := Items.roll_legendary(maxi(level, 1) + 1, chance)
+	if lid == "":
+		return
+	main.spawn_pickup(lid, 1, position + Vector2(0, 16))
+	main.hud.add_toast("✦ Legendär: " + str(Items.def(lid)["name"]) + "!", Items.RARITY_COLORS[4])
+	main.fx.ring(position, 40.0, Color("ff4a5a"), 24)
 
 
 func _draw() -> void:
