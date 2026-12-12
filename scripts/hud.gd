@@ -564,6 +564,7 @@ func close_menu() -> void:
 
 
 var menu_sel := ""
+var confirm_ng := false
 var menu_sel_slot := ""
 
 
@@ -831,7 +832,7 @@ func _compare_rows(det: Control, id2: String) -> void:
 	det.add_child(Ui.label("%s · %s" % [Items.SLOT_NAMES[d["slot"]], rar], 8, Ui.TEXT_DIM))
 	var cur := str(Game.equip.get(d["slot"], ""))
 	var cd := Items.def(cur) if cur != "" else {}
-	var names := {"atk": "Angriff", "bow": "Bogen", "spell": "Magie", "def": "Rüstung", "block": "Block", "crit": "Kritisch", "hp": "Leben", "mana": "Mana", "regen": "Manaregen", "speed": "Tempo"}
+	var names := {"atk": "Angriff", "bow": "Bogen", "spell": "Magie", "def": "Rüstung", "block": "Block", "crit": "Kritisch", "hp": "Leben", "mana": "Mana", "regen": "Manaregen", "speed": "Tempo", "leech": "Lebensraub", "cdr": "Abklingzeit", "luck": "Beuteglück"}
 	for st in names:
 		var v := float(d.get(st, 0.0))
 		var cv := float(cd.get(st, 0.0))
@@ -841,7 +842,7 @@ func _compare_rows(det: Control, id2: String) -> void:
 		var a := Ui.label(names[st], 9, Ui.TEXT_DIM)
 		a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(a)
-		var pct: bool = st in ["block", "crit"]
+		var pct: bool = st in ["block", "crit", "leech", "cdr", "luck"]
 		row.add_child(Ui.label(("%d%%" % roundi(v * 100)) if pct else ("%+.0f" % v if st == "speed" else ("%.1f" % v if st == "regen" else "%d" % roundi(v))), 9, Ui.TEXT))
 		var diff := v - cv
 		if absf(diff) > 0.001:
@@ -994,6 +995,47 @@ func _tab_chronik(body: Control) -> void:
 		var ml := Ui.label("Reitwolf-Zügel gibt es bei Krämern und in Tannfurt (1200 Gold).", 7, Ui.TEXT_DIM)
 		ml.autowrap_mode = TextServer.AUTOWRAP_WORD
 		right.add_child(ml)
+	# endless rift leaderboard
+	right.add_child(Control.new())
+	right.add_child(Ui.label("Endloser Riss", 9, Ui.GOLD))
+	if not main.tower_open():
+		var tl2 := Ui.label("Öffnet sich, sobald der erste Riss geschlossen ist.", 7, Ui.TEXT_DIM)
+		tl2.autowrap_mode = TextServer.AUTOWRAP_WORD
+		right.add_child(tl2)
+	else:
+		right.add_child(Ui.label("Deine tiefste Ebene: %d" % int(Game.flags.get("tower_best", 0)), 8, Color("d0a0ff")))
+		var bd: Array = main.board()
+		if bd.is_empty():
+			right.add_child(Ui.label("Noch keine Einträge in der Bestenliste.", 7, Ui.TEXT_DIM))
+		for i in bd.size():
+			var en: Dictionary = bd[i]
+			var who := str(en["n"]) + ((" + " + str(en["p"])) if str(en.get("p", "")) != "" else "")
+			var el := Ui.label("%d. Ebene %d%s – %s (%s)" % [i + 1, int(en["f"]), (" · Z%d" % int(en["c"])) if int(en.get("c", 0)) > 0 else "", who, en.get("d", "")], 7, Ui.GOLD if i == 0 else Ui.TEXT)
+			el.autowrap_mode = TextServer.AUTOWRAP_WORD
+			right.add_child(el)
+	# new game plus
+	right.add_child(Control.new())
+	right.add_child(Ui.label("Weltenherz-Modus" + ((" · Zyklus %d" % Game.ng()) if Game.ng() > 0 else ""), 9, Ui.GOLD))
+	if Game.ng() > 0:
+		right.add_child(Ui.label("Monster +%d Stufen, Legendär-Chance ×%.1f." % [Game.ng_bonus(), Game.ng_legend_mult()], 7, Ui.TEXT_DIM))
+	if main.can_start_ng():
+		var nb := _button("Wirklich neu beginnen?" if confirm_ng else "Zyklus %d beginnen" % (Game.ng() + 1), func():
+			if confirm_ng:
+				confirm_ng = false
+				close_menu()
+				main.start_ng()
+			else:
+				confirm_ng = true
+				_build_menu())
+		nb.add_theme_font_size_override("font_size", 8)
+		right.add_child(nb)
+		var nl3 := Ui.label("Alle Risse öffnen sich wieder, stärker. Du behältst Fähigkeiten, Ausrüstung, Gold, Ruf, Titel und Begleiter.", 7, Ui.TEXT_DIM)
+		nl3.autowrap_mode = TextServer.AUTOWRAP_WORD
+		right.add_child(nl3)
+	else:
+		var nl4 := Ui.label("Wird freigeschaltet, wenn du den Urriss geschlossen hast.", 7, Ui.TEXT_DIM)
+		nl4.autowrap_mode = TextServer.AUTOWRAP_WORD
+		right.add_child(nl4)
 
 
 func _tab_rep(body: Control) -> void:
@@ -1343,7 +1385,7 @@ func _tab_gear(body: Control) -> void:
 	if menu_sel_slot == "":
 		cur = str(Game.equip.get(d["slot"], ""))
 	var cd := Items.def(cur) if cur != "" else {}
-	var names := {"atk": "Angriff", "bow": "Bogen", "spell": "Magie", "def": "Rüstung", "block": "Block", "crit": "Kritisch", "hp": "Leben", "mana": "Mana", "regen": "Manaregen", "speed": "Tempo"}
+	var names := {"atk": "Angriff", "bow": "Bogen", "spell": "Magie", "def": "Rüstung", "block": "Block", "crit": "Kritisch", "hp": "Leben", "mana": "Mana", "regen": "Manaregen", "speed": "Tempo", "leech": "Lebensraub", "cdr": "Abklingzeit", "luck": "Beuteglück"}
 	for st in names:
 		var v := float(d.get(st, 0.0))
 		var cv := float(cd.get(st, 0.0))
@@ -1353,7 +1395,7 @@ func _tab_gear(body: Control) -> void:
 		var a := Ui.label(names[st], 9, Ui.TEXT_DIM)
 		a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(a)
-		var pct: bool = st in ["block", "crit"]
+		var pct: bool = st in ["block", "crit", "leech", "cdr", "luck"]
 		row.add_child(Ui.label(("%d%%" % roundi(v * 100)) if pct else ("%+.0f" % v if st == "speed" else ("%.1f" % v if st == "regen" else "%d" % roundi(v))), 9, Ui.TEXT))
 		if menu_sel_slot == "" and (cur != "" or v != 0.0):
 			var diff := v - cv

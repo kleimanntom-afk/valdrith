@@ -120,6 +120,9 @@ func attack() -> void:
 				dmg *= 1.8
 			e.take_hit(dmg, facing * 140.0, crit)
 			hit_any = true
+			var lch := Game.gear_stat("leech")
+			if lch > 0.0:
+				Game.hp = minf(Game.max_hp(), Game.hp + dmg * lch)
 	if hit_any:
 		var wid: String = Game.equip.get("waffe", "")
 		if wid != "" and randf() < Items.proc_chance(wid):
@@ -181,7 +184,7 @@ func special() -> void:
 		Game.toast.emit("%s lädt noch (%ds)." % [Game.SPECIALS[id]["name"], ceili(special_cd[id])], Color("d0d0d0"))
 		return
 	var d: Dictionary = Game.SPECIALS[id]
-	special_cd[id] = float(d["cd"])
+	special_cd[id] = float(d["cd"]) * (1.0 - minf(0.4, Game.gear_stat("cdr")))
 	attack_cd = 0.4
 	main.fx.text(position + Vector2(0, -22), str(d["name"]), Color("ffe080"))
 	match id:

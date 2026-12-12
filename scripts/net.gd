@@ -187,6 +187,7 @@ func h_hello(nm: String, eq: Dictionary) -> void:
 	var plist := {1: {"name": my_name, "equip": Game.equip.duplicate()}}
 	for pid in peers:
 		plist[pid] = {"name": peers[pid]["name"], "equip": peers[pid]["equip"]}
+	rpc_id(id, "sync_board", main.board())
 	rpc_id(id, "c_welcome", main.map_name, main.player.position, int(Game.flags.get("regions_open", 1)), main.day_time,
 		int(Game.flags.get("return_x", -1)), int(Game.flags.get("return_y", -1)), plist)
 	for pid in peers:
@@ -203,6 +204,7 @@ func c_welcome(map: String, pos: Vector2, regions: int, day: float, rx: int, ry:
 		if int(pid) != multiplayer.get_unique_id():
 			peers[int(pid)] = {"name": plist[pid]["name"], "map": "", "x": 0.0, "y": 0.0, "fx": 0.0, "fy": 1.0, "swing": 0.0, "hp": 1.0, "equip": plist[pid]["equip"]}
 	_set_status("Verbunden mit %s." % plist[1]["name"])
+	rpc_id(1, "sync_board", main.board())
 	Game.toast.emit("Du spielst jetzt im Koop mit %s!" % plist[1]["name"], Color("a0ffa0"))
 	_goto(map, pos, rx, ry)
 
@@ -217,6 +219,25 @@ func r_joined(id: int, nm: String, eq: Dictionary) -> void:
 @rpc("authority", "reliable")
 func r_left(id: int) -> void:
 	_on_peer_disconnected(id)
+
+
+# ------------------------------------------------------------------ endless rift leaderboard
+func share_board() -> void:
+	if not active or multiplayer.multiplayer_peer == null:
+		return
+	if is_host:
+		rpc("sync_board", main.board())
+	elif peers.has(1):
+		rpc_id(1, "sync_board", main.board())
+
+
+@rpc("any_peer", "reliable")
+func sync_board(entries: Array) -> void:
+	main.board_merge(entries)
+	if is_host and multiplayer.get_remote_sender_id() != 1:
+		for pid in peers:
+			if pid != multiplayer.get_remote_sender_id():
+				rpc_id(pid, "sync_board", main.board())
 
 
 # ------------------------------------------------------------------ map following

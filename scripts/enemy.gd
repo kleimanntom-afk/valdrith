@@ -195,7 +195,7 @@ func die() -> void:
 		main.spawn_pickup(MATERIAL[kind][0], 2 if kind == "bear" else 1, position + Vector2(-3, 3))
 	if kind == "golem" and randf() < 0.5:
 		main.spawn_pickup("erz", 1 + level / 6, position + Vector2(3, 3))
-	if randf() < (0.6 if elite else (0.13 if main.is_night() else 0.08)):
+	if randf() < (0.6 if elite else (0.13 if main.is_night() else 0.08)) * (1.0 + Game.gear_stat("luck")):
 		main.spawn_pickup(Items.roll_loot(level, elite), 1, position + Vector2(0, -4))
 	if kind == "toad" and randf() < 0.35:
 		main.spawn_pickup("pilze", 1, position + Vector2(4, 4))

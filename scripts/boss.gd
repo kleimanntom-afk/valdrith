@@ -36,6 +36,18 @@ func apply_level(lvl: int) -> void:
 	set_meta("hp_override", (300.0 + 70.0 * lvl) * float(HP_FACTOR.get(variant, 1.0)))
 
 
+## A rift lord of the Endless Rift (every 5th floor).
+func setup_tower(floor_n: int, lvl: int) -> void:
+	variant = "riss"
+	set_meta("tower", floor_n)
+	display_name = ["Vorrak", "Esmera", "Thul", "Kazrun", "Mirael", "Ozzgar", "Lysenne", "Dravok"][(floor_n / 5) % 8] + ", Rissfürst der Ebene %d" % floor_n
+	tint = Color(0.8 + 0.1 * (floor_n % 3), 0.45, 1.2)
+	level = lvl
+	dmg_mult = 1.0 + 0.17 * (lvl - 1)
+	set_meta("hp_override", (300.0 + 70.0 * lvl) * 0.6)
+	attacks = BossSkills.guardian_set((floor_n / 5) % 29, false)
+
+
 ## Turns this boss into the guardian of a region's rift.
 func setup_rift(k: int, nm: String, lvl: int, col: Color) -> void:
 	rift_k = k
@@ -233,14 +245,26 @@ func take_hit(dmg: float, kb: Vector2, crit := false) -> void:
 
 func die() -> void:
 	Net.on_killed(self)
-	Chronik.record_boss(display_name)
-	if rift_k < 0:
+	if has_meta("tower"):
+		Chronik.count("riftlords")
+	else:
+		Chronik.record_boss(display_name)
+	if rift_k < 0 and not has_meta("tower"):
 		Chronik.count("bosses")
 	Game.play_sfx("explode")
 	Game.play_sfx("roar", 0.0)
 	main.shake(8.0)
 	for i in 4:
 		main.fx.burst(position + Vector2(randf_range(-12, 12), randf_range(-16, 8)), Color("e8e0c8") if i % 2 == 0 else Color("a060ff"), 20)
+	if has_meta("tower"):
+		main.spawn_pickup("gold", 30 + 15 * level, position + Vector2(12, 0))
+		main.spawn_pickup(Items.roll_loot(level + 2, true), 1, position + Vector2(-12, 0))
+		main.spawn_pickup("essenz", 2 + level / 5, position + Vector2(0, -12))
+		_drop_legendary(0.12 + 0.01 * int(get_meta("tower")))
+		main.tower_boss_down(int(get_meta("tower")))
+		main.boss = null
+		queue_free()
+		return
 	if rift_k >= 0:
 		main.spawn_pickup("gold", 20 + 12 * level, position + Vector2(12, 0))
 		main.spawn_pickup(Items.roll_loot(level + 1, true), 1, position + Vector2(-12, 0))
@@ -266,6 +290,7 @@ func die() -> void:
 
 ## Legendary gear: can drop, but does not have to. Gems always, set pieces sometimes.
 func _drop_legendary(chance: float) -> void:
+	chance = minf(0.95, chance * Game.ng_legend_mult())
 	main.spawn_pickup(Items.roll_gem(level + 2), 1, position + Vector2(-16, 0))
 	if randf() < (0.2 if rift_k >= 0 else 0.3):
 		main.spawn_pickup(Items.roll_set(maxi(level, 1) + 1), 1, position + Vector2(16, 8))

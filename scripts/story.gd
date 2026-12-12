@@ -117,7 +117,7 @@ const COMBAT := ["schwert", "bogen", "magie"]
 ## Three quests per region. Deterministic so they survive saving.
 static func quests(k: int, reg: Dictionary, dungeon: Array) -> Array:
 	var biome: String = reg["biome"]
-	var lvl: int = int(reg["level"])
+	var lvl: int = int(reg["level"]) + Game.ng_bonus()
 	var out := []
 	var fam := region_monsters(k, biome)
 	var kind: String = fam[k % fam.size()][0]
@@ -170,7 +170,7 @@ const BOUNTY_TITLES := ["der Schlächter", "die Bestie", "der Graue", "die Alte"
 ## The wanderer quest of region k. type: fetch / escort / bounty.
 static func wanderer_quest(k: int, reg: Dictionary) -> Dictionary:
 	var w: Array = WANDERERS[k % WANDERERS.size()]
-	var lvl := int(reg["level"])
+	var lvl := int(reg["level"]) + Game.ng_bonus()
 	var biome: String = reg["biome"]
 	var q := {"name": w[0], "body": w[1], "tint": w[2], "gold": 40 * lvl + 40, "xp": 2.5 + lvl * 0.08, "lvl": lvl}
 	match k % 3:

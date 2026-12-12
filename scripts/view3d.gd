@@ -57,6 +57,7 @@ const THEMES := {
 	"bog": {"floor": Color(0.22, 0.27, 0.2), "wall": Color(0.25, 0.32, 0.25), "amb": Color(0.3, 0.45, 0.35), "fog": Color(0.04, 0.08, 0.06)},
 	"ice": {"floor": Color(0.36, 0.42, 0.5), "wall": Color(0.5, 0.6, 0.72), "amb": Color(0.4, 0.5, 0.7), "fog": Color(0.08, 0.1, 0.15)},
 	"sand": {"floor": Color(0.38, 0.31, 0.21), "wall": Color(0.5, 0.42, 0.3), "amb": Color(0.55, 0.45, 0.32), "fog": Color(0.1, 0.07, 0.04)},
+	"rift": {"floor": Color(0.22, 0.18, 0.3), "wall": Color(0.3, 0.24, 0.42), "amb": Color(0.45, 0.32, 0.65), "fog": Color(0.07, 0.03, 0.12)},
 	"house": {"floor": Color(0.42, 0.3, 0.2), "wall": Color(0.55, 0.45, 0.36), "amb": Color(0.62, 0.5, 0.4), "fog": Color(0.09, 0.06, 0.04)},
 }
 
@@ -395,6 +396,23 @@ func _proc_lib(key: String) -> Array:
 			fl2.material = _std(Color(1.0, 0.85, 0.3), 5.0)
 			out.append([fl2, Transform3D(Basis(Vector3.UP, 0.8), Vector3(0.05, 0.25, 0.04))])
 			return out
+		"riftportal":
+			var tm := TorusMesh.new()
+			tm.inner_radius = 0.55
+			tm.outer_radius = 0.72
+			tm.material = _std(Color(0.75, 0.35, 1.0), 2.2)
+			var disc := CylinderMesh.new()
+			disc.top_radius = 0.56
+			disc.bottom_radius = 0.56
+			disc.height = 0.03
+			disc.material = _std(Color(0.1, 0.02, 0.2), 1.2, 0.9)
+			var base_m := CylinderMesh.new()
+			base_m.top_radius = 0.8
+			base_m.bottom_radius = 0.9
+			base_m.height = 0.1
+			base_m.material = _std(Color(0.25, 0.2, 0.3))
+			var up := Basis(Vector3.RIGHT, PI / 2)
+			return [[tm, Transform3D(up, Vector3(0, 0.85, 0))], [disc, Transform3D(up, Vector3(0, 0.85, 0))], [base_m, Transform3D(Basis(), Vector3(0, 0.05, 0))]]
 		"wallbox":
 			var bm := BoxMesh.new()
 			bm.size = Vector3(1, 1.7, 1)
@@ -740,6 +758,8 @@ func _tile_props(x: int, y: int, groups: Dictionary) -> void:
 				_add(groups, "switch_off", Transform3D(Basis(), base))
 			"}":
 				_add(groups, "switch_on", Transform3D(Basis(), base))
+			">":
+				_add(groups, "riftportal", Transform3D(Basis(), base))
 			"U":
 				if theme == "house":
 					return
@@ -880,6 +900,8 @@ func _build_statics() -> void:
 					_light(Vector3(x + 0.5, 1.4, y + 1.2), Color(1.0, 0.55, 0.22), 3.0, 6.0)
 				elif c == "!":
 					_light(Vector3(x + 0.5, 0.8, y + 0.5), Color(1.0, 0.55, 0.2), 2.5, 5.0)
+				elif c == ">":
+					_light(Vector3(x + 0.5, 1.2, y + 0.5), Color(0.7, 0.35, 1.0), 3.0, 6.0)
 				elif c == "U":
 					if theme == "house":
 						_light(Vector3(x + 0.5, 1.2, y + 0.2), Color(1.0, 0.85, 0.6), 1.5, 4.0)
@@ -1087,6 +1109,23 @@ func refresh_progress() -> void:
 		mi.material_override = sm
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		progress_root.add_child(mi)
+	if main.tower_open():
+		var tp: Vector2i = main.tower_portal_tile()
+		var th := Node3D.new()
+		th.position = Vector3(tp.x + 0.5, tile_h(tp.x, tp.y), tp.y + 0.5)
+		progress_root.add_child(th)
+		for part in _lib("riftportal"):
+			var mi2 := MeshInstance3D.new()
+			mi2.mesh = part[0]
+			mi2.transform = part[1]
+			th.add_child(mi2)
+		th.scale = Vector3.ONE * 1.6
+		var tl := OmniLight3D.new()
+		tl.light_color = Color(0.7, 0.35, 1.0)
+		tl.light_energy = 2.5
+		tl.omni_range = 6.0
+		tl.position.y = 1.5
+		th.add_child(tl)
 	for k in n_open:
 		var invaded: bool = not main.invasion.is_empty() and int(main.invasion["k"]) == k
 		if Game.flags.get("rift_%d" % k, false) and not invaded:

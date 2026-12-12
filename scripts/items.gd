@@ -45,8 +45,8 @@ const BASES := {
 	"ring": {"name": "Ring", "slot": "ring", "hp": 3, "price": 50},
 }
 
-const TIERS := ["", "Stahl", "Mithril", "Runen", "Drachen", "Sternen", "Äther", "Riss", "Urzeit", "Weltenherz"]
-const TIER_MULT := [1.0, 1.6, 2.3, 3.1, 4.0, 5.0, 6.1, 7.3, 8.6, 10.0]
+const TIERS := ["", "Stahl", "Mithril", "Runen", "Drachen", "Sternen", "Äther", "Riss", "Urzeit", "Weltenherz", "Ewigkeits", "Sternenherz", "Ursprungs"]
+const TIER_MULT := [1.0, 1.6, 2.3, 3.1, 4.0, 5.0, 6.1, 7.3, 8.6, 10.0, 11.6, 13.4, 15.5]
 
 const AFFIXES := {
 	"baer": {"name": "des Bären", "hp": 8},
@@ -62,6 +62,11 @@ const AFFIXES := {
 	"glut": {"name": "der Glut", "proc": "feuerball", "chance": 0.3},
 	"frost": {"name": "des Frostes", "proc": "frostlanze", "chance": 0.3},
 	"donner": {"name": "des Donners", "proc": "kettenblitz", "chance": 0.25},
+	# Weltenherz-Modus (New Game+) only
+	"blut": {"name": "des Blutdursts", "leech": 0.03, "ng": 1},
+	"aether": {"name": "des Äthers", "atk": 1.0, "bow": 1.0, "spell": 1.0, "hp": 4, "ng": 1},
+	"zeit": {"name": "der Zeit", "cdr": 0.1, "ng": 1},
+	"glueck": {"name": "des Glücks", "luck": 0.15, "ng": 1},
 }
 const PROC_AFFIXES := ["glut", "frost", "donner"]
 
@@ -306,7 +311,7 @@ static func def(id: String) -> Dictionary:
 				var ad: Dictionary = AFFIXES[a]
 				anames.append(ad["name"])
 				for k in ad:
-					if k == "name":
+					if k == "name" or k == "ng":
 						continue
 					if k == "proc":
 						d["proc"] = ad["proc"]
@@ -429,7 +434,7 @@ static func roll_loot(level: int, elite := false) -> String:
 		n = 2
 	var ak := []
 	for a in AFFIXES:
-		if not PROC_AFFIXES.has(a):
+		if not PROC_AFFIXES.has(a) and (not AFFIXES[a].has("ng") or Game.ng() > 0):
 			ak.append(a)
 	ak.shuffle()
 	var affs: Array = ak.slice(0, n)
@@ -534,6 +539,12 @@ static func describe(id: String) -> String:
 		parts.append("Manaregen +%.1f" % d["regen"])
 	if d.get("speed", 0):
 		parts.append("Tempo %+d" % d["speed"])
+	if d.get("leech", 0.0):
+		parts.append("Lebensraub %d%%" % roundi(d["leech"] * 100.0))
+	if d.get("cdr", 0.0):
+		parts.append("Abklingzeit -%d%%" % roundi(d["cdr"] * 100.0))
+	if d.get("luck", 0.0):
+		parts.append("Beuteglück +%d%%" % roundi(d["luck"] * 100.0))
 	if int(d.get("sockets", 0)) > 0:
 		var gn := []
 		for g in d.get("gems", []):

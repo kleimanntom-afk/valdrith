@@ -28,6 +28,11 @@ const ACH := [
 	["reich", "Wohlhabend", "Besitze 25 000 Gold.", "@gold", 25000, "der Reiche", 0],
 	["ruf", "Ehrenmitglied", "Erreiche den höchsten Rang einer Fraktion.", "@rep", 4, "Ehrenmitglied", 1000],
 	["gebiet", "Weltenwanderer", "Schalte 15 Gebiete frei.", "@regions", 15, "Weltenwanderer", 1000],
+	["zyklus", "Ewige Wiederkehr", "Beginne den Weltenherz-Modus.", "ng", 1, "Weltenwandler", 2000],
+	["tief1", "Rissläufer", "Erreiche Ebene 10 im Endlosen Riss.", "@tower", 10, "Rissläufer", 800],
+	["tief2", "Tiefenbezwinger", "Erreiche Ebene 25 im Endlosen Riss.", "@tower", 25, "Tiefenwandler", 2500],
+	["tief3", "Ohne Boden", "Erreiche Ebene 50 im Endlosen Riss.", "@tower", 50, "Herr des Endlosen Risses", 8000],
+	["fuerst", "Fürstenfall", "Besiege 10 Rissfürsten.", "riftlords", 10, "Fürstentöter", 3000],
 	["bestie", "Gelehrter der Bestien", "Trage 16 Monsterarten ins Bestiarium ein.", "@bestiary", 16, "Gelehrter der Bestien", 1200],
 ]
 
@@ -149,6 +154,8 @@ static func progress(a: Array) -> int:
 			return r
 		"@regions":
 			return int(Game.flags.get("regions_open", 1))
+		"@tower":
+			return int(Game.flags.get("tower_best", 0))
 		"@bestiary":
 			return Game.flags.get("best", {}).size()
 	return cnt(key)

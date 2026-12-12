@@ -60,6 +60,19 @@ func go() -> void:
 		g += 1
 		await wait(0.1)
 	print("CLIENT back: ", main.map_name)
+	g = 0
+	while not main.map_name.begins_with("riss-") and g < 80:
+		g += 1
+		await wait(0.1)
+	await wait(0.5)
+	print("CLIENT tower: ", main.map_name, " enemies(mirrors) ", Net.mirrors.size())
+	await shot("co_client_tower")
+	g = 0
+	while main.map_name != "world" and g < 80:
+		g += 1
+		await wait(0.1)
+	await wait(1.5)
+	print("CLIENT board ", main.board())
 	await wait(1.0)
 	print("CLIENT DONE")
 	get_tree().quit()

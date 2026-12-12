@@ -44,5 +44,15 @@ func go() -> void:
 	await shot("co_host_house")
 	main.load_map("world", "return")
 	await wait(3.0)
+	# endless rift together
+	Game.flags["rift_0"] = true
+	main.enter_tower()
+	await wait(2.5)
+	await skip_dialog()
+	print("HOST tower ", main.map_name, " peer map ", Net.peers.values()[0]["map"] if not Net.peers.is_empty() else "-")
+	main.tower_end(true)
+	main.load_map("world", "return")
+	await wait(3.0)
+	print("HOST board ", main.board())
 	print("HOST DONE")
 	get_tree().quit()

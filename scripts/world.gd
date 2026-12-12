@@ -4,7 +4,7 @@ extends Node2D
 
 const T := 16
 const SOLID := "TR~oxHrDWFM#cOLPtIKdq&$zJ89!"
-const MARKERS := "@ewkvAB12345fi"
+const MARKERS := "@ewkvAB12345fir"
 
 var w := 0
 var h := 0

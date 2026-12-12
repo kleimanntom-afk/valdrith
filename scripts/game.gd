@@ -511,7 +511,22 @@ static func level_power(lvl: int) -> float:
 
 ## Skill soft cap: rises with every region the player has unlocked.
 func skill_cap() -> float:
+	if ng() > 0:
+		return 100.0
 	return minf(100.0, 14.0 + 3.0 * float(flags.get("regions_open", 1)))
+
+
+## Weltenherz-Modus (New Game+): cycle number, level bonus and legendary luck.
+func ng() -> int:
+	return int(flags.get("ng", 0))
+
+
+func ng_bonus() -> int:
+	return 20 * ng()
+
+
+func ng_legend_mult() -> float:
+	return 1.0 + 0.5 * ng()
 
 
 func spell_known(id: String) -> bool:

@@ -157,9 +157,18 @@ func _load_world_data() -> void:
 		var r := region_bytes[int(parts[1]) * int(wdata["w"]) + int(parts[0])]
 		if not dung.has(r):
 			dung[r] = [wdata["entrances"][key]["map"], wdata["entrances"][key]["name"]]
+	_dung = dung
+	rebuild_quests()
+
+
+var _dung := {}
+
+
+func rebuild_quests() -> void:
 	region_quests = []
 	for k in regions.size():
-		region_quests.append(Story.quests(k, regions[k], dung.get(k, [])))
+		region_quests.append(Story.quests(k, regions[k], _dung.get(k, [])))
+	wanderer_quests = []
 
 
 # ------------------------------------------------------------------ regions & rifts
@@ -181,7 +190,7 @@ func update_locks() -> void:
 
 
 func region_level(k: int) -> int:
-	return int(regions[clampi(k, 0, regions.size() - 1)]["level"])
+	return int(regions[clampi(k, 0, regions.size() - 1)]["level"]) + Game.ng_bonus()
 
 
 func region_of_tile(x: int, y: int) -> int:
@@ -278,12 +287,15 @@ func rift_closed(k: int) -> void:
 	rift_guardian = null
 	Game.add_item("rissglas", 1 + k / 8)
 	var lines: Array = [Story.RIFT_LINES[k % Story.RIFT_LINES.size()]]
+	if k == 0:
+		lines.append("Wo der Riss war, flackert nun ein violettes Tor in die Tiefe: der Endlose Riss. Stell dich davor und drück Aktion, wenn du dich hineinwagst.")
 	if k == regions.size() - 1:
 		Game.play_music("victory")
 		hud.show_dialog("Das Weltenherz", ["Die fünf Splitter steigen aus deiner Tasche auf und verschmelzen über dem Urriss.",
 			"Das Weltenherz schlägt wieder. Sein Licht flutet die Schattenlande, und der Urriss schließt sich für immer.",
 			"Die Erstgeborenen verneigen sich. Die Fraktionen legen die Waffen nieder. Aetheria atmet auf.",
-			"ENDE DER HAUPTGESCHICHTE. Du kannst frei weiterspielen, Aufträge erledigen und deine Fähigkeiten meistern."])
+			"ENDE DER HAUPTGESCHICHTE. Du kannst frei weiterspielen, Aufträge erledigen und deine Fähigkeiten meistern.",
+			"Neu freigeschaltet: der Weltenherz-Modus (Menü „Chronik“). Die Welt beginnt von vorn, stärker – mit besserer Beute."])
 		Game.save_game()
 		view.refresh_progress()
 		return
@@ -384,12 +396,18 @@ func map_title(n: String) -> String:
 			return "Versunkener Tempel"
 	if n.begins_with("haus-"):
 		return house_info(n)["title"]
+	if n.begins_with("riss-"):
+		return "Endloser Riss · Ebene %d" % RiftTower.parse(n)[0]
 	return wdata["dungeons"][n]["name"]
 
 
 ## spawn: "start" (Hollerbrunn), "return" (back to the last entrance), "stairs" (dungeon entry),
 ## or "town:<name>" (Wegstein travel).
 func load_map(n: String, spawn: String) -> void:
+	if map_name.begins_with("riss-") and not n.begins_with("riss-") and Game.flags.has("tower"):
+		tower_end(true)
+	elif n.begins_with("riss-") and Net.client():
+		Game.flags["tower"] = {"floor": RiftTower.parse(n)[0]}
 	_load_world_data()
 	for c in entities.get_children():
 		c.queue_free()
@@ -436,6 +454,12 @@ func load_map(n: String, spawn: String) -> void:
 				text = _house_text(n)
 				map_theme = "house"
 				map_level = 3
+			_ when n.begins_with("riss-"):
+				var tp := RiftTower.parse(n)
+				text = RiftTower.gen(tp[0], tp[1])
+				map_theme = "rift"
+				map_level = tower_level(tp[0])
+				dungeon_enemies = RiftTower.enemies(tp[0], tp[1])
 			_:
 				var dd: Dictionary = wdata["dungeons"][n]
 				text = dd["text"]
@@ -443,7 +467,7 @@ func load_map(n: String, spawn: String) -> void:
 				map_level = int(dd["level"])
 				dungeon_enemies = dd["enemies"]
 		# dungeon level follows the region of its entrance
-		if Game.flags.has("return_x"):
+		if Game.flags.has("return_x") and not n.begins_with("riss-") and not n.begins_with("haus-"):
 			map_level = region_level(region_of_tile(int(Game.flags["return_x"]), int(Game.flags["return_y"]) - 1)) + 1
 		world.region = PackedByteArray()
 		markers = world.load_text(text, "_")
@@ -494,8 +518,12 @@ func load_map(n: String, spawn: String) -> void:
 		match mc:
 			"@":
 				start = pos
-			"e", "w", "k", "v", "f", "i" when Net.client():
+			"e", "w", "k", "v", "f", "i", "r" when Net.client():
 				pass
+			"r":
+				var pk2: String = str(dungeon_enemies[randi() % dungeon_enemies.size()]) if not dungeon_enemies.is_empty() else "skeleton"
+				var pp2 := pk2.split(":")
+				spawn_enemy(pp2[0], pos, map_level, pp2[1] if pp2.size() > 1 else "")
 			"A", "B" when Net.client():
 				pass
 			"e", "w", "k", "v", "f", "i":
@@ -560,6 +588,14 @@ signal map_loaded
 
 func _spawn_boss(n: String, pos: Vector2) -> void:
 	var variant := ""
+	if n.begins_with("riss-"):
+		var b := Boss.new()
+		b.main = self
+		b.position = pos
+		b.setup_tower(RiftTower.parse(n)[0], map_level)
+		entities.add_child(b)
+		boss = b
+		return
 	if n == "dungeon":
 		if Game.flags.get("boss_dead", false):
 			return
@@ -1891,6 +1927,15 @@ func _check_tile_under_player() -> void:
 				return
 	elif c == "{":
 		_step_switch(t)
+	elif c == ">":
+		trig = true
+		if not on_trigger:
+			on_trigger = true
+			if Net.client():
+				Game.toast.emit("Der Gastgeber führt die Gruppe tiefer in den Riss.", Color("c0d0ff"))
+			else:
+				tower_descend()
+				return
 	elif c == "U" and Net.client() and not map_name.begins_with("haus-"):
 		trig = true
 		if not on_trigger:
@@ -1900,6 +1945,8 @@ func _check_tile_under_player() -> void:
 		trig = true
 		if not on_trigger:
 			on_trigger = true
+			if map_name.begins_with("riss-"):
+				tower_end(true)
 			Game.play_sfx("door")
 			load_map("world", "return")
 			return
@@ -2105,6 +2152,9 @@ func do_interact() -> void:
 		return
 	if map_name == "world" and taming.is_empty() and _try_tame():
 		return
+	if map_name == "world" and tower_open() and Vector2(world.tile_at(player.position)).distance_to(Vector2(tower_portal_tile())) < 2.6:
+		enter_tower()
+		return
 	var front := player.position + player.facing * 12.0
 	for p in [front, player.position + player.facing * 17.0, player.position + player.facing * 6.0]:
 		var t := world.tile_at(p)
@@ -2289,7 +2339,152 @@ func shard_collected() -> void:
 	hud.show_dialog("Weltenherz-Splitter", lines)
 
 
+## Weltenherz-Modus: the world starts over, stronger. You keep skills, gear, gold, titles, pets.
+func can_start_ng() -> bool:
+	return Game.flags.get("rift_%d" % (regions.size() - 1), false)
+
+
+func start_ng() -> void:
+	if not can_start_ng() or Net.client():
+		return
+	if player and player.mounted:
+		player.set_mounted(false)
+	for k in Game.flags.keys():
+		var ks := str(k)
+		for pre in ["rift_", "q_", "wq_", "boss", "chest_", "door_open", "tavern_meal_"]:
+			if ks.begins_with(pre):
+				Game.flags.erase(k)
+				break
+	Game.flags["regions_open"] = 1
+	Game.flags["ng"] = Game.ng() + 1
+	Game.inv["splitter"] = 0
+	invasion = {}
+	rebuild_quests()
+	Chronik.count("ng")
+	load_map("world", "start")
+	view.refresh_progress()
+	hud.show_dialog("Weltenherz-Modus · Zyklus %d" % Game.ng(), [
+		"Das Weltenherz pulsiert – doch aus seinem Licht bricht ein neuer, tieferer Riss hervor.",
+		"Die Splitter zerspringen erneut und verstreuen sich über Valdrith. Alle Risse öffnen sich wieder.",
+		"Die Monster sind jetzt %d Stufen stärker. Dafür gibt es neue Ausrüstungsstufen (Ewigkeits-, Sternenherz-, Ursprungs-), neue Eigenschaften wie Lebensraub, Abklingzeit und Beuteglück und eine %d %% höhere Chance auf legendäre Beute." % [Game.ng_bonus(), roundi((Game.ng_legend_mult() - 1.0) * 100.0)],
+		"Fähigkeiten, Ausrüstung, Gold, Ruf, Titel, Begleiter und Reittier behältst du. Ziel: " + current_goal()])
+	Game.save_game()
+
+
+# ------------------------------------------------------------------ the endless rift
+func tower_level(floor_n: int) -> int:
+	return region_level(regions_open() - 1) + 1 + floor_n
+
+
+func tower_portal_tile() -> Vector2i:
+	var rp: Array = regions[0]["rift"]
+	return Vector2i(int(rp[0]), int(rp[1]))
+
+
+func tower_open() -> bool:
+	return Game.flags.get("rift_0", false) or Game.ng() > 0
+
+
+func enter_tower() -> void:
+	if Net.client():
+		Game.toast.emit("Im Koop öffnet der Gastgeber den Endlosen Riss.", Color("c0d0ff"))
+		return
+	if player.mounted:
+		player.set_mounted(false)
+	for k in Game.flags.keys():
+		if str(k).begins_with("chest_riss-"):
+			Game.flags.erase(k)
+	var sd := randi() % 900000 + 1000
+	Game.flags["tower"] = {"seed": sd, "floor": 1}
+	var tp := tower_portal_tile()
+	Game.flags["return_x"] = tp.x
+	Game.flags["return_y"] = tp.y + 2
+	Game.play_sfx("door")
+	load_map(RiftTower.map_name(1, sd), "stairs")
+	hud.show_dialog("Der Endlose Riss", ["Du trittst durch das flackernde Tor. Unter dir öffnet sich eine Tiefe ohne Boden.",
+		"Jede Ebene ist anders und gefährlicher als die letzte. Das violette Tor führt tiefer, die Treppe zurück nach oben.",
+		"Alle 5 Ebenen wartet ein Rissfürst. Wie tief kommst du?"])
+
+
+func tower_floor() -> int:
+	if not map_name.begins_with("riss-"):
+		return 0
+	return RiftTower.parse(map_name)[0]
+
+
+func tower_descend() -> void:
+	var tp := RiftTower.parse(map_name)
+	var f: int = tp[0]
+	if RiftTower.is_boss_floor(f) and boss != null and is_instance_valid(boss):
+		Game.toast.emit("Das Tor ist versiegelt, solange der Rissfürst lebt.", Color("ffb080"))
+		return
+	var lvl := tower_level(f)
+	Game.inv["gold"] = int(Game.inv["gold"]) + 15 * lvl
+	Game.add_item("essenz", 1 + f / 4)
+	Game.toast.emit("Ebene %d geschafft! +%d Gold" % [f, 15 * lvl], Color("ffd860"))
+	Game.flags["tower"] = {"seed": tp[1], "floor": f + 1}
+	_tower_record(f, false)
+	Game.play_sfx("door")
+	load_map(RiftTower.map_name(f + 1, tp[1]), "stairs")
+	hud.banner("Endloser Riss · Ebene %d" % (f + 1))
+
+
+func tower_boss_down(f: int) -> void:
+	Game.toast.emit("Der Rissfürst der Ebene %d ist gefallen! Das Tor in die Tiefe öffnet sich." % f, Color("ffe080"))
+	Game.play_music("victory")
+
+
+## A run ends (way back up or death). Writes the leaderboard.
+func tower_end(left: bool) -> void:
+	var f := tower_floor()
+	if f <= 0:
+		return
+	_tower_record(f, true)
+	Game.flags.erase("tower")
+	if left:
+		Game.toast.emit("Du verlässt den Endlosen Riss. Erreicht: Ebene %d." % f, Color("c0d0ff"))
+
+
+func _tower_record(f: int, finished: bool) -> void:
+	if f > int(Game.flags.get("tower_best", 0)):
+		Game.flags["tower_best"] = f
+		Chronik.check()
+	if not finished:
+		return
+	var party: Array = []
+	for pid in Net.peers:
+		party.append(str(Net.peers[pid].get("name", "?")))
+	var d := Time.get_date_dict_from_system()
+	var entry := {"n": Net.my_name, "f": f, "c": Game.ng(), "p": ", ".join(party), "d": "%02d.%02d.%d" % [d["day"], d["month"], d["year"]]}
+	board_merge([entry])
+	Net.share_board()
+
+
+## Top 10 runs, merged from everybody you played co-op with.
+func board() -> Array:
+	return Game.flags.get("riss_board", [])
+
+
+func board_merge(entries: Array) -> void:
+	var all: Array = board().duplicate()
+	for e in entries:
+		if typeof(e) != TYPE_DICTIONARY:
+			continue
+		var dup := false
+		for o in all:
+			if str(o["n"]) == str(e["n"]) and int(o["f"]) == int(e["f"]) and str(o["d"]) == str(e["d"]) and int(o.get("c", 0)) == int(e.get("c", 0)):
+				dup = true
+				break
+		if not dup:
+			all.append(e)
+	all.sort_custom(func(a, b): return int(a["f"]) + 1000 * int(a.get("c", 0)) > int(b["f"]) + 1000 * int(b.get("c", 0)))
+	Game.flags["riss_board"] = all.slice(0, 10)
+
+
 func player_died() -> void:
+	if map_name.begins_with("riss-"):
+		tower_end(false)
+		Game.toast.emit("Der Riss spuckt dich aus.", Color("ffb080"))
 	Game.hp = Game.max_hp()
 	Game.mana = Game.max_mana()
 	if Net.client():
