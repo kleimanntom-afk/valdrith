@@ -16,6 +16,9 @@ var noise := FastNoiseLite.new()
 var canopy_layer: Node2D
 var solid_lut := PackedByteArray()
 const SWAMP := 37  # "%"
+## progression regions (outdoor map only): region index per tile + 1 = locked
+var region := PackedByteArray()
+var locked := PackedByteArray()
 
 
 func _init() -> void:
@@ -82,8 +85,22 @@ func tile_at(p: Vector2) -> Vector2i:
 	return Vector2i(floori(p.x / T), floori(p.y / T))
 
 
+func is_locked(x: int, y: int) -> bool:
+	if region.is_empty() or x < 0 or y < 0 or x >= w or y >= h:
+		return false
+	return locked[region[y * w + x]] == 1
+
+
+func region_at(x: int, y: int) -> int:
+	if region.is_empty():
+		return -1
+	return region[clampi(y, 0, h - 1) * w + clampi(x, 0, w - 1)]
+
+
 func is_solid(x: int, y: int) -> bool:
 	var c := code(x, y)
+	if not region.is_empty() and x >= 0 and y >= 0 and x < w and y < h and locked[region[y * w + x]] == 1:
+		return true
 	if c == SWAMP:
 		return not Game.flags.get("moorstiefel", false)
 	return solid_lut[c] == 1

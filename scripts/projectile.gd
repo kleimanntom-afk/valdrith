@@ -9,9 +9,14 @@ var team := "player"
 var skill := ""
 var life := 1.6
 var t := 0.0
+var proc := ""
+var proc_chance := 0.0
+var hit_list: Array = []
 
 
 func _ready() -> void:
+	if kind == "frostlanze":
+		life = 1.1
 	if kind == "fireball" or kind == "orb":
 		var l := PointLight2D.new()
 		l.texture = Art.light_tex()
@@ -32,10 +37,19 @@ func _process(delta: float) -> void:
 		return
 	if team == "player":
 		for e in main.get_enemies():
+			if hit_list.has(e):
+				continue
 			if position.distance_to(e.position + Vector2(0, -3)) < e.radius + 4.0:
 				e.take_hit(dmg, vel.normalized() * 90.0)
 				if skill != "":
 					Game.use_skill(skill)
+				_on_hit(e)
+				if kind == "frostlanze" or kind == "arrow_pierce":
+					hit_list.append(e)
+					if hit_list.size() >= (4 if kind == "frostlanze" else 2):
+						_impact(e)
+						return
+					continue
 				_impact(e)
 				return
 	else:
@@ -47,6 +61,20 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
+func _on_hit(e: Node) -> void:
+	if not is_instance_valid(e):
+		return
+	match kind:
+		"arrow_fire":
+			e.apply_status("fire", dmg)
+		"arrow_poison":
+			e.apply_status("poison", dmg)
+		"arrow_frost", "frostlanze":
+			e.apply_status("frost", dmg)
+	if proc != "" and randf() < proc_chance:
+		main.cast_spell(proc, position, vel.normalized(), Game.spell_damage() * 0.75, true)
+
+
 func _impact(direct_hit: Node = null) -> void:
 	if kind == "fireball":
 		Game.play_sfx("explode")
@@ -55,6 +83,10 @@ func _impact(direct_hit: Node = null) -> void:
 		for e in main.get_enemies():
 			if e != direct_hit and e.position.distance_to(position) < 22.0:
 				e.take_hit(dmg * 0.5, (e.position - position).normalized() * 80.0)
+	elif kind == "frostlanze" or kind == "arrow_frost":
+		main.fx.burst(position, Color("a0e0ff"), 10)
+	elif kind == "arrow_fire":
+		main.fx.burst(position, Color("ff9a30"), 8)
 	elif kind == "bone":
 		main.fx.burst(position, Color("e8e0c8"), 4)
 	elif kind == "poison" or kind == "orb":

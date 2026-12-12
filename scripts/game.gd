@@ -13,10 +13,73 @@ const SKILL_NAMES := {
 }
 const ITEM_NAMES := {
 	"gold": "Gold", "holz": "Holz", "kraeuter": "Kräuter", "erz": "Erz",
-	"pfeile": "Pfeile", "trank": "Heiltränke", "schluessel": "Schlüssel", "splitter": "Kronensplitter", "pilze": "Moorpilze", "felle": "Felle", "essenz": "Magische Essenz",
+	"pfeile": "Pfeile", "trank": "Heiltränke", "schluessel": "Schlüssel", "splitter": "Weltenherz-Splitter", "pilze": "Moorpilze", "felle": "Felle", "essenz": "Magische Essenz",
+	"eisenpfeile": "Eisenpfeile", "feuerpfeile": "Feuerpfeile", "frostpfeile": "Frostpfeile", "giftpfeile": "Giftpfeile",
+	"frostkristall": "Frostkristall", "sonnenstaub": "Sonnenstaub", "giftdruese": "Giftdrüse", "rissglas": "Rissglas",
+	"spinnenseide": "Spinnenseide", "golemkern": "Golemkern", "chitin": "Chitinplatte",
 }
+
+## Crafting tiers: every tier needs the material of a later region's monsters.
+const TIER_MATERIAL := ["", "erz", "spinnenseide", "frostkristall", "golemkern", "chitin", "sonnenstaub", "rissglas", "rissglas", "rissglas"]
+const TIER_CRAFT := [
+	["langschwert", "schmieden", "erz"], ["kriegsaxt", "schmieden", "erz"], ["plattenruestung", "schmieden", "erz"],
+	["visierhelm", "schmieden", "erz"], ["turmschild", "schmieden", "erz"], ["panzerstiefel", "schmieden", "erz"],
+	["langbogen", "handwerk", "holz"], ["nietenleder", "handwerk", "felle"], ["umhang", "handwerk", "felle"],
+	["zauberstab", "handwerk", "holz"], ["robe", "handwerk", "felle"],
+]
+var recipes: Array = []
+
+
+func _build_recipes() -> void:
+	recipes = RECIPES.duplicate()
+	for t in range(1, 10):
+		for tc in TIER_CRAFT:
+			var cost := {tc[2]: 4 + 3 * t}
+			var tm: String = TIER_MATERIAL[t]
+			if tm != tc[2]:
+				cost[tm] = 1 + t / 2 if tm != "rissglas" else t - 5
+			if t >= 4:
+				cost["essenz"] = t - 2
+			recipes.append({"id": "%s:%d" % [tc[0], t], "name": Items.item_name("%s:%d" % [tc[0], t]), "skill": tc[1],
+				"cost": cost, "min": 8.0 + 10.0 * t, "tier": t})
+
+## Arrow types: id -> [name, effect, damage multiplier]
+const ARROWS := {
+	"pfeile": ["Pfeile", "", 1.0],
+	"eisenpfeile": ["Eisenpfeile", "pierce", 1.35],
+	"feuerpfeile": ["Feuerpfeile", "fire", 1.15],
+	"frostpfeile": ["Frostpfeile", "frost", 1.1],
+	"giftpfeile": ["Giftpfeile", "poison", 1.0],
+}
+const ARROW_ORDER := ["pfeile", "eisenpfeile", "feuerpfeile", "frostpfeile", "giftpfeile"]
+
+## Spells: learned through scrolls (flags "spell_<id>"); feuerball is taught by Ysara.
+const SPELLS := {
+	"feuerball": {"name": "Feuerball", "cost": 1.0, "desc": "Explodiert beim Aufprall und trifft Gegner in der Nähe."},
+	"frostlanze": {"name": "Frostlanze", "cost": 1.2, "desc": "Durchbohrt Gegner in einer Linie und verlangsamt sie."},
+	"kettenblitz": {"name": "Kettenblitz", "cost": 1.5, "desc": "Springt von Gegner zu Gegner (bis zu 4)."},
+	"heilung": {"name": "Heilung", "cost": 1.8, "desc": "Heilt dich sofort, stärker mit Magie und Heilkunde."},
+	"feuersturm": {"name": "Feuersturm", "cost": 2.6, "desc": "Ein Flammenring um dich herum trifft alle Gegner in der Nähe."},
+}
+const SPELL_ORDER := ["feuerball", "frostlanze", "kettenblitz", "heilung", "feuersturm"]
 const RECIPES := [
 	{"id": "pfeile", "name": "Pfeile schnitzen", "skill": "handwerk", "cost": {"holz": 1}},
+	{"id": "eisenpfeile", "name": "Eisenpfeile (durchschlagend)", "skill": "handwerk", "cost": {"holz": 1, "erz": 1}, "min": 8.0},
+	{"id": "feuerpfeile", "name": "Feuerpfeile (Brand)", "skill": "handwerk", "cost": {"holz": 1, "pilze": 1}, "min": 12.0},
+	{"id": "giftpfeile", "name": "Giftpfeile (Gift)", "skill": "handwerk", "cost": {"holz": 1, "giftdruese": 1}, "min": 15.0},
+	{"id": "frostpfeile", "name": "Frostpfeile (verlangsamt)", "skill": "handwerk", "cost": {"holz": 1, "frostkristall": 1}, "min": 25.0},
+	{"id": "rolle_frostlanze", "name": "Schriftrolle: Frostlanze", "skill": "magie", "cost": {"frostkristall": 4, "essenz": 2}, "min": 15.0},
+	{"id": "rolle_heilung", "name": "Schriftrolle: Heilung", "skill": "magie", "cost": {"kraeuter": 8, "essenz": 2}, "min": 10.0},
+	{"id": "rolle_kettenblitz", "name": "Schriftrolle: Kettenblitz", "skill": "magie", "cost": {"sonnenstaub": 4, "essenz": 3}, "min": 30.0},
+	{"id": "rolle_feuersturm", "name": "Schriftrolle: Feuersturm", "skill": "magie", "cost": {"pilze": 6, "rissglas": 2, "essenz": 4}, "min": 45.0},
+	{"id": "kurzschwert:1:glut", "name": "Glutschwert (Feuerball bei Treffer)", "skill": "schmieden", "cost": {"erz": 8, "pilze": 4, "essenz": 2}, "min": 20.0},
+	{"id": "jagdbogen:1:glut", "name": "Glutbogen (Feuerball bei Treffer)", "skill": "handwerk", "cost": {"holz": 8, "pilze": 4, "essenz": 2}, "min": 22.0},
+	{"id": "saebel:2:frost", "name": "Frostsäbel (Frostlanze bei Treffer)", "skill": "schmieden", "cost": {"erz": 14, "frostkristall": 5, "essenz": 3}, "min": 40.0},
+	{"id": "langbogen:2:frost", "name": "Reifbogen (Frostlanze bei Treffer)", "skill": "handwerk", "cost": {"holz": 14, "frostkristall": 5, "essenz": 3}, "min": 42.0},
+	{"id": "langschwert:4:donner", "name": "Donnerklinge (Kettenblitz bei Treffer)", "skill": "schmieden", "cost": {"erz": 26, "sonnenstaub": 6, "essenz": 5}, "min": 60.0},
+	{"id": "kompositbogen:4:donner", "name": "Sturmsehne (Kettenblitz bei Treffer)", "skill": "handwerk", "cost": {"holz": 24, "sonnenstaub": 6, "essenz": 5}, "min": 62.0},
+	{"id": "zweihaender:7:glut+wolf", "name": "Rissgeschmiedeter Glutzweihänder", "skill": "schmieden", "cost": {"erz": 40, "rissglas": 6, "essenz": 8}, "min": 85.0},
+	{"id": "armbrust:7:donner+falke", "name": "Rissgeschmiedete Donnerarmbrust", "skill": "handwerk", "cost": {"holz": 30, "erz": 12, "rissglas": 6, "essenz": 8}, "min": 85.0},
 	{"id": "trank", "name": "Heiltrank brauen", "skill": "heilkunde", "cost": {"kraeuter": 2}},
 	{"id": "lederkappe", "name": "Lederkappe", "skill": "handwerk", "cost": {"felle": 2}, "min": 5.0},
 	{"id": "lederwams", "name": "Lederwams", "skill": "handwerk", "cost": {"felle": 4}, "min": 10.0},
@@ -31,18 +94,11 @@ const RECIPES := [
 	{"id": "lederhandschuhe", "name": "Lederhandschuhe", "skill": "handwerk", "cost": {"felle": 2}, "min": 6.0},
 	{"id": "umhang", "name": "Umhang", "skill": "handwerk", "cost": {"felle": 3, "kraeuter": 1}, "min": 15.0},
 	{"id": "kampfstab", "name": "Kampfstab", "skill": "handwerk", "cost": {"holz": 5}, "min": 18.0},
-	{"id": "saebel:1", "name": "Stahl-Säbel", "skill": "schmieden", "cost": {"erz": 10, "holz": 2}, "min": 35.0},
-	{"id": "kettenhemd:1", "name": "Stahl-Kettenhemd", "skill": "schmieden", "cost": {"erz": 14}, "min": 45.0},
-	{"id": "visierhelm:1", "name": "Stahl-Visierhelm", "skill": "schmieden", "cost": {"erz": 10}, "min": 50.0},
-	{"id": "langschwert:2", "name": "Mithril-Langschwert", "skill": "schmieden", "cost": {"erz": 20, "holz": 3}, "min": 65.0},
-	{"id": "plattenruestung:2", "name": "Mithril-Plattenrüstung", "skill": "schmieden", "cost": {"erz": 30}, "min": 80.0},
-	{"id": "langschwert:3", "name": "Runen-Langschwert", "skill": "schmieden", "cost": {"erz": 28, "essenz": 4}, "min": 75.0},
 	{"id": "ring:2:baer", "name": "Mithril-Ring des Bären", "skill": "schmieden", "cost": {"erz": 8, "essenz": 3}, "min": 55.0},
 	{"id": "amulett:2:eule", "name": "Mithril-Amulett der Eule", "skill": "schmieden", "cost": {"erz": 8, "essenz": 3}, "min": 55.0},
 	{"id": "umhang:2:wind", "name": "Mithril-Umhang des Windes", "skill": "handwerk", "cost": {"felle": 12, "essenz": 3}, "min": 60.0},
-	{"id": "kompositbogen:2", "name": "Mithril-Kompositbogen", "skill": "handwerk", "cost": {"holz": 15, "felle": 4, "erz": 4}, "min": 70.0},
 ]
-const SAVE_PATH := "user://valdrith_save.json"
+const SAVE_PATH := "user://valdrith_save6.json"
 
 var skills := {}
 var inv := {}
@@ -79,6 +135,7 @@ const MUSIC_SETS := {
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_build_recipes()
 	reset_state()
 	load_game()
 	for n in ["swing", "hit", "arrow", "fireball", "explode", "pickup", "hurt", "skill", "door",
@@ -106,7 +163,9 @@ func reset_state() -> void:
 	equip = {"waffe": "kurzschwert", "bogen": "kurzbogen"}
 	explored = PackedByteArray()
 	explored.resize(4096)
-	inv = {"gold": 0, "holz": 0, "kraeuter": 0, "erz": 0, "pfeile": 15, "trank": 2, "schluessel": 0, "splitter": 0, "pilze": 0, "felle": 0}
+	inv = {"gold": 0, "holz": 0, "kraeuter": 0, "erz": 0, "pfeile": 15, "trank": 2, "schluessel": 0, "splitter": 0, "pilze": 0, "felle": 0,
+		"essenz": 0, "eisenpfeile": 0, "feuerpfeile": 0, "frostpfeile": 0, "giftpfeile": 0,
+		"frostkristall": 0, "sonnenstaub": 0, "giftdruese": 0, "rissglas": 0, "spinnenseide": 0, "golemkern": 0, "chitin": 0}
 	flags = {}
 	weapon_bonus = 0
 	hp = max_hp()
@@ -168,8 +227,68 @@ func spell_cost() -> float:
 	return maxf(3.0, 7.0 - skills["magie"] * 0.04)
 
 
+## Level of the area the player is in (set by main); scales armour value.
+var area_level := 1
+
+
+func armor_reduction() -> float:
+	var df := defense()
+	return minf(0.8, df / (df + 10.0 + 9.0 * area_level))
+
+
 func damage_taken(d: float) -> float:
-	return d * (1.0 - skills["zaehigkeit"] * 0.004) * (1.0 - minf(0.6, defense() * 0.03))
+	return d * (1.0 - skills["zaehigkeit"] * 0.003) * (1.0 - armor_reduction())
+
+
+## Enemy power curve by area level (1..30): roughly how much stronger the player gets.
+static func level_power(lvl: int) -> float:
+	var l := float(maxi(lvl, 1) - 1)
+	return 1.0 + 0.2 * l + 0.0035 * l * l
+
+
+## Skill soft cap: rises with every region the player has unlocked.
+func skill_cap() -> float:
+	return minf(100.0, 14.0 + 3.0 * float(flags.get("regions_open", 1)))
+
+
+func spell_known(id: String) -> bool:
+	if id == "feuerball":
+		return flags.get("feuerball", false)
+	return flags.get("spell_" + id, false)
+
+
+func current_spell() -> String:
+	var s: String = flags.get("spell_sel", "feuerball")
+	return s if spell_known(s) else "feuerball"
+
+
+func current_arrow() -> String:
+	var a: String = flags.get("arrow_sel", "pfeile")
+	return a if int(inv.get(a, 0)) > 0 else "pfeile"
+
+
+func cycle_spell() -> String:
+	var cur := SPELL_ORDER.find(current_spell())
+	for i in range(1, SPELL_ORDER.size() + 1):
+		var nx: String = SPELL_ORDER[(cur + i) % SPELL_ORDER.size()]
+		if spell_known(nx):
+			flags["spell_sel"] = nx
+			return nx
+	return current_spell()
+
+
+func cycle_arrow() -> String:
+	var cur := ARROW_ORDER.find(str(flags.get("arrow_sel", "pfeile")))
+	for i in range(1, ARROW_ORDER.size() + 1):
+		var nx: String = ARROW_ORDER[(cur + i) % ARROW_ORDER.size()]
+		if int(inv.get(nx, 0)) > 0 or nx == "pfeile":
+			flags["arrow_sel"] = nx
+			return nx
+	return "pfeile"
+
+
+func spell_cost_of(id: String) -> float:
+	return spell_cost() * float(SPELLS[id]["cost"])
 
 
 # ------------------------------------------------------------------ gear & trade
@@ -278,13 +397,26 @@ func use_skill(s: String) -> void:
 	var v: float = skills[s]
 	if v >= 100.0:
 		return
-	var chance := 0.55 * (1.0 - v / 100.0) + 0.06
+	# slow, use-based gains; above the region cap progress nearly stops
+	var chance := 0.32 * (1.0 - v / 100.0) + 0.03
+	if v >= skill_cap():
+		chance *= 0.08
 	if randf() > chance:
 		return
-	var amount := snappedf(maxf(0.1, (100.0 - v) / 45.0 * randf_range(0.4, 1.0)), 0.1)
+	var amount := snappedf(maxf(0.1, (100.0 - v) / 90.0 * randf_range(0.3, 1.0)), 0.1)
 	skills[s] = minf(100.0, v + amount)
 	skill_gained.emit(s, amount, skills[s])
 	play_sfx("skill", 0.0)
+
+
+## Direct skill experience (quest rewards). Ignores the cap but shrinks near 100.
+func train(s: String, amount: float) -> void:
+	var v: float = skills[s]
+	var a := snappedf(amount * (1.0 - v / 130.0), 0.1)
+	if a <= 0.0 or v >= 100.0:
+		return
+	skills[s] = minf(100.0, v + a)
+	skill_gained.emit(s, a, skills[s])
 
 
 # ------------------------------------------------------------------ items
@@ -303,7 +435,7 @@ func has_cost(cost: Dictionary) -> bool:
 
 func craft(id: String) -> String:
 	var r: Dictionary = {}
-	for rec in RECIPES:
+	for rec in recipes:
 		if rec["id"] == id:
 			r = rec
 	if r.is_empty() or not has_cost(r["cost"]):
@@ -311,9 +443,25 @@ func craft(id: String) -> String:
 	var sk: String = r["skill"]
 	var h: float = skills[sk]
 	var need: float = r.get("min", 0.0)
+	if id.begins_with("rolle_") and flags.get("spell_" + id.substr(6), false):
+		return "Diesen Zauber kennst du bereits."
+	if h < need - 10.0:
+		return "Deine Fähigkeit reicht noch nicht (%s %d nötig)." % [SKILL_NAMES[sk], roundi(need - 10.0)]
 	for k in r["cost"]:
 		inv[k] -= r["cost"][k]
 	use_skill(sk)
+	if id.begins_with("rolle_"):
+		var sp := id.substr(6)
+		var ch := clampf(0.45 + (h - need) * 0.03, 0.1, 0.95)
+		if randf() < ch:
+			flags["spell_" + sp] = true
+			flags["spell_sel"] = sp
+			return "Die Schriftrolle gelingt! Du hast %s gelernt." % SPELLS[sp]["name"]
+		return "Die Runen verblassen. (Erfolgschance %d%%) Die Materialien sind verloren." % roundi(ch * 100.0)
+	if ARROWS.has(id) and id != "pfeile":
+		var na := 3 + int(h / 15.0)
+		inv[id] = int(inv.get(id, 0)) + na
+		return "Du fertigst %d %s." % [na, ARROWS[id][0]]
 	match id:
 		"pfeile":
 			var n := 3 + int(h / 12.0)

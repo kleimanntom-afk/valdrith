@@ -47,6 +47,8 @@ func _layout() -> void:
 		{"id": "interact", "label": "Aktion", "pos": Vector2(W - 90, H - 84), "r": 17.0, "col": Color("a8802a")},
 		{"id": "potion", "label": "Trank", "pos": Vector2(W - 92, 46), "r": 12.0, "col": Color("a03048")},
 		{"id": "menu", "label": "Menü", "pos": Vector2(W - 92, 17), "r": 12.0, "col": Color("4a4a5a")},
+		{"id": "swap_arrow", "label": "Pfeil", "pos": Vector2(W - 132, H - 22), "r": 10.0, "col": Color("3a6a3a")},
+		{"id": "swap_spell", "label": "Zauber", "pos": Vector2(W - 64, H - 124), "r": 10.0, "col": Color("5a3a8a")},
 	]
 
 
@@ -161,6 +163,10 @@ func _on_key(k: int) -> void:
 			_press("interact")
 		KEY_Q:
 			_press("potion")
+		KEY_R:
+			_press("swap_arrow")
+		KEY_F:
+			_press("swap_spell")
 		KEY_TAB, KEY_M, KEY_ESCAPE:
 			_press("menu")
 
@@ -179,6 +185,17 @@ func _press(id: String) -> void:
 			main.do_potion()
 		"menu":
 			open_menu("char")
+		"swap_arrow":
+			var a := Game.cycle_arrow()
+			Game.play_sfx("select", 0.0)
+			add_toast("Munition: %s (%d)" % [Game.ARROWS[a][0], int(Game.inv.get(a, 0))], Color("c0f0a0"))
+		"swap_spell":
+			if not Game.flags.get("feuerball", false):
+				add_toast("Du kennst noch keinen Zauber.", Color("c0a0ff"))
+				return
+			var sp := Game.cycle_spell()
+			Game.play_sfx("select", 0.0)
+			add_toast("Zauber: %s" % Game.SPELLS[sp]["name"], Color("d0b0ff"))
 
 
 # ------------------------------------------------------------------ loop
@@ -201,7 +218,7 @@ func _draw() -> void:
 	_draw_bars()
 	_draw_controls(s)
 	# toasts
-	var y := 50.0 if (main and main.boss != null and is_instance_valid(main.boss) and main.boss.active) else 48.0
+	var y := 76.0
 	for tt in toasts:
 		var a := clampf(3.2 - tt["t"], 0.0, 1.0)
 		var c: Color = tt["c"]
@@ -261,15 +278,18 @@ func _draw_bars() -> void:
 	_bar(Rect2(37, 9, 92, 8), hf, Color("c83434"), _hp_ghost)
 	_text_f("%d / %d" % [ceili(Game.hp), ceili(mh)], Vector2(83, 16), 7, Color.WHITE, true)
 	_bar(Rect2(37, 21, 92, 5), Game.mana / mm, Color("3a6ee0"))
-	var line := "◆ %d   ➶ %d   ✚ %d" % [Game.inv["gold"], Game.inv["pfeile"], Game.inv["trank"]]
+	var am := Game.current_arrow()
+	var line := "◆ %d   ➶ %d   ✚ %d" % [Game.inv["gold"], int(Game.inv.get(am, 0)), Game.inv["trank"]]
 	_text_f(line, Vector2(37, 37), 8, Color("e8dcc0"))
+	if main and main.map_name != "" and not main.regions.is_empty():
+		_text_f("◈ " + main.current_goal(), Vector2(6, 54), 7, Color("d8b8ff"))
 	var extra := []
 	if Game.inv["schluessel"] > 0:
 		extra.append("Schlüssel %d" % Game.inv["schluessel"])
 	if Game.flags.get("moorstiefel", false):
 		extra.append("Moorstiefel")
 	if not extra.is_empty():
-		_text_f("   ".join(extra), Vector2(8, 53), 7, Ui.GOLD)
+		_text_f("   ".join(extra), Vector2(8, 64), 7, Ui.GOLD)
 	_draw_minimap()
 
 
@@ -306,6 +326,13 @@ func _draw_minimap() -> void:
 				var ep := Vector2i(int(parts[0]), int(parts[1])) - pt + Vector2i(span / 2, span / 2)
 				if ep.x >= 1 and ep.y >= 1 and ep.x < span - 1 and ep.y < span - 1:
 					img.fill_rect(Rect2i(ep.x - 1, ep.y - 1, 3, 3), Color("ff8a30"))
+			for rk in main.regions_open():
+				if Game.flags.get("rift_%d" % rk, false):
+					continue
+				var rp: Array = main.regions[rk]["rift"]
+				var rpp := Vector2i(int(rp[0]), int(rp[1])) - pt + Vector2i(span / 2, span / 2)
+				if rpp.x >= 1 and rpp.y >= 1 and rpp.x < span - 1 and rpp.y < span - 1:
+					img.fill_rect(Rect2i(rpp.x - 1, rpp.y - 1, 3, 3), Color("d060ff"))
 		if _mini_tex == null or _mini_tex.get_width() != span:
 			_mini_tex = ImageTexture.create_from_image(img)
 		else:
@@ -371,12 +398,22 @@ func _draw_controls(s: Vector2) -> void:
 			_text_f(b["label"], p + Vector2(0, r * 0.74), 6, Color(1, 1, 1, 0.85), true)
 	if Game.flags.get("feuerball", false):
 		var mb = buttons[2]
-		_text_c("%d" % ceili(Game.spell_cost()), mb["pos"] + Vector2(mb["r"] * 0.75, -mb["r"] * 0.6), 6, Color("b0c8ff"))
+		var sp := Game.current_spell()
+		_text_c("%d" % ceili(Game.spell_cost_of(sp)), mb["pos"] + Vector2(mb["r"] * 0.75, -mb["r"] * 0.6), 6, Color("b0c8ff"))
+		_text_f(Game.SPELLS[sp]["name"], mb["pos"] + Vector2(0, -mb["r"] - 4), 6, Color("d8c0ff"), true)
+	var sbn = buttons[1]
+	var am := Game.current_arrow()
+	if am != "pfeile":
+		_text_f(Game.ARROWS[am][0], sbn["pos"] + Vector2(0, -sbn["r"] - 3), 6, Color("c8f0a8"), true)
 
 
 func _icon(id: String, p: Vector2, s: float) -> void:
 	var w := Color(1, 1, 1, 0.95)
 	match id:
+		"swap_arrow", "swap_spell":
+			draw_arc(p, s * 0.8, 0.3, TAU - 0.6, 20, w, 1.4, true)
+			var tip := p + Vector2.from_angle(0.3) * s * 0.8
+			draw_colored_polygon(PackedVector2Array([tip + Vector2(-2.5, -1.5), tip + Vector2(2.5, -1.5), tip + Vector2(0, 2.5)]), w)
 		"attack":
 			var a := p + Vector2(-s, s)
 			var bb := p + Vector2(s, -s)
@@ -514,7 +551,7 @@ func _build_menu() -> void:
 	var ttl := Ui.label("VALDRITH", 11, Ui.GOLD, true)
 	ttl.custom_minimum_size = Vector2(62, 0)
 	tabs.add_child(ttl)
-	var tab_list := [["char", "Charakter"], ["gear", "Inventar"], ["craft", "Herstellen"], ["map", "Karte"]]
+	var tab_list := [["char", "Charakter"], ["gear", "Inventar"], ["craft", "Herstellen"], ["quest", "Aufträge"], ["map", "Karte"]]
 	if menu_shop != "":
 		tab_list.append(["shop", "Handel"])
 	if menu_at_stone:
@@ -554,6 +591,8 @@ func _build_menu() -> void:
 			_tab_shop(body)
 		"map":
 			_tab_map(body)
+		"quest":
+			_tab_quest(body)
 		"travel":
 			_tab_travel(body)
 	if menu_msg != "":
@@ -636,11 +675,12 @@ func _tab_char(body: Control) -> void:
 		["Nahkampf", "%.1f" % Game.sword_damage()],
 		["Fernkampf", "%.1f" % Game.bow_damage()],
 		["Kritisch", "%d%%" % roundi(Game.crit_chance() * 100.0)],
-		["Rüstung", "%d  (-%d%%)" % [roundi(Game.defense()), roundi(minf(0.6, Game.defense() * 0.03) * 100.0)]],
+		["Rüstung", "%d  (-%d%%)" % [roundi(Game.defense()), roundi(Game.armor_reduction() * 100.0)]],
 		["Blocken", "%d%%" % roundi(Game.block_chance() * 100.0)],
 		["Tempo", "%d" % roundi(Game.move_speed())],
-		["Feuerball", ("%.0f Schaden" % Game.spell_damage()) if Game.flags.get("feuerball", false) else "nicht erlernt"],
-		["Kronensplitter", "%d / 5" % Game.inv.get("splitter", 0)],
+		["Zauberkraft", ("%.0f" % Game.spell_damage()) if Game.flags.get("feuerball", false) else "nicht erlernt"],
+		["Skill-Grenze", "%d (steigt mit jedem Gebiet)" % roundi(Game.skill_cap())],
+		["Splitter", "%d / 5" % Game.inv.get("splitter", 0)],
 	]
 	for st in stats:
 		var row2 := HBoxContainer.new()
@@ -660,6 +700,60 @@ func _tab_char(body: Control) -> void:
 	right.add_child(Control.new())
 	right.add_child(newb)
 	right.add_child(Ui.label("Musik: Tanner Helland (CC BY 4.0)", 7, Ui.TEXT_DIM))
+
+
+func _tab_quest(body: Control) -> void:
+	var left := _column(body, "Aufträge")
+	var n: int = main.regions_open()
+	var shown := 0
+	for k in range(n - 1, -1, -1):
+		var qs: Array = main.region_quests[k]
+		for i in qs.size():
+			if Game.flags.get("q_%d_%d_done" % [k, i], false):
+				continue
+			var q: Dictionary = qs[i]
+			var prog: int = main.quest_progress(k, i)
+			var done := prog >= int(q["n"])
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation", 5)
+			var v := VBoxContainer.new()
+			v.add_theme_constant_override("separation", 0)
+			v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(v)
+			v.add_child(Ui.label("%s  %d/%d" % [q["title"], prog, q["n"]], 9, Color("b8f0a0") if done else Ui.TEXT))
+			var rw := "%s · %s · %d Gold, %s +%.1f%s" % [q["giver"], main.regions[k]["name"], q["gold"], Game.SKILL_NAMES[q["skill"]], q["xp"], ", Ausrüstung" if q["item"] else ""]
+			var l2 := Ui.label(rw, 7, Ui.TEXT_DIM)
+			v.add_child(l2)
+			var kk := k
+			var ii := i
+			var b := _button("Abgeben", func():
+				menu_msg = main.claim_quest(kk, ii)
+				_build_menu())
+			b.disabled = not done
+			b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			row.add_child(b)
+			left.add_child(row)
+			shown += 1
+	if shown == 0:
+		left.add_child(Ui.label("Keine offenen Aufträge. Neue gibt es in jedem neuen Gebiet.", 8, Ui.TEXT_DIM))
+	var right := _column(body, "Geschichte", true, 170)
+	var ch: Dictionary = Story.CHAPTERS[main.chapter_of(maxi(0, n - 1))]
+	var tl := Ui.label(ch["title"], 9, Ui.GOLD, true)
+	tl.autowrap_mode = TextServer.AUTOWRAP_WORD
+	right.add_child(tl)
+	var gl := Ui.label("Ziel: " + main.current_goal(), 8, Color("d8b8ff"))
+	gl.autowrap_mode = TextServer.AUTOWRAP_WORD
+	right.add_child(gl)
+	right.add_child(Ui.label("Gebiete: %d / %d  ·  Splitter: %d / 5" % [n, main.regions.size(), Game.inv.get("splitter", 0)], 8, Ui.TEXT))
+	right.add_child(Control.new())
+	right.add_child(Ui.label("Zauber (F / Zauber-Knopf wechselt)", 8, Ui.GOLD))
+	for sp in Game.SPELL_ORDER:
+		var known := Game.spell_known(sp)
+		var sl := Ui.label(("◆ " if known else "◇ ") + str(Game.SPELLS[sp]["name"]) + ("" if known else " (Schriftrolle herstellen)"), 8, Ui.TEXT if known else Ui.TEXT_DIM)
+		right.add_child(sl)
+	right.add_child(Ui.label("Pfeile (R / Pfeil-Knopf wechselt)", 8, Ui.GOLD))
+	for a in Game.ARROW_ORDER:
+		right.add_child(Ui.label("%s: %d" % [Game.ARROWS[a][0], int(Game.inv.get(a, 0))], 8, Ui.TEXT if int(Game.inv.get(a, 0)) > 0 else Ui.TEXT_DIM))
 
 
 func _tab_map(body: Control) -> void:
@@ -684,8 +778,9 @@ func _tab_map(body: Control) -> void:
 			dg += 1
 	info.add_child(Control.new())
 	info.add_child(Ui.label("Dungeons entdeckt: %d / %d" % [dg, main.wdata["entrances"].size()], 9, Color("ffb080")))
-	info.add_child(Ui.label("Kronensplitter: %d / 5" % Game.inv.get("splitter", 0), 9, Ui.GOLD))
-	var hint := Ui.label("Weiß: du · Blau: Städte · Orange: Dungeons", 8, Ui.TEXT_DIM)
+	info.add_child(Ui.label("Weltenherz-Splitter: %d / 5" % Game.inv.get("splitter", 0), 9, Ui.GOLD))
+	info.add_child(Ui.label("Gebiete offen: %d / %d" % [main.regions_open(), main.regions.size()], 9, Color("d8b8ff")))
+	var hint := Ui.label("Weiß: du · Blau: Städte · Orange: Dungeons · Violett: Risse, dunkel: versiegelt", 8, Ui.TEXT_DIM)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD
 	info.add_child(hint)
 
@@ -742,7 +837,8 @@ func _tab_gear(body: Control) -> void:
 		if Items.is_gear(k) and int(Game.inv[k]) > 0:
 			keys.append(k)
 	keys.sort_custom(func(x, y): return Items.def(x).get("rarity", 0) * 10 + Items.def(x).get("tier", 0) > Items.def(y).get("rarity", 0) * 10 + Items.def(y).get("tier", 0))
-	for k in ["trank", "pfeile", "holz", "erz", "felle", "kraeuter", "pilze", "essenz", "schluessel"]:
+	for k in ["trank", "pfeile", "eisenpfeile", "feuerpfeile", "frostpfeile", "giftpfeile", "holz", "erz", "felle", "kraeuter", "pilze",
+			"spinnenseide", "giftdruese", "frostkristall", "golemkern", "chitin", "sonnenstaub", "essenz", "rissglas", "schluessel"]:
 		if int(Game.inv.get(k, 0)) > 0:
 			keys.append(k)
 	var shown := 0
@@ -881,7 +977,13 @@ func _tab_craft(body: Control) -> void:
 		var hint := Ui.label("Stell dich an eine Werkbank (in jeder Stadt) und drücke Aktion, um herzustellen.", 8, Color("ffb080"))
 		hint.autowrap_mode = TextServer.AUTOWRAP_WORD
 		col.add_child(hint)
-	for r in Game.RECIPES:
+	for r in Game.recipes:
+		# only show what the player can almost make (keeps the list short)
+		var rsk: float = Game.skills[r["skill"]]
+		if float(r.get("min", 0.0)) > rsk + 15.0:
+			continue
+		if r.has("tier") and float(r["min"]) + 25.0 < rsk:
+			continue
 		var cost_txt := ""
 		for c in r["cost"]:
 			cost_txt += "%d %s, " % [r["cost"][c], Items.item_name(c)]
@@ -911,7 +1013,7 @@ func _tab_craft(body: Control) -> void:
 
 func _tab_shop(body: Control) -> void:
 	var left := _column(body, menu_shop_name + " verkauft")
-	for id in Items.SHOPS.get(menu_shop, []):
+	for id in Items.shop_stock(menu_shop, int(Game.flags.get("regions_open", 1))):
 		var iid: String = id
 		var p := Items.price(id)
 		var row := _item_row(iid)

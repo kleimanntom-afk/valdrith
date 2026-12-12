@@ -4,6 +4,18 @@ extends Node2D
 
 var texts: Array = []
 var parts: Array = []
+var bolts: Array = []
+
+
+func bolt(a: Vector2, b: Vector2, col: Color) -> void:
+	bolts.append({"a": a, "b": b, "c": col, "t": 0.0, "seed": randi()})
+
+
+func ring(pos: Vector2, r: float, col: Color, n: int) -> void:
+	for i in n:
+		var ang := TAU * i / n
+		var v := Vector2.from_angle(ang)
+		parts.append({"p": pos + v * r * 0.3, "v": v * r * 2.2, "c": col, "t": 0.0, "life": randf_range(0.35, 0.6)})
 var font: Font
 
 
@@ -30,6 +42,7 @@ func puff(pos: Vector2) -> void:
 func clear() -> void:
 	texts.clear()
 	parts.clear()
+	bolts.clear()
 
 
 func _process(delta: float) -> void:
@@ -42,6 +55,9 @@ func _process(delta: float) -> void:
 		pt["p"] += pt["v"] * delta
 		pt["v"] *= 0.9
 	parts = parts.filter(func(pt): return pt["t"] < pt["life"])
+	for bo in bolts:
+		bo["t"] += delta
+	bolts = bolts.filter(func(bo): return bo["t"] < 0.4)
 	queue_redraw()
 
 

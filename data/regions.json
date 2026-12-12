@@ -1,0 +1,454 @@
+{
+ "regions": [
+  {
+   "name": "Hollerbrunner Tal",
+   "biome": "meadow",
+   "level": 1,
+   "rift": [
+    202,
+    199
+   ],
+   "center": [
+    216,
+    221
+   ],
+   "size": 4265,
+   "town": "Hollerbrunn"
+  },
+  {
+   "name": "Grünhain",
+   "biome": "meadow",
+   "level": 2,
+   "rift": [
+    223,
+    139
+   ],
+   "center": [
+    204,
+    160
+   ],
+   "size": 3450,
+   "town": ""
+  },
+  {
+   "name": "Kornfeldauen",
+   "biome": "meadow",
+   "level": 3,
+   "rift": [
+    285,
+    144
+   ],
+   "center": [
+    271,
+    165
+   ],
+   "size": 3106,
+   "town": ""
+  },
+  {
+   "name": "Moosgrund",
+   "biome": "meadow",
+   "level": 4,
+   "rift": [
+    321,
+    194
+   ],
+   "center": [
+    327,
+    199
+   ],
+   "size": 4928,
+   "town": ""
+  },
+  {
+   "name": "Nebelmoor",
+   "biome": "moor",
+   "level": 5,
+   "rift": [
+    289,
+    271
+   ],
+   "center": [
+    286,
+    254
+   ],
+   "size": 5200,
+   "town": ""
+  },
+  {
+   "name": "Schattenmoor",
+   "biome": "moor",
+   "level": 6,
+   "rift": [
+    226,
+    296
+   ],
+   "center": [
+    228,
+    300
+   ],
+   "size": 3053,
+   "town": ""
+  },
+  {
+   "name": "Ginsterhöhen",
+   "biome": "meadow",
+   "level": 7,
+   "rift": [
+    109,
+    237
+   ],
+   "center": [
+    137,
+    256
+   ],
+   "size": 4079,
+   "town": "Westmark"
+  },
+  {
+   "name": "Eichenwacht",
+   "biome": "meadow",
+   "level": 8,
+   "rift": [
+    110,
+    164
+   ],
+   "center": [
+    140,
+    163
+   ],
+   "size": 4603,
+   "town": ""
+  },
+  {
+   "name": "Lerchenweide",
+   "biome": "meadow",
+   "level": 9,
+   "rift": [
+    68,
+    213
+   ],
+   "center": [
+    82,
+    212
+   ],
+   "size": 4166,
+   "town": ""
+  },
+  {
+   "name": "Dämmerforst",
+   "biome": "meadow",
+   "level": 10,
+   "rift": [
+    76,
+    118
+   ],
+   "center": [
+    94,
+    128
+   ],
+   "size": 4199,
+   "town": ""
+  },
+  {
+   "name": "Frostmark",
+   "biome": "snow",
+   "level": 11,
+   "rift": [
+    165,
+    82
+   ],
+   "center": [
+    157,
+    85
+   ],
+   "size": 2548,
+   "town": ""
+  },
+  {
+   "name": "Weißgrat",
+   "biome": "snow",
+   "level": 12,
+   "rift": [
+    228,
+    66
+   ],
+   "center": [
+    212,
+    94
+   ],
+   "size": 3624,
+   "town": ""
+  },
+  {
+   "name": "Eiszahnpass",
+   "biome": "snow",
+   "level": 13,
+   "rift": [
+    217,
+    2
+   ],
+   "center": [
+    203,
+    34
+   ],
+   "size": 3463,
+   "town": ""
+  },
+  {
+   "name": "Raureifebene",
+   "biome": "snow",
+   "level": 14,
+   "rift": [
+    284,
+    35
+   ],
+   "center": [
+    262,
+    42
+   ],
+   "size": 3753,
+   "town": "Eisenwacht"
+  },
+  {
+   "name": "Gletscherzunge",
+   "biome": "snow",
+   "level": 15,
+   "rift": [
+    329,
+    92
+   ],
+   "center": [
+    296,
+    109
+   ],
+   "size": 4014,
+   "town": ""
+  },
+  {
+   "name": "Krötengrund",
+   "biome": "moor",
+   "level": 16,
+   "rift": [
+    385,
+    86
+   ],
+   "center": [
+    376,
+    134
+   ],
+   "size": 3457,
+   "town": ""
+  },
+  {
+   "name": "Sonnhang",
+   "biome": "meadow",
+   "level": 17,
+   "rift": [
+    457,
+    263
+   ],
+   "center": [
+    433,
+    223
+   ],
+   "size": 4065,
+   "town": "Tannfurt"
+  },
+  {
+   "name": "Farnschlucht",
+   "biome": "meadow",
+   "level": 18,
+   "rift": [
+    398,
+    321
+   ],
+   "center": [
+    423,
+    296
+   ],
+   "size": 3344,
+   "town": ""
+  },
+  {
+   "name": "Windmühlenland",
+   "biome": "meadow",
+   "level": 19,
+   "rift": [
+    380,
+    253
+   ],
+   "center": [
+    375,
+    272
+   ],
+   "size": 1710,
+   "town": ""
+  },
+  {
+   "name": "Hirschwald",
+   "biome": "meadow",
+   "level": 20,
+   "rift": [
+    327,
+    354
+   ],
+   "center": [
+    369,
+    347
+   ],
+   "size": 4067,
+   "town": ""
+  },
+  {
+   "name": "Weidenbruch",
+   "biome": "meadow",
+   "level": 21,
+   "rift": [
+    304,
+    331
+   ],
+   "center": [
+    304,
+    320
+   ],
+   "size": 4880,
+   "town": ""
+  },
+  {
+   "name": "Wurzeltiefe",
+   "biome": "meadow",
+   "level": 22,
+   "rift": [
+    349,
+    438
+   ],
+   "center": [
+    329,
+    404
+   ],
+   "size": 2293,
+   "town": ""
+  },
+  {
+   "name": "Goldwüste",
+   "biome": "desert",
+   "level": 23,
+   "rift": [
+    194,
+    420
+   ],
+   "center": [
+    246,
+    424
+   ],
+   "size": 5581,
+   "town": "Sandhafen"
+  },
+  {
+   "name": "Hirtenmark",
+   "biome": "meadow",
+   "level": 24,
+   "rift": [
+    133,
+    364
+   ],
+   "center": [
+    167,
+    362
+   ],
+   "size": 5914,
+   "town": ""
+  },
+  {
+   "name": "Nebelhain",
+   "biome": "meadow",
+   "level": 25,
+   "rift": [
+    92,
+    317
+   ],
+   "center": [
+    97,
+    312
+   ],
+   "size": 5104,
+   "town": ""
+  },
+  {
+   "name": "Dünenmeer",
+   "biome": "desert",
+   "level": 26,
+   "rift": [
+    79,
+    423
+   ],
+   "center": [
+    87,
+    396
+   ],
+   "size": 4564,
+   "town": ""
+  },
+  {
+   "name": "Glutsenke",
+   "biome": "desert",
+   "level": 27,
+   "rift": [
+    135,
+    455
+   ],
+   "center": [
+    148,
+    428
+   ],
+   "size": 4538,
+   "town": ""
+  },
+  {
+   "name": "Sonnenschlund",
+   "biome": "desert",
+   "level": 28,
+   "rift": [
+    421,
+    455
+   ],
+   "center": [
+    400,
+    438
+   ],
+   "size": 5252,
+   "town": ""
+  },
+  {
+   "name": "Sturmfirn",
+   "biome": "snow",
+   "level": 29,
+   "rift": [
+    350,
+    9
+   ],
+   "center": [
+    326,
+    19
+   ],
+   "size": 3079,
+   "town": ""
+  },
+  {
+   "name": "Schattenlande",
+   "biome": "shadow",
+   "level": 30,
+   "rift": [
+    433,
+    375
+   ],
+   "center": [
+    429,
+    367
+   ],
+   "size": 6049,
+   "town": ""
+  }
+ ]
+}

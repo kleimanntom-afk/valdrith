@@ -91,6 +91,9 @@ func attack() -> void:
 			e.take_hit(dmg, facing * 140.0, crit)
 			hit_any = true
 	if hit_any:
+		var wid: String = Game.equip.get("waffe", "")
+		if wid != "" and randf() < Items.proc_chance(wid):
+			main.cast_spell(str(Items.def(wid)["proc"]), position, facing, Game.spell_damage() * 0.75, true)
 		Game.use_skill("schwert")
 		main.shake(1.5)
 		main.hitstop(0.045)
@@ -101,15 +104,22 @@ func attack() -> void:
 func shoot() -> void:
 	if attack_cd > 0.0:
 		return
-	if Game.inv["pfeile"] <= 0:
+	var ammo := Game.current_arrow()
+	if int(Game.inv.get(ammo, 0)) <= 0:
 		Game.toast.emit("Keine Pfeile! Schnitze welche an der Werkbank.", Color("ff9070"))
 		attack_cd = 0.4
 		return
-	Game.inv["pfeile"] -= 1
+	Game.inv[ammo] = int(Game.inv[ammo]) - 1
 	attack_cd = 0.42
 	Game.play_sfx("arrow")
-	main.spawn_projectile("arrow", position + facing * 6.0, facing * (190.0 + Game.skills["bogen"] * 1.5),
-			Game.bow_damage(), "player", "bogen")
+	var ad: Array = Game.ARROWS[ammo]
+	var kind := "arrow" if ad[1] == "" else "arrow_" + str(ad[1])
+	var pr: Projectile = main.spawn_projectile(kind, position + facing * 6.0, facing * (190.0 + Game.skills["bogen"] * 1.5),
+			Game.bow_damage() * float(ad[2]), "player", "bogen")
+	var bid: String = Game.equip.get("bogen", "")
+	if bid != "" and Items.def(bid).has("proc"):
+		pr.proc = str(Items.def(bid)["proc"])
+		pr.proc_chance = Items.proc_chance(bid)
 
 
 func cast() -> void:
@@ -119,15 +129,16 @@ func cast() -> void:
 		Game.toast.emit("Du kennst noch keinen Zauber. Sprich mit Ysara.", Color("c0a0ff"))
 		attack_cd = 0.4
 		return
-	if Game.mana < Game.spell_cost():
+	var sp := Game.current_spell()
+	var cost := Game.spell_cost_of(sp)
+	if Game.mana < cost:
 		Game.toast.emit("Nicht genug Mana.", Color("8090ff"))
 		attack_cd = 0.4
 		return
-	Game.mana -= Game.spell_cost()
-	attack_cd = 0.55
-	Game.play_sfx("fireball")
+	Game.mana -= cost
+	attack_cd = 0.55 if sp != "feuersturm" else 0.9
 	Game.use_skill("magie")
-	main.spawn_projectile("fireball", position + facing * 6.0, facing * 150.0, Game.spell_damage(), "player", "")
+	main.cast_spell(sp, position, facing, Game.spell_damage(), false)
 
 
 func drink() -> void:

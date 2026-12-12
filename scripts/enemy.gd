@@ -8,7 +8,16 @@ const TYPES := {
 	"toad": {"hp": 16.0, "speed": 55.0, "dmg": 5.0, "aggro": 110.0, "sprite": "toad", "gold": 3, "herb": 0.0, "name": "Moorkröte"},
 	"wisp": {"hp": 10.0, "speed": 45.0, "dmg": 4.0, "aggro": 150.0, "sprite": "", "gold": 2, "herb": 0.0, "name": "Irrlicht"},
 	"bat": {"hp": 7.0, "speed": 56.0, "dmg": 3.0, "aggro": 140.0, "sprite": "bat", "gold": 1, "herb": 0.0, "name": "Gruftflatterer"},
+	"spider": {"hp": 14.0, "speed": 64.0, "dmg": 5.0, "aggro": 125.0, "sprite": "slime", "gold": 3, "herb": 0.0, "name": "Höhlenspinne"},
+	"golem": {"hp": 46.0, "speed": 26.0, "dmg": 11.0, "aggro": 100.0, "sprite": "skeleton", "gold": 7, "herb": 0.0, "name": "Steingolem"},
+	"scorpion": {"hp": 22.0, "speed": 50.0, "dmg": 7.0, "aggro": 120.0, "sprite": "slime", "gold": 5, "herb": 0.0, "name": "Glutskorpion"},
+	"bear": {"hp": 38.0, "speed": 48.0, "dmg": 9.0, "aggro": 110.0, "sprite": "wolf", "gold": 4, "herb": 0.0, "name": "Grizzly"},
+	"shade": {"hp": 16.0, "speed": 44.0, "dmg": 6.0, "aggro": 160.0, "sprite": "", "gold": 4, "herb": 0.0, "name": "Schemen"},
 }
+
+## Region loot: material each monster family drops (needed for higher crafting tiers).
+const MATERIAL := {"spider": ["spinnenseide", 0.45], "golem": ["golemkern", 0.35], "scorpion": ["chitin", 0.45],
+	"bear": ["felle", 0.9], "shade": ["rissglas", 0.15], "wolf": ["felle", 0.6]}
 
 var kind := "slime"
 var cfg: Dictionary
@@ -26,6 +35,8 @@ var display_name := ""
 const VARIANTS := {
 	"frost": {"tint": Color(0.7, 0.85, 1.25), "prefix": "Frost"},
 	"sand": {"tint": Color(1.2, 1.0, 0.7), "prefix": "Wüsten"},
+	"riss": {"tint": Color(1.15, 0.7, 1.3), "prefix": "Riss"},
+	"schatten": {"tint": Color(0.5, 0.45, 0.75), "prefix": "Schatten"},
 }
 
 
@@ -34,14 +45,18 @@ func setup(k: String, lvl := 1, var_name := "") -> void:
 	level = lvl
 	variant = var_name
 	cfg = TYPES[k].duplicate()
-	var mult := 1.0 + 0.45 * (level - 1)
+	var mult := Game.level_power(level)
 	cfg["hp"] = cfg["hp"] * mult
-	cfg["dmg"] = cfg["dmg"] * (1.0 + 0.3 * (level - 1))
-	cfg["gold"] = int(cfg["gold"] * (1.0 + 0.5 * (level - 1)))
+	cfg["dmg"] = cfg["dmg"] * (1.0 + 0.17 * (level - 1))
+	cfg["gold"] = int(cfg["gold"] * (1.0 + 0.4 * (level - 1)))
+	cfg["speed"] = cfg["speed"] * (1.0 + 0.006 * (level - 1))
 	display_name = cfg["name"]
 	if VARIANTS.has(variant):
 		tint = VARIANTS[variant]["tint"]
 		display_name = VARIANTS[variant]["prefix"] + display_name.to_lower()
+		if variant == "riss" or variant == "schatten":
+			cfg["hp"] = cfg["hp"] * 1.2
+			cfg["dmg"] = cfg["dmg"] * 1.1
 	max_hp = cfg["hp"]
 	hp = max_hp
 	if cfg["sprite"] != "":
@@ -86,11 +101,11 @@ func _process(delta: float) -> void:
 			bob = -sin(clampf(move_t / 0.45, 0.0, 1.0) * PI) * 4.0 if moving else 0.0
 			if kind == "toad" and not moving and d < 100.0 and throw_cd <= 0.0:
 				throw_cd = randf_range(2.0, 3.2)
-				main.spawn_projectile("poison", position, to_p.normalized() * 95.0, 5.0, "enemy", "")
-		"bat", "wisp":
-			if kind == "wisp" and d < 110.0 and throw_cd <= 0.0:
+				main.spawn_projectile("poison", position, to_p.normalized() * 95.0, cfg["dmg"] * 0.8, "enemy", "")
+		"bat", "wisp", "shade":
+			if (kind == "wisp" or kind == "shade") and d < 110.0 and throw_cd <= 0.0:
 				throw_cd = randf_range(2.5, 3.5)
-				main.spawn_projectile("orb", position, to_p.normalized() * 80.0, 4.0, "enemy", "")
+				main.spawn_projectile("orb", position, to_p.normalized() * 80.0, cfg["dmg"] * 0.8, "enemy", "")
 			if state_t <= 0.0:
 				state_t = 0.3
 				var jitter := Vector2.from_angle(randf() * TAU) * 0.9
@@ -103,9 +118,12 @@ func _process(delta: float) -> void:
 				state_t = randf_range(1.0, 2.5)
 				dir = Vector2.from_angle(randf() * TAU) if randf() < 0.6 else Vector2.ZERO
 			bob = -absf(sin(anim * 9.0)) * 1.2 if dir != Vector2.ZERO else 0.0
+			if kind == "spider" and d < 90.0 and d > 30.0 and throw_cd <= 0.0:
+				throw_cd = randf_range(2.5, 4.0)
+				main.spawn_projectile("poison", position, to_p.normalized() * 100.0, cfg["dmg"] * 0.7, "enemy", "")
 			if kind == "skeleton" and d < 120.0 and d > 34.0 and throw_cd <= 0.0:
 				throw_cd = randf_range(2.2, 3.4)
-				main.spawn_projectile("bone", position, to_p.normalized() * 110.0, 5.0, "enemy", "")
+				main.spawn_projectile("bone", position, to_p.normalized() * 110.0, cfg["dmg"] * 0.7, "enemy", "")
 				if d < 90.0:
 					dir = Vector2.ZERO
 	if dir.x != 0.0:
@@ -120,6 +138,8 @@ func _process(delta: float) -> void:
 
 
 func take_hit(dmg: float, kb: Vector2, crit := false) -> void:
+	if is_queued_for_deletion() or hp <= 0.0:
+		return
 	hp -= dmg
 	flash = 0.15
 	knock = kb
@@ -140,14 +160,28 @@ func die() -> void:
 		main.spawn_pickup("kraeuter", 1, position + Vector2(4, 0))
 	if randf() < 0.08:
 		main.spawn_pickup("trank", 1, position + Vector2(-4, 0))
-	if kind == "wolf" and randf() < 0.6:
-		main.spawn_pickup("felle", 1, position + Vector2(-3, 3))
-	if randf() < (0.5 if elite else 0.07):
+	if MATERIAL.has(kind) and randf() < float(MATERIAL[kind][1]) * (2.0 if elite else 1.0):
+		main.spawn_pickup(MATERIAL[kind][0], 2 if kind == "bear" else 1, position + Vector2(-3, 3))
+	if kind == "golem" and randf() < 0.5:
+		main.spawn_pickup("erz", 1 + level / 6, position + Vector2(3, 3))
+	if randf() < (0.6 if elite else 0.08):
 		main.spawn_pickup(Items.roll_loot(level, elite), 1, position + Vector2(0, -4))
 	if kind == "toad" and randf() < 0.35:
 		main.spawn_pickup("pilze", 1, position + Vector2(4, 4))
 	if kind == "skeleton" and randf() < 0.4:
 		main.spawn_pickup("pfeile", 3, position + Vector2(0, 4))
+	# region resources for arrows and scrolls
+	if variant == "frost" and randf() < 0.35:
+		main.spawn_pickup("frostkristall", 1, position + Vector2(-4, 4))
+	if variant == "sand" and randf() < 0.35:
+		main.spawn_pickup("sonnenstaub", 1, position + Vector2(-4, 4))
+	if (kind == "toad" or kind == "slime" and level >= 4) and randf() < 0.3:
+		main.spawn_pickup("giftdruese", 1, position + Vector2(4, -4))
+	if (variant == "riss" or variant == "schatten") and randf() < 0.12:
+		main.spawn_pickup("rissglas", 1, position + Vector2(4, -4))
+	if randf() < (0.35 if elite else 0.03):
+		main.spawn_pickup("essenz", 1, position + Vector2(-4, -4))
+	main.on_enemy_killed(self)
 	queue_free()
 
 

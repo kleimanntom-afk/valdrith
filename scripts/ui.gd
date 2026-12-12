@@ -101,6 +101,14 @@ static func label(text: String, size := 9, col := TEXT, title_style := false) ->
 static func slot_kind(id: String) -> String:
 	var d := Items.def(id)
 	if d.is_empty():
+		if id.ends_with("pfeile"):
+			return "pfeile"
+		if id in ["frostkristall", "sonnenstaub", "rissglas", "golemkern"] or id.begins_with("rolle_"):
+			return "essenz"
+		if id in ["spinnenseide", "chitin"]:
+			return "felle"
+		if id == "giftdruese":
+			return "kraeuter"
 		return id
 	var base: String = str(d.get("base", id))
 	if base in ["kriegsaxt", "streitkolben"]:
@@ -184,6 +192,11 @@ static func draw_icon(ci: CanvasItem, kind: String, r: Rect2, col: Color) -> voi
 		"essenz":
 			ci.draw_circle(c, s * 0.8, Color(0.55, 0.4, 1.0, 0.35))
 			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -s), c + Vector2(s * 0.5, 0), c + Vector2(0, s), c + Vector2(-s * 0.5, 0)]), Color("c0a0ff"))
+		"pfeile":
+			ci.draw_line(c + Vector2(-s, s), c + Vector2(s, -s), Color("c8a060"), 1.6, true)
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(s, -s), c + Vector2(s * 0.3, -s * 0.8), c + Vector2(s * 0.8, -s * 0.3)]), metal)
+			ci.draw_line(c + Vector2(-s, s), c + Vector2(-s * 0.5, s * 0.9), Color.WHITE, 1.2, true)
+			ci.draw_line(c + Vector2(-s, s), c + Vector2(-s * 0.9, s * 0.5), Color.WHITE, 1.2, true)
 		"kraeuter", "pilze":
 			ci.draw_line(c + Vector2(0, s), c + Vector2(0, -s * 0.2), Color("4a8a3a"), 1.5, true)
 			ci.draw_circle(c + Vector2(-s * 0.35, -s * 0.3), s * 0.4, Color("6a8aff") if kind == "kraeuter" else Color("a060d0"))

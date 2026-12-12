@@ -25,6 +25,32 @@ func _draw() -> void:
 		c.a = a
 		var sp := view.to_screen(pt["p"], 0.5 + pt["t"] * 0.6)
 		draw_rect(Rect2(sp - Vector2(1, 1), Vector2(2, 2)), c)
+	for pz in main.puzzles:
+		if pz["open"] or not pz["ordered"]:
+			continue
+		var sws: Array = pz["switches"]
+		for i in sws.size():
+			var c: Vector2i = sws[i]
+			var sp4 := view.to_screen(Vector2((c.x + 0.5) * 16.0, (c.y + 0.5) * 16.0), 1.1)
+			var lbl: String = ["I", "II", "III", "IV"][i]
+			var tw := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
+			draw_string_outline(font, sp4 + Vector2(-tw / 2, 0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, 3, Color(0, 0, 0, 0.8))
+			draw_string(font, sp4 + Vector2(-tw / 2, 0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("e0c0ff"))
+	for bo in fx.bolts:
+		var pa := view.to_screen(bo["a"], 0.6)
+		var pb := view.to_screen(bo["b"], 0.6)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = int(bo["seed"]) + int(bo["t"] * 30.0)
+		var pts := PackedVector2Array([pa])
+		var nseg := 6
+		var nrm := (pb - pa).orthogonal().normalized()
+		for i in range(1, nseg):
+			pts.append(pa.lerp(pb, float(i) / nseg) + nrm * rng.randf_range(-5.0, 5.0))
+		pts.append(pb)
+		var c: Color = bo["c"]
+		c.a = 1.0 - bo["t"] / 0.4
+		draw_polyline(pts, Color(c.r, c.g, c.b, c.a * 0.35), 4.0)
+		draw_polyline(pts, Color(1, 1, 1, c.a), 1.2)
 	for e in main.entities.get_children():
 		if not (e is Entity) or e.is_queued_for_deletion():
 			continue

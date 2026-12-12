@@ -20,6 +20,27 @@ const VARIANTS := {
 var variant := ""
 var tint := Color.WHITE
 var dmg_mult := 1.0
+var level := 1
+var rift_k := -1
+const HP_FACTOR := {"kaldor": 1.0, "zirra": 1.0, "schatten": 1.25, "": 0.8}
+
+
+## Scales a dungeon boss to the area level.
+func apply_level(lvl: int) -> void:
+	level = lvl
+	dmg_mult = 1.0 + 0.17 * (lvl - 1)
+	set_meta("hp_override", (300.0 + 70.0 * lvl) * float(HP_FACTOR.get(variant, 1.0)))
+
+
+## Turns this boss into the guardian of a region's rift.
+func setup_rift(k: int, nm: String, lvl: int, col: Color) -> void:
+	rift_k = k
+	variant = "riss"
+	display_name = nm
+	tint = col
+	level = lvl
+	dmg_mult = 1.0 + 0.17 * (lvl - 1)
+	set_meta("hp_override", (300.0 + 70.0 * lvl) * (0.45 if k < 29 else 1.0))
 
 
 func set_variant(v: String) -> void:
@@ -102,7 +123,7 @@ func _pick_attack() -> void:
 		mode_t = 0.8
 		for i in 2:
 			var off := Vector2.from_angle(randf() * TAU) * 28.0
-			main.spawn_enemy("skeleton", position + off)
+			main.spawn_enemy("skeleton", position + off, level)
 			main.fx.burst(position + off, Color("a060ff"), 14)
 		Game.play_sfx("roar", 0.2)
 		return
@@ -117,11 +138,13 @@ func _pick_attack() -> void:
 		var off := randf() * TAU
 		for i in n:
 			var a := off + TAU * i / n
-			main.spawn_projectile("bone", position, Vector2.from_angle(a) * (85.0 if phase == 1 else 105.0), 6.0, "enemy", "")
+			main.spawn_projectile("bone", position, Vector2.from_angle(a) * (85.0 if phase == 1 else 105.0), 6.0 * dmg_mult, "enemy", "")
 		Game.play_sfx("fireball", 0.1)
 
 
 func take_hit(dmg: float, kb: Vector2, crit := false) -> void:
+	if is_queued_for_deletion() or hp <= 0.0:
+		return
 	if not active:
 		active = true
 		main.boss_intro(self)
@@ -146,6 +169,15 @@ func die() -> void:
 	main.shake(8.0)
 	for i in 4:
 		main.fx.burst(position + Vector2(randf_range(-12, 12), randf_range(-16, 8)), Color("e8e0c8") if i % 2 == 0 else Color("a060ff"), 20)
+	if rift_k >= 0:
+		main.spawn_pickup("gold", 20 + 12 * level, position + Vector2(12, 0))
+		main.spawn_pickup(Items.roll_loot(level + 1, true), 1, position + Vector2(-12, 0))
+		main.spawn_pickup(Items.roll_loot(level, true), 1, position + Vector2(0, 12))
+		main.spawn_pickup("essenz", 1 + level / 6, position + Vector2(0, -12))
+		main.boss_defeated()
+		main.rift_closed(rift_k)
+		queue_free()
+		return
 	var vd: Dictionary = VARIANTS.get(variant, {"flag": "boss_dead", "drop": "ring_leben", "gold": 50})
 	Game.flags[vd["flag"]] = true
 	main.spawn_pickup("splitter", 1, position)

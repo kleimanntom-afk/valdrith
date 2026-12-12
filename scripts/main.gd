@@ -132,12 +132,217 @@ var spawn_t := 0.0
 var discover_t := 0.0
 
 
+var regions: Array = []
+var region_bytes := PackedByteArray()
+var region_quests: Array = []
+var cur_region := -1
+var barrier_t := 0.0
+var rift_guardian: Node = null
+
+
 func _load_world_data() -> void:
 	if not wdata.is_empty():
 		return
 	var f := FileAccess.open("res://data/world.json", FileAccess.READ)
 	wdata = JSON.parse_string(f.get_as_text())
 	world_bytes = FileAccess.get_file_as_bytes("res://data/world.bin")
+	region_bytes = FileAccess.get_file_as_bytes("res://data/regions.bin")
+	var rf := FileAccess.open("res://data/regions.json", FileAccess.READ)
+	regions = JSON.parse_string(rf.get_as_text())["regions"]
+	# dungeons per region (for quests and dungeon levels)
+	var dung := {}
+	for key in wdata["entrances"]:
+		var parts := str(key).split(",")
+		var r := region_bytes[int(parts[1]) * int(wdata["w"]) + int(parts[0])]
+		if not dung.has(r):
+			dung[r] = [wdata["entrances"][key]["map"], wdata["entrances"][key]["name"]]
+	region_quests = []
+	for k in regions.size():
+		region_quests.append(Story.quests(k, regions[k], dung.get(k, [])))
+
+
+# ------------------------------------------------------------------ regions & rifts
+func regions_open() -> int:
+	return int(Game.flags.get("regions_open", 1))
+
+
+func update_locks() -> void:
+	if map_name != "world":
+		return
+	var lk := PackedByteArray()
+	lk.resize(256)
+	var n := regions_open()
+	for k in regions.size():
+		lk[k] = 1 if k >= n else 0
+	world.locked = lk
+
+
+func region_level(k: int) -> int:
+	return int(regions[clampi(k, 0, regions.size() - 1)]["level"])
+
+
+func region_of_tile(x: int, y: int) -> int:
+	var w: int = wdata["w"]
+	return region_bytes[clampi(y, 0, int(wdata["h"]) - 1) * w + clampi(x, 0, w - 1)]
+
+
+func rift_ready(k: int) -> bool:
+	for req in Story.RIFT_REQ.get(k, []):
+		if not Game.flags.get(req[0], false):
+			return false
+	return true
+
+
+func current_goal() -> String:
+	var n := regions_open()
+	var k := n - 1
+	if Game.flags.get("rift_29", false):
+		return "Das Weltenherz ist geheilt. Aetheria gehört dir."
+	if Game.flags.get("rift_%d" % k, false):
+		k = mini(k + 1, regions.size() - 1)
+	for req in Story.RIFT_REQ.get(k, []):
+		if not Game.flags.get(req[0], false):
+			return req[1] + " (Splitter)"
+	if k == regions.size() - 1:
+		if int(Game.inv.get("splitter", 0)) < 5:
+			return "Sammle alle 5 Splitter des Weltenherzens"
+		return "Schließe den Urriss in den Schattenlanden"
+	return "Schließe den Riss in %s (Stufe %d)" % [regions[k]["name"], region_level(k)]
+
+
+func chapter_of(k: int) -> int:
+	return clampi(k / 5, 0, Story.CHAPTERS.size() - 1)
+
+
+func _check_rift(delta: float) -> void:
+	barrier_t -= delta
+	var t := world.tile_at(player.position)
+	var k := world.region_at(t.x, t.y)
+	if k != cur_region and k >= 0:
+		cur_region = k
+		if in_town(t, 2) == "":
+			hud.banner("%s · Stufe %d" % [regions[k]["name"], region_level(k)])
+	# barrier hint
+	if barrier_t <= 0.0:
+		for d in [Vector2i(0, -2), Vector2i(0, 2), Vector2i(-2, 0), Vector2i(2, 0)]:
+			if world.is_locked(t.x + d.x, t.y + d.y):
+				barrier_t = 6.0
+				Game.toast.emit("Ein Rissschleier versperrt den Weg. Ziel: " + current_goal(), Color("c090ff"))
+				break
+	# rift guardians
+	for rk in regions_open():
+		if Game.flags.get("rift_%d" % rk, false):
+			continue
+		var rp: Array = regions[rk]["rift"]
+		var dist := Vector2(t).distance_to(Vector2(rp[0], rp[1]))
+		if dist < 14.0 and (rift_guardian == null or not is_instance_valid(rift_guardian)):
+			if not rift_ready(rk):
+				if barrier_t <= 0.0:
+					barrier_t = 6.0
+					Game.toast.emit("Der Riss ist zu stark. " + str(Story.RIFT_REQ[rk][0][1]) + " zuerst.", Color("c090ff"))
+				continue
+			if rk == regions.size() - 1 and int(Game.inv.get("splitter", 0)) < 5:
+				if barrier_t <= 0.0:
+					barrier_t = 6.0
+					Game.toast.emit("Nur das vereinte Weltenherz kann den Urriss schließen.", Color("c090ff"))
+				continue
+			_spawn_rift_guardian(rk)
+
+
+func _spawn_rift_guardian(k: int) -> void:
+	var g: Array = Story.GUARDIANS[k]
+	var b: Node = Witch.new() if g[1] == "witch" else Boss.new()
+	b.main = self
+	var rp: Array = regions[k]["rift"]
+	b.position = Vector2((rp[0] + 0.5) * T, (rp[1] + 0.5) * T)
+	b.setup_rift(k, g[0], region_level(k), g[2])
+	entities.add_child(b)
+	rift_guardian = b
+	boss = b
+	Game.toast.emit("Aus dem Riss tritt %s!" % str(g[0]).split(",")[0], Color("e0a0ff"))
+
+
+func rift_closed(k: int) -> void:
+	Game.flags["rift_%d" % k] = true
+	rift_guardian = null
+	Game.add_item("rissglas", 1 + k / 8)
+	var lines: Array = [Story.RIFT_LINES[k % Story.RIFT_LINES.size()]]
+	if k == regions.size() - 1:
+		Game.play_music("victory")
+		hud.show_dialog("Das Weltenherz", ["Die fünf Splitter steigen aus deiner Tasche auf und verschmelzen über dem Urriss.",
+			"Das Weltenherz schlägt wieder. Sein Licht flutet die Schattenlande, und der Urriss schließt sich für immer.",
+			"Die Erstgeborenen verneigen sich. Die Fraktionen legen die Waffen nieder. Aetheria atmet auf.",
+			"ENDE DER HAUPTGESCHICHTE. Du kannst frei weiterspielen, Aufträge erledigen und deine Fähigkeiten meistern."])
+		Game.save_game()
+		view.refresh_progress()
+		return
+	var nk := k + 1
+	if regions_open() < nk + 1:
+		Game.flags["regions_open"] = nk + 1
+	update_locks()
+	view.refresh_progress()
+	lines.append("Der Weg nach %s ist frei. Die Gegner dort sind stärker (Stufe %d), aber auch die Beute wird besser." % [regions[nk]["name"], region_level(nk)])
+	if nk % 5 == 0:
+		var ch: Dictionary = Story.CHAPTERS[chapter_of(nk)]
+		lines.append(ch["title"])
+		lines.append_array(ch["lines"])
+	hud.show_dialog("Riss geschlossen", lines)
+	Game.save_game()
+
+
+func on_enemy_killed(e: Node) -> void:
+	if map_name != "world":
+		return
+	var t := world.tile_at(e.position)
+	var k := world.region_at(t.x, t.y)
+	if k < 0 or k >= region_quests.size():
+		return
+	var qs: Array = region_quests[k]
+	for i in qs.size():
+		var q: Dictionary = qs[i]
+		var key := "q_%d_%d" % [k, i]
+		if Game.flags.get(key + "_done", false):
+			continue
+		if (q["type"] == "kill" and e.kind == q["target"]) or (q["type"] == "elite" and e.elite):
+			var c := int(Game.flags.get(key, 0)) + 1
+			Game.flags[key] = c
+			if c == int(q["n"]):
+				Game.toast.emit("Auftrag erfüllt: %s (im Menü abgeben)" % q["title"], Color("a0ffa0"))
+
+
+func quest_progress(k: int, i: int) -> int:
+	var q: Dictionary = region_quests[k][i]
+	match str(q["type"]):
+		"collect":
+			return mini(int(Game.inv.get(q["target"], 0)), int(q["n"]))
+		"dungeon":
+			for f in Game.flags:
+				if str(f).begins_with("chest_" + str(q["target"]) + "_"):
+					return 1
+			return 0
+	return mini(int(Game.flags.get("q_%d_%d" % [k, i], 0)), int(q["n"]))
+
+
+func claim_quest(k: int, i: int) -> String:
+	var q: Dictionary = region_quests[k][i]
+	var key := "q_%d_%d_done" % [k, i]
+	if Game.flags.get(key, false):
+		return "Schon abgegeben."
+	if quest_progress(k, i) < int(q["n"]):
+		return "Der Auftrag ist noch nicht erfüllt."
+	if q["type"] == "collect":
+		Game.inv[q["target"]] = int(Game.inv[q["target"]]) - int(q["n"])
+	Game.flags[key] = true
+	Game.inv["gold"] += int(q["gold"])
+	Game.train(q["skill"], float(q["xp"]))
+	var msg := "%s: +%d Gold, %s +%.1f" % [q["giver"], q["gold"], Game.SKILL_NAMES[q["skill"]], q["xp"]]
+	if q["item"]:
+		var it := Items.roll_loot(region_level(k) + 1, true)
+		Game.add_item(it, 1, false)
+		msg += ", " + Items.item_name(it)
+	Game.play_sfx("victory", 0.0)
+	Game.save_game()
+	return msg
 
 
 func is_outdoor() -> bool:
@@ -164,6 +369,8 @@ func load_map(n: String, spawn: String) -> void:
 		entities.remove_child(c)
 	npcs.clear()
 	boss = null
+	rift_guardian = null
+	cur_region = -1
 	fx.clear()
 	tile_hits.clear()
 	map_name = n
@@ -173,6 +380,8 @@ func load_map(n: String, spawn: String) -> void:
 	var markers: Array = []
 	if n == "world":
 		world.load_bytes(int(wdata["w"]), int(wdata["h"]), world_bytes, ".")
+		world.region = region_bytes
+		update_locks()
 		for npc_def in wdata["npcs"]:
 			markers.append({"c": npc_def[2], "x": int(npc_def[0]), "y": int(npc_def[1])})
 		base_tint = Color.WHITE
@@ -194,6 +403,10 @@ func load_map(n: String, spawn: String) -> void:
 				map_theme = dd["theme"]
 				map_level = int(dd["level"])
 				dungeon_enemies = dd["enemies"]
+		# dungeon level follows the region of its entrance
+		if Game.flags.has("return_x"):
+			map_level = region_level(region_of_tile(int(Game.flags["return_x"]), int(Game.flags["return_y"]) - 1)) + 1
+		world.region = PackedByteArray()
 		markers = world.load_text(text, "_")
 		base_tint = THEME_TINT.get(map_theme, Color.WHITE)
 		Game.play_music("music_dungeon")
@@ -223,6 +436,13 @@ func load_map(n: String, spawn: String) -> void:
 					world.set_c(int(parts[1]), int(parts[2]), "O")
 				elif parts.size() >= 4 and ks.begins_with("chest_" + n + "_"):
 					world.set_c(int(parts[parts.size() - 2]), int(parts[parts.size() - 1]), "O")
+	puzzles = []
+	if n.begins_with("dg_"):
+		_build_puzzles(n)
+		for pz in puzzles:
+			if not pz["open"]:
+				Game.toast.emit("Runentore versperren den Weg. Tritt auf alle Runensteine, um sie zu öffnen.", Color("d0a0ff"))
+				break
 	_update_light(0.0)
 	player = Player.new()
 	player.main = self
@@ -311,7 +531,217 @@ func _spawn_boss(n: String, pos: Vector2) -> void:
 	boss.position = pos
 	if variant != "":
 		boss.set_variant(variant)
+	boss.apply_level(map_level)
 	entities.add_child(boss)
+
+
+# ------------------------------------------------------------------ switch puzzles
+var puzzles: Array = []
+
+
+## Seals two rooms with rune gates: the first opens with 2 rune stones elsewhere in the dungeon,
+## the second (farther) one with 3 rune stones inside the first room that must be stepped on in order.
+func _build_puzzles(n: String) -> void:
+	var u := _find_tile("U")
+	if u.x < 0:
+		return
+	var w := world.w
+	var hh := world.h
+	var dist := {}
+	dist[u] = 0
+	var q := [u]
+	var qi := 0
+	var dirs := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+	while qi < q.size():
+		var c: Vector2i = q[qi]
+		qi += 1
+		for d in dirs:
+			var nb: Vector2i = c + d
+			if nb.x < 0 or nb.y < 0 or nb.x >= w or nb.y >= hh or dist.has(nb) or world.is_solid(nb.x, nb.y):
+				continue
+			dist[nb] = int(dist[c]) + 1
+			q.append(nb)
+	# corridor tiles: floor runs of at most 3 tiles across
+	var corr := {}
+	for c in q:
+		if _run(c, Vector2i(1, 0)) <= 3 or _run(c, Vector2i(0, 1)) <= 3:
+			corr[c] = true
+	var comp := {}
+	var comps := []
+	for c in q:
+		if comp.has(c) or corr.has(c):
+			continue
+		var cid := comps.size()
+		var cs := [c]
+		comp[c] = cid
+		var k := 0
+		while k < cs.size():
+			var a: Vector2i = cs[k]
+			k += 1
+			for d in dirs:
+				var nb2: Vector2i = a + d
+				if dist.has(nb2) and not comp.has(nb2) and not corr.has(nb2):
+					comp[nb2] = cid
+					cs.append(nb2)
+		comps.append(cs)
+	var ucomp := -1
+	for dy in range(-3, 1):
+		for dx in range(-3, 4):
+			var uc := u + Vector2i(dx, dy)
+			if comp.has(uc):
+				ucomp = comp[uc]
+	var rooms := []
+	for cid in comps.size():
+		var cs2: Array = comps[cid]
+		if cid == ucomp or cs2.size() < 30:
+			continue
+		var gates := {}
+		var sum := 0
+		for a in cs2:
+			sum += int(dist[a])
+			for d in dirs:
+				var nb3: Vector2i = a + d
+				if dist.has(nb3) and not comp.has(nb3):
+					gates[nb3] = true
+		if gates.size() > 8 or gates.is_empty():
+			continue
+		rooms.append({"tiles": cs2, "gates": gates.keys(), "avg": float(sum) / cs2.size()})
+	if rooms.size() < 1:
+		return
+	rooms.sort_custom(func(x, y): return x["avg"] > y["avg"])
+	var far: Dictionary = rooms[0]
+	var near: Dictionary = rooms[1] if rooms.size() > 1 else {}
+	var blocked := {}
+	for r in rooms.slice(0, 2):
+		for c in r["tiles"]:
+			blocked[c] = true
+		for c in r["gates"]:
+			blocked[c] = true
+	var defs := []
+	if not near.is_empty():
+		var pool := []
+		for c in q:
+			if not blocked.has(c) and int(dist[c]) > 5 and world.get_c(c.x, c.y) == "_":
+				pool.append(c)
+		defs.append([near, _spread(pool, 2, near["gates"][0]), false])
+		var pool2 := []
+		for c in near["tiles"]:
+			if world.get_c(c.x, c.y) == "_":
+				pool2.append(c)
+		defs.append([far, _spread(pool2, 3, far["gates"][0]), true])
+	else:
+		var pool3 := []
+		for c in q:
+			if not blocked.has(c) and int(dist[c]) > 5 and world.get_c(c.x, c.y) == "_":
+				pool3.append(c)
+		defs.append([far, _spread(pool3, 3, far["gates"][0]), true])
+	for gi in defs.size():
+		var room: Dictionary = defs[gi][0]
+		var sw: Array = defs[gi][1]
+		if sw.size() < 2:
+			continue
+		var key := "pz_%s_%d" % [n, gi]
+		var opened: bool = Game.flags.get(key, false)
+		for c in room["gates"]:
+			world.set_c(c.x, c.y, "_" if opened else "Q")
+		for c in sw:
+			world.set_c(c.x, c.y, "}" if opened else "{")
+		# a treasure chest in the middle of every sealed room
+		var tiles: Array = room["tiles"]
+		var mid := Vector2.ZERO
+		for c in tiles:
+			mid += Vector2(c)
+		mid /= tiles.size()
+		var best: Vector2i = tiles[0]
+		for c in tiles:
+			if Vector2(c).distance_to(mid) < Vector2(best).distance_to(mid) and world.get_c(c.x, c.y) == "_" and not sw.has(c):
+				best = c
+		world.set_c(best.x, best.y, "O" if Game.flags.has("chest_%s_%d_%d" % [n, best.x, best.y]) else "c")
+		puzzles.append({"gate": room["gates"], "switches": sw, "ordered": defs[gi][2], "next": 0, "key": key, "open": opened})
+
+
+func _run(c: Vector2i, d: Vector2i) -> int:
+	var n := 1
+	var i := 1
+	while not world.is_solid(c.x + d.x * i, c.y + d.y * i) and i < 8:
+		n += 1
+		i += 1
+	i = 1
+	while not world.is_solid(c.x - d.x * i, c.y - d.y * i) and i < 8:
+		n += 1
+		i += 1
+	return n
+
+
+func _spread(pool: Array, need: int, anchor: Vector2i) -> Array:
+	var sw := []
+	if pool.size() < need:
+		return sw
+	for k in need:
+		var bc: Vector2i = pool[0]
+		var bs := -1.0
+		for c in pool:
+			if sw.has(c):
+				continue
+			var sc: float = minf(Vector2(c).distance_to(Vector2(anchor)), 20.0) * 0.3
+			var mn := 1e9
+			for o in sw:
+				mn = minf(mn, Vector2(c).distance_to(Vector2(o)))
+			if not sw.is_empty():
+				sc += minf(mn, 25.0) * 2.0
+			var nbs := 0
+			for d2 in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				if not world.is_solid(c.x + d2.x, c.y + d2.y):
+					nbs += 1
+			if nbs <= 3:
+				sc += 3.0
+			if sc > bs:
+				bs = sc
+				bc = c
+		sw.append(bc)
+	return sw
+
+
+func _step_switch(t: Vector2i) -> void:
+	for pz in puzzles:
+		if pz["open"]:
+			continue
+		var idx: int = pz["switches"].find(t)
+		if idx < 0:
+			continue
+		if world.get_c(t.x, t.y) != "{":
+			return
+		if pz["ordered"] and idx != pz["next"]:
+			# wrong order: everything resets
+			for c in pz["switches"]:
+				world.set_c(c.x, c.y, "{")
+			pz["next"] = 0
+			Game.play_sfx("hurt", 0.2)
+			shake(2.0)
+			Game.toast.emit("Falsche Reihenfolge! Die Runen erlöschen. (Achte auf die Zeichen I, II, III)", Color("ff9070"))
+			return
+		world.set_c(t.x, t.y, "}")
+		pz["next"] = int(pz["next"]) + 1
+		Game.play_sfx("select", 0.0)
+		fx.burst(Vector2((t.x + 0.5) * T, (t.y + 0.5) * T), Color("80ffa0"), 12)
+		var left := 0
+		for c in pz["switches"]:
+			if world.get_c(c.x, c.y) == "{":
+				left += 1
+		if left == 0:
+			pz["open"] = true
+			Game.flags[pz["key"]] = true
+			for c in pz["gate"]:
+				world.set_c(c.x, c.y, "_")
+				fx.burst(Vector2((c.x + 0.5) * T, (c.y + 0.5) * T), Color("c080ff"), 16)
+			Game.play_sfx("door", 0.0)
+			shake(3.0)
+			Game.use_skill("magie")
+			Game.toast.emit("Ein Runentor öffnet sich!", Color("d0a0ff"))
+			Game.save_game()
+		else:
+			Game.toast.emit("Rune aktiviert. Noch %d." % left, Color("b0f0c0"))
+		return
 
 
 func _region_name() -> String:
@@ -327,7 +757,10 @@ func _region_name() -> String:
 		if d < bd:
 			bd = d
 			best = town["name"]
-	return best if bd < 40 else "Wildnis von Valdrith"
+	if bd < 25:
+		return best
+	var k := world.region_at(t.x, t.y)
+	return str(regions[k]["name"]) if k >= 0 else "Wildnis von Valdrith"
 
 
 func _find_tile(ch: String) -> Vector2i:
@@ -346,8 +779,7 @@ func in_town(t: Vector2i, margin := 4) -> String:
 
 
 func world_level(t: Vector2i) -> int:
-	var s := Vector2(wdata["start"][0], wdata["start"][1])
-	return clampi(1 + int(Vector2(t).distance_to(s) / 55.0), 1, 6)
+	return region_level(region_of_tile(t.x, t.y))
 
 
 func _spawner(delta: float) -> void:
@@ -370,25 +802,29 @@ func _spawner(delta: float) -> void:
 		var c := world.get_c(t.x, t.y)
 		if c == "~" or c == "b" or c == "=" and randf() < 0.7:
 			continue
+		var lvl := world_level(t)
+		var rk := world.region_at(t.x, t.y)
+		var biome: String = regions[rk]["biome"] if rk >= 0 else "meadow"
+		var fam := Story.region_monsters(maxi(rk, 0), biome)
+		var total := 0
+		for f in fam:
+			total += int(f[2])
+		var pick := randi() % maxi(total, 1)
 		var kind := "slime"
 		var variant := ""
-		var r := randf()
-		match c:
-			"n":
-				kind = "wolf" if r < 0.6 else "skeleton"
-				variant = "frost"
-			"S":
-				kind = "skeleton" if r < 0.5 else ("slime" if r < 0.85 else "bat")
-				variant = "sand" if kind != "bat" else ""
-			",", "j", "m", "%":
-				kind = "toad" if r < 0.5 else ("wisp" if r < 0.8 else "slime")
-			_:
-				kind = "slime" if r < 0.4 else ("wolf" if r < 0.8 else "bat")
-		if night and randf() < 0.35:
+		for f in fam:
+			pick -= int(f[2])
+			if pick < 0:
+				kind = f[0]
+				variant = f[1]
+				break
+		if night and randf() < 0.3:
 			kind = "skeleton"
-		var lvl := world_level(t)
+			variant = "schatten" if biome == "shadow" else ""
+		if rk >= 10 and variant == "" and randf() < 0.1 + rk * 0.008:
+			variant = "riss"
 		var e := spawn_enemy(kind, p, lvl, variant)
-		if randf() < 0.03 * lvl:
+		if randf() < 0.02 + 0.004 * lvl:
 			e.make_elite()
 		return
 
@@ -441,6 +877,14 @@ func map_texture() -> ImageTexture:
 				var c := world_bytes[y * w + x]
 				_map_img.set_pixel(x, y, lut.get(c, Color("4a7a3a")))
 	var img := _map_img.duplicate() as Image
+	# sealed regions are darkened with a violet veil
+	var n_open := regions_open()
+	if n_open < regions.size():
+		for y in range(0, h, 2):
+			for x in range(0, w, 2):
+				if region_bytes[y * w + x] >= n_open:
+					var c0 := img.get_pixel(x, y).lerp(Color(0.18, 0.08, 0.28), 0.65)
+					img.fill_rect(Rect2i(x, y, 2, 2), c0)
 	var ex := Game.explored
 	for cy in 64:
 		for cx in 64:
@@ -453,6 +897,10 @@ func map_texture() -> ImageTexture:
 	for town in wdata["towns"]:
 		if Game.flags.get("town_" + str(town["name"]), false) or town["name"] == "Hollerbrunn":
 			img.fill_rect(Rect2i(int(town["x"]), int(town["y"]), int(town["w"]), int(town["h"])), Color("60b0ff"))
+	for rk in n_open:
+		if not Game.flags.get("rift_%d" % rk, false):
+			var rp: Array = regions[rk]["rift"]
+			img.fill_rect(Rect2i(int(rp[0]) - 3, int(rp[1]) - 3, 7, 7), Color("d060ff"))
 	if map_name == "world":
 		var t := world.tile_at(player.position)
 		img.fill_rect(Rect2i(t.x - 3, t.y - 3, 7, 7), Color.WHITE)
@@ -497,7 +945,7 @@ func spawn_enemy(kind: String, pos: Vector2, level := 1, variant := "") -> Enemy
 	return e
 
 
-func spawn_projectile(kind: String, pos: Vector2, vel: Vector2, dmg: float, team: String, skill: String) -> void:
+func spawn_projectile(kind: String, pos: Vector2, vel: Vector2, dmg: float, team: String, skill: String) -> Projectile:
 	var p := Projectile.new()
 	p.main = self
 	p.kind = kind
@@ -509,6 +957,65 @@ func spawn_projectile(kind: String, pos: Vector2, vel: Vector2, dmg: float, team
 	if kind == "fireball":
 		p.life = 1.2
 	entities.add_child(p)
+	return p
+
+
+## Casts a spell (from the player or as an on-hit effect of a hybrid weapon).
+func cast_spell(id: String, origin: Vector2, dir: Vector2, dmg: float, from_proc: bool) -> void:
+	match id:
+		"feuerball":
+			Game.play_sfx("fireball")
+			spawn_projectile("fireball", origin + dir * 6.0, dir * 150.0, dmg, "player", "")
+		"frostlanze":
+			Game.play_sfx("fireball", 0.3)
+			spawn_projectile("frostlanze", origin + dir * 6.0, dir * 200.0, dmg * 0.9, "player", "")
+		"kettenblitz":
+			Game.play_sfx("explode", 0.3)
+			var hit := []
+			var from := origin
+			var cur_dmg := dmg * 0.85
+			for jump in 4:
+				var best: Node = null
+				var bd := 130.0 if jump == 0 else 80.0
+				for e in get_enemies():
+					if hit.has(e):
+						continue
+					var dv: Vector2 = e.position - from
+					var dd := dv.length()
+					if jump == 0 and dd > 20.0 and dv.normalized().dot(dir) < 0.2:
+						continue
+					if dd < bd:
+						bd = dd
+						best = e
+				if best == null:
+					break
+				fx.bolt(from, best.position, Color("a0c8ff"))
+				fx.burst(best.position, Color("c0e0ff"), 8)
+				best.take_hit(cur_dmg, (best.position - from).normalized() * 60.0)
+				hit.append(best)
+				from = best.position
+				cur_dmg *= 0.85
+			if hit.is_empty():
+				fx.bolt(origin, origin + dir * 60.0, Color("a0c8ff"))
+		"heilung":
+			var heal: float = 18.0 + Game.skills["magie"] * 0.6 + Game.skills["heilkunde"] * 0.4 + Game.gear_stat("spell") * 1.5
+			Game.hp = minf(Game.max_hp(), Game.hp + heal)
+			Game.play_sfx("pickup")
+			fx.text(player.position + Vector2(0, -16), "+%d" % roundi(heal), Color("60ff80"))
+			fx.ring(player.position, 14.0, Color("80ffa0"), 18)
+			Game.use_skill("heilkunde")
+		"feuersturm":
+			Game.play_sfx("explode")
+			shake(4.0)
+			fx.ring(origin, 50.0, Color("ff8a30"), 40)
+			fx.ring(origin, 30.0, Color("ffd040"), 24)
+			for e in get_enemies():
+				if e.position.distance_to(origin) < 56.0:
+					e.take_hit(dmg * 1.25, (e.position - origin).normalized() * 120.0)
+					if is_instance_valid(e):
+						e.apply_status("fire", dmg)
+	if not from_proc:
+		view.on_action("cast")
 
 
 func spawn_pickup(kind: String, amount: int, pos: Vector2) -> void:
@@ -563,6 +1070,9 @@ func _process(delta: float) -> void:
 	if map_name == "world" and player:
 		_spawner(delta)
 		_discover(delta)
+		_check_rift(delta)
+	if player:
+		Game.area_level = map_level if map_name != "world" else maxi(1, world_level(world.tile_at(player.position)))
 
 
 func _check_tile_under_player() -> void:
@@ -586,6 +1096,8 @@ func _check_tile_under_player() -> void:
 				Game.play_sfx("door")
 				load_map(wdata["entrances"][key]["map"], "stairs")
 				return
+	elif c == "{":
+		_step_switch(t)
 	elif c == "U":
 		trig = true
 		if not on_trigger:
@@ -653,7 +1165,6 @@ func do_shoot() -> void:
 
 func do_cast() -> void:
 	player.cast()
-	view.on_action("cast")
 
 
 func do_potion() -> void:
@@ -764,18 +1275,24 @@ func boss_intro(b: Entity) -> void:
 	Game.play_music("final" if b.variant == "schatten" else "boss")
 	shake(4.0)
 	var bv: String = b.variant
-	if bv == "kaldor":
+	if bv == "riss":
+		var taunts := ["Du wagst es, den Riss zu stören? Die Leere wird dich verschlingen!",
+			"Noch ein Narr, der glaubt, er könne heilen, was zerbrochen ist.",
+			"Der Riss nährt mich. Und bald nährst du ihn.",
+			"Das Weltenherz bleibt zerbrochen. Dafür sorge ich."]
+		hud.show_dialog(str(b.display_name).split(",")[0], [taunts[b.rift_k % taunts.size()]])
+	elif bv == "kaldor":
 		hud.show_dialog("Kaldor", ["Kälte... Stille... und dann kommst DU.", "Der Splitter hält mein Eis am Leben. Du wirst hier erfrieren wie alle vor dir!"])
 	elif bv == "zirra":
 		hud.show_dialog("Zirra", ["Ich habe dich kommen sehen, Wanderer. Im Sand, in den Sternen.", "Und ich sah auch dein Ende. Hier. Heute."])
 	elif bv == "schatten":
-		hud.show_dialog("Der Schattenkönig", ["Vier Splitter... Du hast sie mir gebracht. Wie aufmerksam.", "Die Krone gehört dem, der sie zerbrochen hat. MIR!"])
+		hud.show_dialog("Der Schattenkönig", ["Vier Splitter... Du hast sie mir gebracht. Wie aufmerksam.", "Ich habe das Weltenherz zerbrochen, und ich werde es auch besitzen. MIR!"])
 	elif b is Witch:
 		hud.show_dialog("Ulgra", ["Hihihi... Frisches Fleisch für meinen Sumpf!",
 			"Morgrath war ein Narr. Mein Splitter bleibt hier unten, bei mir und meinen Irrlichtern!"])
 	else:
 		hud.show_dialog("Morgrath", ["Wer wagt es, meinen Schlaf zu stören?",
-			"Der Splitter der Krone gehört MIR. Deine Knochen werden meine Gruft schmücken!"])
+			"Der Splitter des Weltenherzens gehört MIR. Deine Knochen werden meine Gruft schmücken!"])
 
 
 func boss_defeated() -> void:
@@ -788,21 +1305,20 @@ func shard_collected() -> void:
 	Game.play_sfx("victory", 0.0)
 	Game.save_game()
 	var ns := int(Game.inv["splitter"])
-	if ns >= 5:
-		hud.show_dialog("Kronensplitter", ["Der letzte Splitter! Die fünf Teile fügen sich zusammen, und die Krone von Valdrith erstrahlt in voller Pracht.",
-			"DAS SPIEL IST GESCHAFFT! Bring die Krone zu Bertolt nach Hollerbrunn.",
-			"Valdrith bleibt offen: Erkunde weiter, sammle seltene Ausrüstung und meistere alle Fähigkeiten."])
-	elif ns >= 3:
-		hud.show_dialog("Kronensplitter", ["Splitter Nummer %d! Er verschmilzt mit den anderen." % ns,
-			"Noch %d Splitter fehlen. Schau auf die Karte, welche Dungeons du noch nicht kennst." % (5 - ns)])
-	elif ns >= 2:
-		hud.show_dialog("Kronensplitter", ["Der zweite Splitter! Als er den ersten berührt, verschmelzen beide mit einem hellen Klang.",
-			"KAPITEL 2 ABGESCHLOSSEN! Bring Bertolt die Nachricht nach Hollerbrunn.",
-			"Du kannst weiterspielen und deine Fähigkeiten verbessern."])
-	else:
-		hud.show_dialog("Kronensplitter", ["Du hältst den ersten Splitter der Krone von Valdrith in Händen. Er pulsiert in kaltem Licht.",
-			"KAPITEL 1 ABGESCHLOSSEN! Kehre zum Ältesten Bertolt nach Hollerbrunn zurück.",
-			"Du kannst weiterspielen und deine Fähigkeiten verbessern."])
+	var lines := ["Splitter %d von 5! Er pulsiert in warmem Licht, als würde er atmen." % ns]
+	match ns:
+		1:
+			lines.append("Ein Splitter des Weltenherzens. Bertolt in Hollerbrunn wird wissen wollen, was du gefunden hast.")
+		2:
+			lines.append("Beide Splitter verschmelzen mit hellem Klang. Jetzt ist der Riss im Nebelmoor schwach genug, um ihn zu schließen.")
+		3:
+			lines.append("Die Splitter rufen einander. Du spürst einen Zug nach Norden, zum Frostthron.")
+		4:
+			lines.append("Vier Splitter. Der fünfte liegt beim Schattenkönig, im Herzen der Schattenlande.")
+		_:
+			lines.append("Alle fünf Splitter sind vereint! Trag sie zum Urriss in den Schattenlanden und schließe ihn.")
+	lines.append("Ziel: " + current_goal())
+	hud.show_dialog("Weltenherz-Splitter", lines)
 
 
 func player_died() -> void:

@@ -53,25 +53,26 @@ func dialog() -> Array:
 		"elder":
 			var n_shards := int(Game.inv.get("splitter", 0))
 			if n_shards >= 5:
-				return ["Die Krone von Valdrith... vollständig! Ich hätte nie gedacht, dass ich diesen Tag erlebe.",
-					"Das Land ist frei. Doch Valdrith ist groß, und seine Gruften sind tief. Zieh weiter, Held, wohin du willst."]
+				return ["Alle fünf Splitter des Weltenherzens! Ich hätte nie gedacht, dass ich diesen Tag erlebe.",
+					"Trag sie zum Urriss in den Schattenlanden. Nur dort kann das Herz neu schlagen."]
 			if f.get("boss2_dead", false):
 				return ["%d Splitter vereint! Ich spüre, wie das Land aufatmet." % n_shards,
-					"Die übrigen Splitter liegen weit verstreut: bei Kaldor im ewigen Eis des Nordens, bei Zirra in der Wüste des Südens, und beim Schattenkönig.",
-					"Besuche die anderen Städte: Eisenwacht, Sandhafen, Tannfurt und Westmark. Dort weiß man mehr. Und nutze die Wegsteine zum Reisen."]
+					"Die übrigen Splitter liegen weit verstreut: bei Zirra in der Wüste, bei Kaldor im Frostthron und beim Schattenkönig.",
+					"Folge den Rissen. Jeder Riss, den du schließt, öffnet ein neues Gebiet. Ziel: " + main.current_goal()]
 			if f.get("boss_dead", false):
 				return ["Du hast Morgrath bezwungen! Ganz Hollerbrunn steht in deiner Schuld.",
-					"Doch der Splitter regt sich und zeigt nach Süden: ins Nebelmoor, hinter dem Südtor des Dorfes.",
+					"Doch der Splitter regt sich und zeigt ins Nebelmoor. Dort soll Ulgra den zweiten hüten.",
 					"Dort soll ein alter Tempel im Sumpf versunken sein. Der Einsiedler Corvin kennt das Moor wie kein anderer."]
 			if not f.get("quest", false):
 				f["quest"] = true
-				return ["Willkommen in Hollerbrunn, Wanderer.",
-					"Einst einte die Krone von Valdrith dieses Land. Dann zerbrach sie in fünf Splitter.",
-					"Einen davon hütet Morgrath, der Knochenfürst, tief in der Gruft von Morvenhall im Nordosten.",
-					"Seit er erwacht ist, streifen Wölfe und Untote durch das Tal. Hol den Splitter zurück!",
-					"Sprich mit Schmied Hagen und mit Ysara. Sie können dir helfen."]
-			return ["Die Gruft liegt hinter der Brücke im Nordosten, in den Bergen.",
-				"Werde stärker, bevor du Morgrath gegenübertrittst. Alles, was du tust, schult deine Fähigkeiten."]
+				return ["Willkommen in Hollerbrunn, Wanderer. Ich bin Bertolt.",
+					"Vor Zeitaltern schlug das Weltenherz, die Quelle aller Magie. In der Großen Zersplitterung zerbrach es.",
+					"Seitdem reißen Risse die Welt auf. Violette Schleier sperren die Wege zwischen den Gebieten.",
+					"Schließ den Riss hier im Hollerbrunner Tal. Dann löst sich der erste Schleier, und der Weg wird frei.",
+					"Fünf große Splitter des Herzens hüten finstere Wesen. Morgrath sitzt in der Gruft von Morvenhall.",
+					"Sprich mit Schmied Hagen und mit Ysara. Und schau ins Menü unter Aufträge: Die Fraktionen zahlen gut."]
+			return ["Ziel: " + main.current_goal(),
+				"Werde stärker, bevor du die Wächter der Risse forderst. Alles, was du tust, schult deine Fähigkeiten."]
 		"smith":
 			if not f.get("smith_talk", false):
 				f["smith_talk"] = true
@@ -92,19 +93,20 @@ func dialog() -> Array:
 				Game.play_sfx("victory", 0.0)
 				return ["Ah, Blaukraut! Genau das brauche ich für das Ritual.",
 					"Halte still... Spürst du die Wärme in deinen Händen?",
-					"Du beherrschst nun den FEUERBALL! Nutze den Magie-Knopf."]
+					"Du beherrschst nun den FEUERBALL! Nutze den Magie-Knopf.",
+					"Weitere Zauber lernst du über Schriftrollen an der Werkbank: Frostlanze, Kettenblitz, Heilung und Feuersturm."]
 			return ["Ich bin Ysara. Ich webe die Fäden der Magie.",
 				"Bring mir 3 Blaukräuter, dann lehre ich dich den Feuerball. Sie wachsen im Wald und auf den Wiesen.",
 				"Du hast %d von 3." % Game.inv["kraeuter"]]
 		"hild":
 			f["hild_talk"] = true
 			return ["Willkommen in Eisenwacht, Fremder. Hier oben überlebt nur, wer gutes Eisen trägt.",
-				"Ich schmiede Stahl und Mithril. Und tief im Eis, im Nordosten, wacht Kaldor über einen Splitter der Krone.",
+				"Ich schmiede Stahl und Mithril. Und tief im Eis, im Nordosten, wacht Kaldor im Frostthron über einen Splitter des Weltenherzens.",
 				"Seine Frostklinge ist berühmt. Wer sie ihm abnimmt, braucht keine andere Waffe mehr. Sprich mich wieder an, um zu handeln."]
 		"omarin":
 			f["omarin_talk"] = true
 			return ["Sandhafen grüßt dich! Omarin handelt mit allem, was funkelt und zaubert.",
-				"Stäbe, Roben, Amulette... Die Seherin Zirra hat sich in einer Gruft der Wüste verschanzt. Sie hütet einen Kronensplitter.",
+				"Stäbe, Roben, Amulette... Die Seherin Zirra hat sich in einer Gruft der Wüste verschanzt. Sie hütet einen Splitter des Weltenherzens.",
 				"Bring mir Gold, und ich mache dich mächtig. Sprich mich wieder an, um zu handeln."]
 		"elva":
 			f["elva_talk"] = true

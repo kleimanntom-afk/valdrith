@@ -45,8 +45,8 @@ const BASES := {
 	"ring": {"name": "Ring", "slot": "ring", "hp": 3, "price": 50},
 }
 
-const TIERS := ["", "Stahl", "Mithril", "Runen", "Drachen", "Sternen"]
-const TIER_MULT := [1.0, 1.6, 2.3, 3.1, 4.0, 5.0]
+const TIERS := ["", "Stahl", "Mithril", "Runen", "Drachen", "Sternen", "Äther", "Riss", "Urzeit", "Weltenherz"]
+const TIER_MULT := [1.0, 1.6, 2.3, 3.1, 4.0, 5.0, 6.1, 7.3, 8.6, 10.0]
 
 const AFFIXES := {
 	"baer": {"name": "des Bären", "hp": 8},
@@ -58,7 +58,12 @@ const AFFIXES := {
 	"wind": {"name": "des Windes", "speed": 3},
 	"flamme": {"name": "der Flamme", "spell": 1.5},
 	"igel": {"name": "des Igels", "block": 0.03},
+	# hybrid affixes (weapons and bows only): cast a spell on hit
+	"glut": {"name": "der Glut", "proc": "feuerball", "chance": 0.3},
+	"frost": {"name": "des Frostes", "proc": "frostlanze", "chance": 0.3},
+	"donner": {"name": "des Donners", "proc": "kettenblitz", "chance": 0.25},
 }
+const PROC_AFFIXES := ["glut", "frost", "donner"]
 
 ## Unique, hand-made items (orange).
 const UNIQUES := {
@@ -74,6 +79,13 @@ const UNIQUES := {
 	"nebelumhang": {"name": "Nebelumhang", "slot": "umhang", "def": 3, "speed": 6, "hp": 10, "price": 650},
 	"wanderstiefel": {"name": "Siebenmeilenstiefel", "slot": "stiefel", "def": 2, "speed": 12, "price": 800},
 	"titanenhand": {"name": "Titanenfaust", "slot": "handschuhe", "def": 4, "atk": 5, "price": 850},
+	# hybrid uniques
+	"glutklinge": {"name": "Glutklinge", "slot": "waffe", "atk": 9, "spell": 4, "proc": "feuerball", "chance": 0.45, "price": 900, "minlvl": 6},
+	"eiszahn": {"name": "Eiszahn", "slot": "waffe", "atk": 16, "spell": 6, "proc": "frostlanze", "chance": 0.4, "price": 1400, "minlvl": 12},
+	"donnerruf": {"name": "Donnerruf", "slot": "bogen", "bow": 18, "spell": 8, "proc": "kettenblitz", "chance": 0.35, "price": 1800, "minlvl": 16},
+	"aschenbogen": {"name": "Aschenbogen", "slot": "bogen", "bow": 26, "spell": 10, "proc": "feuerball", "chance": 0.5, "price": 2600, "minlvl": 22},
+	"weltenschneide": {"name": "Weltenschneide", "slot": "waffe", "atk": 48, "spell": 16, "crit": 0.06, "proc": "kettenblitz", "chance": 0.35, "price": 5000, "minlvl": 26},
+	"herz_der_erstgeborenen": {"name": "Herz der Erstgeborenen", "slot": "amulett", "spell": 24, "mana": 60, "regen": 3.0, "hp": 40, "price": 5000, "minlvl": 24},
 }
 
 const RARITY_COLORS := [Color("e8e8e8"), Color("70a8ff"), Color("ffd860"), Color("ff9a3a")]
@@ -115,6 +127,9 @@ static func def(id: String) -> Dictionary:
 				for k in ad:
 					if k == "name":
 						continue
+					if k == "proc":
+						d["proc"] = ad["proc"]
+						continue
 					var v: float = ad[k]
 					if k in ["atk", "bow", "def", "spell", "hp", "mana"]:
 						v = roundf(v * (1.0 + tier * 0.7))
@@ -141,25 +156,57 @@ static func rarity_color(id: String) -> Color:
 
 
 ## Random loot appropriate for an area level (1..6).
+static func tier_for_level(level: int) -> int:
+	return clampi(int(float(level - 1) / 3.2), 0, TIERS.size() - 1)
+
+
 static func roll_loot(level: int, elite := false) -> String:
-	if randf() < (0.06 if elite else 0.015) * level:
-		var uk := UNIQUES.keys()
+	if randf() < (0.05 if elite else 0.008) * (1.0 + level * 0.1):
+		var uk := []
+		for u in UNIQUES:
+			if int(UNIQUES[u].get("minlvl", 1)) <= level + 2:
+				uk.append(u)
 		return uk[randi() % uk.size()]
 	var bk := BASES.keys()
 	var base: String = bk[randi() % bk.size()]
-	var tier := clampi(int((level - 1) * 0.8 + randf_range(-0.6, 1.2)), 0, TIERS.size() - 1)
+	var tier := clampi(int(float(level - 1) / 3.2 + randf_range(-0.6, 0.9)), 0, TIERS.size() - 1)
 	var n := 0
 	var r := randf()
 	if r < (0.45 if elite else 0.28):
 		n = 1
 	if r < (0.15 if elite else 0.06):
 		n = 2
-	var ak := AFFIXES.keys()
+	var ak := []
+	for a in AFFIXES:
+		if not PROC_AFFIXES.has(a):
+			ak.append(a)
 	ak.shuffle()
+	var affs: Array = ak.slice(0, n)
+	var slot: String = BASES[base]["slot"]
+	# hybrid weapons: a spell that fires on hit, rarer and only on weapons/bows
+	if (slot == "waffe" or slot == "bogen") and randf() < (0.22 if elite else 0.06) * minf(1.0, level / 4.0):
+		if affs.is_empty():
+			affs.append(PROC_AFFIXES[randi() % PROC_AFFIXES.size()])
+		else:
+			affs[0] = PROC_AFFIXES[randi() % PROC_AFFIXES.size()]
 	var id := base + ":" + str(tier)
-	if n > 0:
-		id += ":" + "+".join(ak.slice(0, n))
+	if not affs.is_empty():
+		id += ":" + "+".join(affs)
 	return id
+
+
+## Shop stock rises with the player's progress (every 4 unlocked regions = +1 tier).
+static func shop_stock(shop_id: String, regions_open: int) -> Array:
+	var bump := clampi(int((regions_open - 1) / 4), 0, 6)
+	var out := []
+	for id in SHOPS.get(shop_id, []):
+		var sid: String = id
+		if bump > 0 and not GOODS.has(sid) and not UNIQUES.has(sid):
+			var parts := sid.split(":")
+			var t := clampi((int(parts[1]) if parts.size() > 1 else 0) + bump, 0, TIERS.size() - 1)
+			sid = parts[0] + ":" + str(t) + (":" + parts[2] if parts.size() > 2 else "")
+		out.append(sid)
+	return out
 
 ## What each merchant sells.
 const SHOPS := {
@@ -175,7 +222,8 @@ const SHOPS := {
 	"reinhold": ["trank", "pfeile", "langschwert:3", "zweihaender:3", "armbrust:3", "plattenruestung:3", "visierhelm:3", "turmschild:3", "panzerstiefel:3", "amulett:3:eule", "ring:3:baer", "streitkolben:4:wolf"],
 }
 ## Prices for consumables / materials (buy price; selling gives 40%).
-const GOODS := {"essenz": 40, "trank": 25, "pfeile": 15, "holz": 5, "erz": 15, "felle": 10, "kraeuter": 8, "pilze": 12}
+const GOODS := {"essenz": 40, "trank": 25, "pfeile": 15, "holz": 5, "erz": 15, "felle": 10, "kraeuter": 8, "pilze": 12,
+	"eisenpfeile": 3, "feuerpfeile": 4, "frostpfeile": 5, "giftpfeile": 4, "frostkristall": 20, "sonnenstaub": 25, "giftdruese": 15, "rissglas": 60, "spinnenseide": 18, "golemkern": 30, "chitin": 28}
 
 ## Legacy loot tiers (still used by a few hand-placed chests).
 const LOOT := [
@@ -224,4 +272,23 @@ static func describe(id: String) -> String:
 		parts.append("Manaregen +%.1f" % d["regen"])
 	if d.get("speed", 0):
 		parts.append("Tempo %+d" % d["speed"])
+	if d.has("proc"):
+		parts.append("%d%% %s bei Treffer" % [roundi(float(d.get("chance", AFFIXES.get(_proc_affix(str(d["proc"])), {}).get("chance", 0.3))) * 100.0), Game.SPELLS[d["proc"]]["name"]])
 	return ", ".join(parts)
+
+
+static func _proc_affix(spell: String) -> String:
+	for a in PROC_AFFIXES:
+		if AFFIXES[a]["proc"] == spell:
+			return a
+	return ""
+
+
+## Chance that the item's on-hit spell fires.
+static func proc_chance(id: String) -> float:
+	var d := def(id)
+	if not d.has("proc"):
+		return 0.0
+	if d.has("chance"):
+		return float(d["chance"])
+	return float(AFFIXES[_proc_affix(str(d["proc"]))]["chance"])

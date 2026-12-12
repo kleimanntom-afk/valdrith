@@ -13,11 +13,33 @@ var flip := false
 var bob := 0.0
 var draw_scale := 1.0
 var shadow := true
+## status effects (frost slow, burn/poison damage over time)
+var slow_t := 0.0
+var dot_t := 0.0
+var dot_dps := 0.0
+var dot_tick := 0.0
+var dot_col := Color.WHITE
+
+
+func apply_status(kind: String, power: float) -> void:
+	match kind:
+		"frost":
+			slow_t = maxf(slow_t, 2.5)
+		"fire":
+			dot_t = 3.0
+			dot_dps = maxf(dot_dps if dot_t > 0.0 else 0.0, power * 0.25)
+			dot_col = Color("ff9a40")
+		"poison":
+			dot_t = 5.0
+			dot_dps = maxf(dot_dps if dot_t > 0.0 else 0.0, power * 0.22)
+			dot_col = Color("90e060")
 
 
 func move(v: Vector2) -> bool:
 	## Moves with tile collision; returns true if fully blocked on some axis.
 	var hit := false
+	if slow_t > 0.0:
+		v *= 0.45
 	if v.x != 0.0:
 		var np := position + Vector2(v.x, 0)
 		if not main.world.blocked(np, radius):
@@ -36,6 +58,16 @@ func move(v: Vector2) -> bool:
 func tick_common(delta: float) -> void:
 	flash = maxf(0.0, flash - delta)
 	knock = knock.move_toward(Vector2.ZERO, 500.0 * delta)
+	slow_t = maxf(0.0, slow_t - delta)
+	if dot_t > 0.0:
+		dot_t -= delta
+		dot_tick -= delta
+		if dot_tick <= 0.0:
+			dot_tick = 0.5
+			if main and main.fx:
+				main.fx.burst(position, dot_col, 3)
+			if has_method("take_hit"):
+				call("take_hit", dot_dps * 0.5, Vector2.ZERO)
 
 
 func draw_sprite(modulate_col := Color.WHITE) -> void:

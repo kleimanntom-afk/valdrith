@@ -30,6 +30,26 @@ var theme := ""
 var cam_target := Vector3.ZERO
 var night := 0.0
 var flash_mat: StandardMaterial3D
+var progress_root: Node3D
+var rift_rings: Array = []
+const VEIL_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabled;
+varying vec3 wp;
+varying float vy;
+void vertex() {
+	vy = VERTEX.y;
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+void fragment() {
+	float h = clamp((vy + 1.2) / 2.4, 0.0, 1.0);
+	float wave = 0.5 + 0.5 * sin(TIME * 1.7 + wp.x * 1.3 + wp.z * 1.1 + h * 5.0);
+	float shimmer = 0.5 + 0.5 * sin(TIME * 3.1 - h * 9.0 + wp.x * 0.7);
+	vec3 col = mix(vec3(0.45, 0.12, 0.85), vec3(0.85, 0.45, 1.0), shimmer);
+	ALBEDO = col;
+	ALPHA = clamp(pow(1.0 - h, 1.4) * (0.25 + 0.35 * wave), 0.0, 0.75);
+}
+"""
 
 const THEMES := {
 	"crypt": {"floor": Color(0.3, 0.28, 0.32), "wall": Color(0.36, 0.34, 0.4), "amb": Color(0.35, 0.33, 0.5), "fog": Color(0.06, 0.05, 0.09)},
@@ -92,6 +112,8 @@ func _ready() -> void:
 	add_child(static_root)
 	chunk_root = Node3D.new()
 	add_child(chunk_root)
+	progress_root = Node3D.new()
+	add_child(progress_root)
 	_make_materials()
 
 
@@ -344,6 +366,34 @@ func _proc_lib(key: String) -> Array:
 			bm.size = Vector3(1, 1.7, 1)
 			bm.material = mats["wall"]
 			return [[bm, Transform3D(Basis(), Vector3(0, 0.85, 0))]]
+		"runegate":
+			var bars := BoxMesh.new()
+			bars.size = Vector3(0.12, 1.7, 0.12)
+			bars.material = _std(Color(0.7, 0.35, 1.0), 3.0)
+			var frame := BoxMesh.new()
+			frame.size = Vector3(1.0, 0.18, 0.3)
+			frame.material = _std(Color(0.22, 0.2, 0.26))
+			var out := [[frame, Transform3D(Basis(), Vector3(0, 1.75, 0))], [frame, Transform3D(Basis(), Vector3(0, 0.06, 0))]]
+			for bx in [-0.32, 0.0, 0.32]:
+				out.append([bars, Transform3D(Basis(), Vector3(bx, 0.9, 0))])
+			return out
+		"switch_off", "switch_on":
+			var on := key == "switch_on"
+			var ped := CylinderMesh.new()
+			ped.top_radius = 0.32
+			ped.bottom_radius = 0.4
+			ped.height = 0.16
+			ped.material = _std(Color(0.3, 0.28, 0.32))
+			var rune := CylinderMesh.new()
+			rune.top_radius = 0.2
+			rune.bottom_radius = 0.2
+			rune.height = 0.04
+			rune.material = _std(Color(0.4, 1.0, 0.6) if on else Color(0.55, 0.35, 0.9), 4.0 if on else 1.2)
+			var crys := PrismMesh.new()
+			crys.size = Vector3(0.12, 0.35, 0.12)
+			crys.material = _std(Color(0.4, 1.0, 0.6) if on else Color(0.45, 0.3, 0.7), 3.0 if on else 0.4)
+			return [[ped, Transform3D(Basis(), Vector3(0, 0.08, 0))], [rune, Transform3D(Basis(), Vector3(0, 0.17, 0))],
+				[crys, Transform3D(Basis(), Vector3(0, 0.45, 0))]]
 		"door":
 			var dm := BoxMesh.new()
 			dm.size = Vector3(1, 1.5, 0.25)
@@ -633,6 +683,13 @@ func _tile_props(x: int, y: int, groups: Dictionary) -> void:
 				_add(groups, "chest", Transform3D(Basis(Vector3.RIGHT, 0.0), base + Vector3(0, -0.12, 0)))
 			"L":
 				_add(groups, "door", Transform3D(Basis(), base))
+			"Q":
+				var horiz := world.get_c(x - 1, y) in ["Q", "#", "t"] or world.get_c(x + 1, y) in ["Q", "#", "t"]
+				_add(groups, "runegate", Transform3D(Basis(Vector3.UP, 0.0 if horiz else PI / 2), base))
+			"{":
+				_add(groups, "switch_off", Transform3D(Basis(), base))
+			"}":
+				_add(groups, "switch_on", Transform3D(Basis(), base))
 			"U":
 				_add(groups, "stairs", Transform3D(Basis(Vector3.UP, PI), base + Vector3(0, 0, 0.4)))
 			"g":
@@ -733,6 +790,7 @@ func on_map_loaded() -> void:
 		env.fog_density = 0.016
 		player_light.omni_range = 7.0
 	_build_statics()
+	refresh_progress()
 	if main.player:
 		cam_target = w3(main.player.position)
 	_update_chunks(true)
@@ -890,6 +948,105 @@ func _process(delta: float) -> void:
 	_update_lighting()
 	water.position = Vector3(cam_target.x, -0.3, cam_target.z)
 	player_light.position = pp + Vector3(0, 2.8, 1.2)
+	for rr in rift_rings:
+		if is_instance_valid(rr):
+			rr.rotation.z += delta * 0.8
+			rr.scale = Vector3.ONE * (1.0 + sin(Time.get_ticks_msec() * 0.003) * 0.06)
+
+
+## Rift veils at sealed region borders and open rift portals (outdoor only).
+func refresh_progress() -> void:
+	for c in progress_root.get_children():
+		c.queue_free()
+	rift_rings.clear()
+	if indoor or main.regions.is_empty():
+		return
+	var w: int = world.w
+	var h: int = world.h
+	var rb: PackedByteArray = main.region_bytes
+	var n_open: int = main.regions_open()
+	var xf: Array = []
+	if n_open < main.regions.size():
+		for y in range(1, h - 1):
+			var row := y * w
+			for x in range(1, w - 1):
+				var r := rb[row + x]
+				if r < n_open:
+					continue
+				# a sealed tile that touches an open, walkable tile
+				var touch := false
+				for o in [-1, 1, -w, w]:
+					if rb[row + x + o] < n_open:
+						touch = true
+						break
+				if not touch:
+					continue
+				var c := world.code(x, y)
+				if world.solid_lut[c] == 1 and c != 84 and c != 112:  # trees/pines still get a veil
+					continue
+				xf.append(Transform3D(Basis(), Vector3(x + 0.5, tile_h(x, y) + 1.1, y + 0.5)))
+	if not xf.is_empty():
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		var bm := BoxMesh.new()
+		bm.size = Vector3(1.0, 2.4, 1.0)
+		mm.mesh = bm
+		mm.instance_count = xf.size()
+		for i in xf.size():
+			mm.set_instance_transform(i, xf[i])
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		var sm := ShaderMaterial.new()
+		var sh := Shader.new()
+		sh.code = VEIL_SHADER
+		sm.shader = sh
+		mi.material_override = sm
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		progress_root.add_child(mi)
+	for k in n_open:
+		if Game.flags.get("rift_%d" % k, false):
+			continue
+		var rp: Array = main.regions[k]["rift"]
+		var base := Vector3(rp[0] + 0.5, tile_h(int(rp[0]), int(rp[1])), rp[1] + 0.5)
+		var holder := Node3D.new()
+		holder.position = base + Vector3(0, 1.5, 0)
+		progress_root.add_child(holder)
+		var ring := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.95
+		tm.outer_radius = 1.2
+		ring.mesh = tm
+		ring.rotation.x = PI / 2
+		ring.material_override = _std(Color(0.75, 0.35, 1.0), 5.0)
+		var spin := Node3D.new()
+		holder.add_child(spin)
+		spin.add_child(ring)
+		rift_rings.append(spin)
+		var disc := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.95
+		cm.bottom_radius = 0.95
+		cm.height = 0.04
+		disc.mesh = cm
+		disc.rotation.x = PI / 2
+		disc.material_override = _std(Color(0.08, 0.02, 0.15), 0.6, 0.85)
+		holder.add_child(disc)
+		for i in 3:
+			var shard := MeshInstance3D.new()
+			var pm := PrismMesh.new()
+			pm.size = Vector3(0.25, 0.7, 0.2)
+			shard.mesh = pm
+			shard.material_override = _std(Color(0.6, 0.3, 0.95), 2.5)
+			var a := TAU * i / 3.0 + k
+			shard.position = base + Vector3(cos(a) * 2.0, 0.3, sin(a) * 2.0)
+			shard.rotation = Vector3(0.3, a, 0.2)
+			progress_root.add_child(shard)
+		var l := OmniLight3D.new()
+		l.light_color = Color(0.7, 0.35, 1.0)
+		l.light_energy = 3.0
+		l.omni_range = 8.0
+		l.position = base + Vector3(0, 1.6, 0.8)
+		progress_root.add_child(l)
 
 
 func _place_camera(_delta: float) -> void:
@@ -989,6 +1146,175 @@ func _creature(kind: String, tint: Color) -> Dictionary:
 	root.add_child(body)
 	var px := {"node": root, "body": body, "ap": null, "anim": "", "oneshot": 0.0, "human": false, "parts": {}}
 	match kind:
+		"bear":
+			var bpx := _creature("wolf", tint * Color(1.25, 0.85, 0.6))
+			bpx["bear"] = true
+			return bpx
+		"spider":
+			var sb := _std(Color(0.16, 0.13, 0.12) * tint)
+			var ab := MeshInstance3D.new()
+			var abm := SphereMesh.new()
+			abm.radius = 0.24
+			abm.height = 0.36
+			ab.mesh = abm
+			ab.material_override = sb
+			ab.position = Vector3(0, 0.3, -0.18)
+			body.add_child(ab)
+			var hd := MeshInstance3D.new()
+			var hdm := SphereMesh.new()
+			hdm.radius = 0.14
+			hdm.height = 0.24
+			hd.mesh = hdm
+			hd.material_override = sb
+			hd.position = Vector3(0, 0.26, 0.14)
+			body.add_child(hd)
+			for sx in [-0.05, 0.05, -0.09, 0.09]:
+				var ey := MeshInstance3D.new()
+				var eym := SphereMesh.new()
+				eym.radius = 0.025
+				eym.height = 0.05
+				ey.mesh = eym
+				ey.material_override = _std(Color(1.0, 0.2, 0.1), 3.0)
+				ey.position = Vector3(sx, 0.32 if absf(sx) < 0.07 else 0.29, 0.26)
+				body.add_child(ey)
+			var si := 0
+			for side in [-1, 1]:
+				for j in 4:
+					var piv := Node3D.new()
+					piv.position = Vector3(0.1 * side, 0.28, 0.12 - j * 0.09)
+					piv.rotation.y = (0.6 - j * 0.4) * side
+					body.add_child(piv)
+					var lg := MeshInstance3D.new()
+					var lgm := BoxMesh.new()
+					lgm.size = Vector3(0.42, 0.035, 0.035)
+					lg.mesh = lgm
+					lg.material_override = sb
+					lg.position = Vector3(0.2 * side, -0.1, 0)
+					lg.rotation.z = -0.5 * side
+					piv.add_child(lg)
+					px["parts"]["sleg%d" % si] = piv
+					si += 1
+		"golem":
+			var stone := _std(Color(0.45, 0.43, 0.4) * tint)
+			var glow := _std(Color(1.0, 0.6, 0.2) if tint.b < 1.1 else Color(0.4, 0.8, 1.0), 4.0)
+			var parts_def := [[Vector3(0, 0.75, 0), Vector3(0.62, 0.6, 0.42)], [Vector3(0, 1.15, 0.05), Vector3(0.32, 0.26, 0.3)],
+				[Vector3(-0.42, 0.7, 0), Vector3(0.22, 0.55, 0.24)], [Vector3(0.42, 0.7, 0), Vector3(0.22, 0.55, 0.24)],
+				[Vector3(-0.16, 0.25, 0), Vector3(0.22, 0.42, 0.24)], [Vector3(0.16, 0.25, 0), Vector3(0.22, 0.42, 0.24)]]
+			var gi := 0
+			for pd in parts_def:
+				var gm := MeshInstance3D.new()
+				var gbm := BoxMesh.new()
+				gbm.size = pd[1]
+				gm.mesh = gbm
+				gm.material_override = stone
+				gm.position = pd[0]
+				gm.rotation = Vector3(0.05 * gi, 0.1 * gi, -0.04 * gi)
+				body.add_child(gm)
+				if gi >= 2:
+					px["parts"]["glimb%d" % (gi - 2)] = gm
+				gi += 1
+			var core := MeshInstance3D.new()
+			var crm := SphereMesh.new()
+			crm.radius = 0.1
+			crm.height = 0.2
+			core.mesh = crm
+			core.material_override = glow
+			core.position = Vector3(0, 0.82, 0.21)
+			body.add_child(core)
+			for sx in [-0.07, 0.07]:
+				var ge := MeshInstance3D.new()
+				var gem := SphereMesh.new()
+				gem.radius = 0.035
+				gem.height = 0.07
+				ge.mesh = gem
+				ge.material_override = glow
+				ge.position = Vector3(sx, 1.18, 0.2)
+				body.add_child(ge)
+		"scorpion":
+			var sh := _std(Color(0.55, 0.3, 0.15) * tint)
+			var seg_z := [0.15, -0.05, -0.22]
+			for z in seg_z:
+				var sg := MeshInstance3D.new()
+				var sgm := SphereMesh.new()
+				sgm.radius = 0.17
+				sgm.height = 0.2
+				sg.mesh = sgm
+				sg.material_override = sh
+				sg.position = Vector3(0, 0.18, z)
+				body.add_child(sg)
+			var tail_piv := Node3D.new()
+			tail_piv.position = Vector3(0, 0.2, -0.32)
+			body.add_child(tail_piv)
+			for i in 4:
+				var tsg := MeshInstance3D.new()
+				var tsm := SphereMesh.new()
+				tsm.radius = 0.08 - i * 0.008
+				tsm.height = tsm.radius * 2.0
+				tsg.mesh = tsm
+				tsg.material_override = sh
+				tsg.position = Vector3(0, 0.1 + i * 0.13, -0.08 + i * 0.06)
+				tail_piv.add_child(tsg)
+			var sting := MeshInstance3D.new()
+			var stm := PrismMesh.new()
+			stm.size = Vector3(0.08, 0.16, 0.08)
+			sting.mesh = stm
+			sting.material_override = _std(Color(1.0, 0.5, 0.15), 2.0)
+			sting.position = Vector3(0, 0.62, 0.22)
+			sting.rotation.x = 2.2
+			tail_piv.add_child(sting)
+			px["parts"]["tail"] = tail_piv
+			for side in [-1, 1]:
+				var cl := MeshInstance3D.new()
+				var clm := BoxMesh.new()
+				clm.size = Vector3(0.1, 0.07, 0.24)
+				cl.mesh = clm
+				cl.material_override = sh
+				cl.position = Vector3(0.2 * side, 0.16, 0.36)
+				cl.rotation.y = -0.4 * side
+				body.add_child(cl)
+				px["parts"]["claw%d" % side] = cl
+				for j in 3:
+					var sl := MeshInstance3D.new()
+					var slm := BoxMesh.new()
+					slm.size = Vector3(0.28, 0.03, 0.03)
+					sl.mesh = slm
+					sl.material_override = sh
+					sl.position = Vector3(0.2 * side, 0.1, 0.1 - j * 0.14)
+					sl.rotation.z = -0.4 * side
+					body.add_child(sl)
+		"shade":
+			var cloak := MeshInstance3D.new()
+			var cm2 := CylinderMesh.new()
+			cm2.top_radius = 0.12
+			cm2.bottom_radius = 0.34
+			cm2.height = 1.0
+			cloak.mesh = cm2
+			cloak.material_override = _std(Color(0.12, 0.08, 0.2), 0.4, 0.75)
+			cloak.position.y = 0.85
+			body.add_child(cloak)
+			var hood := MeshInstance3D.new()
+			var hm2 := SphereMesh.new()
+			hm2.radius = 0.17
+			hm2.height = 0.34
+			hood.mesh = hm2
+			hood.material_override = _std(Color(0.1, 0.06, 0.16), 0.3, 0.85)
+			hood.position.y = 1.42
+			body.add_child(hood)
+			for sx in [-0.06, 0.06]:
+				var se := MeshInstance3D.new()
+				var sem := SphereMesh.new()
+				sem.radius = 0.03
+				sem.height = 0.06
+				se.mesh = sem
+				se.material_override = _std(Color(0.8, 0.4, 1.0), 5.0)
+				se.position = Vector3(sx, 1.42, 0.14)
+				body.add_child(se)
+			var shl := OmniLight3D.new()
+			shl.light_color = Color(0.6, 0.3, 1.0)
+			shl.light_energy = 1.2
+			shl.omni_range = 2.5
+			shl.position.y = 1.3
+			body.add_child(shl)
 		"slime":
 			var m := MeshInstance3D.new()
 			var sm := SphereMesh.new()
@@ -1174,6 +1500,24 @@ func _make_proxy(e: Node) -> Dictionary:
 	if e is Boss or e is Witch:
 		var v: String = e.variant
 		var px3: Dictionary
+		if v == "riss":
+			var etint: Color = e.tint
+			var rk: int = e.rift_k
+			if e is Witch:
+				px3 = _humanoid(["res://assets/chars/Mage.glb", "res://assets/chars/Rogue_Hooded.glb"][rk % 2], 0.95, etint)
+				_hide_meshes(px3["model"], ["Spellbook", "Spellbook_open", "1H_Wand"])
+			else:
+				var bodies := ["res://assets/skel/Skeleton_Warrior.glb", "res://assets/chars/Barbarian.glb", "res://assets/chars/Knight.glb", "res://assets/skel/Skeleton_Rogue.glb"]
+				px3 = _humanoid(bodies[rk % bodies.size()], 1.05 + (0.2 if rk == 29 else 0.0), etint)
+				if rk % bodies.size() == 0 or rk % bodies.size() == 3:
+					_attach(px3["model"], "res://assets/skel/Skeleton_Axe.gltf")
+			var rl := OmniLight3D.new()
+			rl.light_color = Color(0.75, 0.35, 1.0)
+			rl.light_energy = 2.2
+			rl.omni_range = 6.0
+			rl.position.y = 2.0
+			px3["node"].add_child(rl)
+			return px3
 		if e is Witch:
 			if v == "zirra":
 				px3 = _humanoid("res://assets/chars/Mage.glb", 0.95, Color(1.25, 1.0, 0.6))
@@ -1231,12 +1575,42 @@ func _projectile_proxy(kind: String) -> Dictionary:
 	var root := Node3D.new()
 	var body := Node3D.new()
 	root.add_child(body)
+	if kind.begins_with("arrow"):
+		var a := _inst("res://assets/weapons/arrow.gltf")
+		a.rotation.x = PI / 2
+		a.scale = Vector3.ONE * 0.9
+		body.add_child(a)
+		var acol: Color = {"arrow_fire": Color(1.0, 0.5, 0.15), "arrow_frost": Color(0.5, 0.85, 1.0),
+			"arrow_poison": Color(0.5, 1.0, 0.3), "arrow_pierce": Color(0.85, 0.85, 0.95)}.get(kind, Color.BLACK)
+		if acol != Color.BLACK:
+			var al := OmniLight3D.new()
+			al.light_color = acol
+			al.light_energy = 1.4
+			al.omni_range = 2.2
+			body.add_child(al)
+			var am := MeshInstance3D.new()
+			var asm := SphereMesh.new()
+			asm.radius = 0.06
+			asm.height = 0.12
+			am.mesh = asm
+			am.material_override = _std(acol, 4.0)
+			body.add_child(am)
+		return {"node": root, "body": body, "ap": null, "anim": "", "oneshot": 0.0, "human": false}
 	match kind:
-		"arrow":
-			var a := _inst("res://assets/weapons/arrow.gltf")
-			a.rotation.x = PI / 2
-			a.scale = Vector3.ONE * 0.9
-			body.add_child(a)
+		"frostlanze":
+			var fm := MeshInstance3D.new()
+			var pm := PrismMesh.new()
+			pm.size = Vector3(0.16, 0.6, 0.16)
+			fm.mesh = pm
+			fm.rotation.x = PI / 2
+			fm.material_override = _std(Color(0.6, 0.9, 1.0), 4.0)
+			fm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			body.add_child(fm)
+			var fl := OmniLight3D.new()
+			fl.light_color = Color(0.5, 0.85, 1.0)
+			fl.light_energy = 2.0
+			fl.omni_range = 3.5
+			body.add_child(fl)
 		"bone":
 			var b := _inst("res://assets/halloween/bone_A.gltf")
 			b.scale = Vector3.ONE * 1.2
@@ -1300,16 +1674,20 @@ func _pickup_proxy(kind: String) -> Dictionary:
 				glow = Color(0.4, 0.6, 1.0)
 			"splitter":
 				glow = Color(0.6, 0.9, 1.0)
+			"frostkristall", "sonnenstaub", "rissglas", "golemkern", "essenz", "giftdruese", "spinnenseide", "chitin":
+				glow = {"frostkristall": Color(0.5, 0.85, 1.0), "sonnenstaub": Color(1.0, 0.85, 0.3), "rissglas": Color(0.8, 0.4, 1.0),
+					"golemkern": Color(1.0, 0.55, 0.2), "essenz": Color(0.6, 0.5, 1.0), "giftdruese": Color(0.5, 1.0, 0.3),
+					"spinnenseide": Color(0.9, 0.9, 0.95), "chitin": Color(0.8, 0.45, 0.2)}[kind]
 			_:
 				path = "res://assets/props/sack.gltf"
 				s = 0.45
-	if kind == "splitter":
+	if kind in ["splitter", "frostkristall", "sonnenstaub", "rissglas", "golemkern", "essenz", "giftdruese", "spinnenseide", "chitin"]:
 		var m := MeshInstance3D.new()
 		var pm := PrismMesh.new()
-		pm.size = Vector3(0.25, 0.5, 0.12)
+		pm.size = Vector3(0.25, 0.5, 0.12) if kind == "splitter" else Vector3(0.16, 0.28, 0.1)
 		m.mesh = pm
-		m.material_override = _std(glow, 4.0)
-		m.position.y = 0.4
+		m.material_override = _std(glow, 4.0 if kind == "splitter" else 2.0)
+		m.position.y = 0.4 if kind == "splitter" else 0.25
 		body.add_child(m)
 	elif path != "" and ResourceLoader.exists(path):
 		var n := _inst(path)
@@ -1344,7 +1722,7 @@ func _play(px: Dictionary, a: String, oneshot := false, speed := 1.0) -> void:
 
 
 const TIER_TINT := [Color(1, 1, 1), Color(0.86, 0.9, 1.0), Color(0.72, 0.88, 1.15), Color(1.15, 0.95, 0.55),
-	Color(1.1, 0.78, 0.68), Color(0.85, 0.7, 1.2)]
+	Color(1.1, 0.78, 0.68), Color(0.85, 0.7, 1.2), Color(0.7, 1.15, 1.2), Color(1.1, 0.6, 1.25), Color(0.95, 0.85, 0.7), Color(1.25, 1.1, 0.8)]
 const WEAPON_MODELS := {
 	"dolch": ["res://assets/weapons/dagger.gltf", 1.0], "kurzschwert": ["res://assets/weapons/sword_1handed.gltf", 0.8],
 	"saebel": ["res://assets/skel/Skeleton_Blade.gltf", 1.0], "langschwert": ["res://assets/weapons/sword_1handed.gltf", 1.0],
@@ -1352,7 +1730,10 @@ const WEAPON_MODELS := {
 	"zweihaender": ["res://assets/weapons/sword_2handed.gltf", 1.0], "kampfstab": ["res://assets/weapons/staff.gltf", 1.0],
 	"zauberstab": ["res://assets/weapons/wand.gltf", 1.2], "runenklinge": ["res://assets/weapons/sword_2handed_color.gltf", 0.85],
 	"frostklinge": ["res://assets/weapons/sword_2handed.gltf", 1.1],
+	"glutklinge": ["res://assets/weapons/sword_1handed.gltf", 1.1], "eiszahn": ["res://assets/weapons/sword_2handed.gltf", 1.05],
+	"weltenschneide": ["res://assets/weapons/sword_2handed_color.gltf", 1.0],
 }
+const PROC_TINT := {"feuerball": Color(1.4, 0.65, 0.3), "frostlanze": Color(0.6, 0.9, 1.45), "kettenblitz": Color(1.3, 1.25, 0.55)}
 const SHIELD_MODELS := {
 	"holzschild": "res://assets/weapons/shield_round.gltf", "rundschild": "res://assets/weapons/shield_round_color.gltf",
 	"eisenschild": "res://assets/weapons/shield_badge.gltf", "turmschild": "res://assets/weapons/shield_square.gltf",
@@ -1467,6 +1848,9 @@ func _update_player_gear(px: Dictionary) -> void:
 		var glow := 0.0
 		if wt >= 4 or int(wdef.get("rarity", 0)) >= 3:
 			glow = 0.6
+		if wdef.has("proc"):
+			wtint = PROC_TINT.get(str(wdef["proc"]), wtint)
+			glow = 1.4
 		if wtint != Color(1, 1, 1) or glow > 0.0:
 			for m in w.find_children("*", "MeshInstance3D", true, false):
 				_tint_mesh(m, wtint, glow)
@@ -1627,7 +2011,7 @@ func _update_proxy(px: Dictionary, e: Node, delta: float) -> void:
 		return
 	# procedural creatures
 	var body: Node3D = px["body"]
-	body.scale = Vector3.ONE * scale_k
+	body.scale = Vector3.ONE * scale_k * (1.45 if px.get("bear", false) else 1.0)
 	var bob: float = e.bob if e is Entity else 0.0
 	match e.kind if e is Enemy else "":
 		"slime", "toad":
@@ -1640,9 +2024,23 @@ func _update_proxy(px: Dictionary, e: Node, delta: float) -> void:
 			if px["parts"].has("wing-1"):
 				px["parts"]["wing-1"].rotation.z = -flap
 				px["parts"]["wing1"].rotation.z = flap
-		"wisp":
+		"wisp", "shade":
 			body.position.y = sin(t * 2.5) * 0.15
-		"wolf":
+		"spider":
+			var sw2 := sin(t * 24.0) * 0.35 if spd > 8.0 else 0.0
+			for i in 8:
+				var lg2: Node3D = px["parts"]["sleg%d" % i]
+				lg2.rotation.x = sw2 * (1.0 if i % 2 == 0 else -1.0)
+		"golem":
+			var sw3 := sin(t * 6.0) * 0.35 if spd > 4.0 else 0.0
+			for i in 4:
+				var gl: Node3D = px["parts"]["glimb%d" % i]
+				gl.rotation.x = sw3 * (1.0 if i in [0, 3] else -1.0)
+			body.position.y = absf(sin(t * 6.0)) * 0.05 if spd > 4.0 else 0.0
+		"scorpion":
+			px["parts"]["tail"].rotation.x = sin(t * 3.0) * 0.15
+			body.position.y = absf(sin(t * 18.0)) * 0.02 if spd > 8.0 else 0.0
+		"wolf", "bear":
 			var sw := sin(t * 14.0) * 0.6 if spd > 8.0 else 0.0
 			for i in 4:
 				var leg: Node3D = px["parts"]["leg%d" % i]
