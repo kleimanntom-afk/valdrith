@@ -1281,7 +1281,7 @@ func _find_ap(n: Node) -> AnimationPlayer:
 
 
 func _loopify(ap: AnimationPlayer) -> void:
-	for a in ["Idle", "Running_A", "Running_B", "Walking_A", "Walking_B", "Walking_D_Skeletons", "2H_Melee_Idle", "Unarmed_Idle", "Spellcasting", "Idle_Combat", "Blocking", "Sit_Floor_Idle"]:
+	for a in ["Idle", "Running_A", "Running_B", "Walking_A", "Walking_B", "Walking_D_Skeletons", "2H_Melee_Idle", "Unarmed_Idle", "Spellcasting", "Idle_Combat", "Blocking", "Sit_Floor_Idle", "Sit_Chair_Idle"]:
 		if ap.has_animation(a):
 			ap.get_animation(a).loop_mode = Animation.LOOP_LINEAR
 
@@ -1870,10 +1870,23 @@ func _pickup_proxy(kind: String) -> Dictionary:
 				glow = {"frostkristall": Color(0.5, 0.85, 1.0), "sonnenstaub": Color(1.0, 0.85, 0.3), "rissglas": Color(0.8, 0.4, 1.0),
 					"golemkern": Color(1.0, 0.55, 0.2), "essenz": Color(0.6, 0.5, 1.0), "giftdruese": Color(0.5, 1.0, 0.3),
 					"spinnenseide": Color(0.9, 0.9, 0.95), "chitin": Color(0.8, 0.45, 0.2)}[kind]
+			_ when Items.is_gem(kind):
+				glow = Items.GEMS.get(kind.split(":")[1], {"col": Color.WHITE})["col"]
 			_:
 				path = "res://assets/props/sack.gltf"
 				s = 0.45
-	if kind in ["splitter", "frostkristall", "sonnenstaub", "rissglas", "golemkern", "essenz", "giftdruese", "spinnenseide", "chitin"]:
+	if Items.is_gem(kind):
+		var gm := MeshInstance3D.new()
+		var sm2 := SphereMesh.new()
+		sm2.radius = 0.12
+		sm2.height = 0.3
+		sm2.radial_segments = 6
+		sm2.rings = 2
+		gm.mesh = sm2
+		gm.material_override = _std(glow, 3.0)
+		gm.position.y = 0.3
+		body.add_child(gm)
+	elif kind in ["splitter", "frostkristall", "sonnenstaub", "rissglas", "golemkern", "essenz", "giftdruese", "spinnenseide", "chitin"]:
 		var m := MeshInstance3D.new()
 		var pm := PrismMesh.new()
 		pm.size = Vector3(0.25, 0.5, 0.12) if kind == "splitter" else Vector3(0.16, 0.28, 0.1)
@@ -2204,6 +2217,7 @@ func _update_proxy(px: Dictionary, e: Node, delta: float) -> void:
 		if e is Player or e is RemotePlayer:
 			var geq: Dictionary = Game.equip if e is Player else e.equip
 			_update_player_gear(px, geq)
+			_update_mount(px, bool(e.get("mounted")), spd, t)
 			if e.swing_t > px.get("swing", 0.0) + 0.01:
 				var wb := Items.base_of(str(geq.get("waffe", "")))
 				var atk := "2H_Melee_Attack_Slice" if wb in ["zweihaender", "kriegsaxt"] else ("1H_Melee_Attack_Slice_Diagonal" if randf() < 0.5 else "1H_Melee_Attack_Slice_Horizontal")
@@ -2215,6 +2229,11 @@ func _update_proxy(px: Dictionary, e: Node, delta: float) -> void:
 				_play(px, "Spellcast_Long" if e is Witch else "2H_Melee_Attack_Spin", true, 1.0)
 			elif md == "stunned":
 				_play(px, "Hit_B", true, 0.6)
+		if px.has("mount"):
+			_play(px, "Sit_Chair_Idle", false)
+			if px["ap"] and px["oneshot"] <= 0.0:
+				px["ap"].speed_scale = 1.0
+			return
 		if spd > 8.0:
 			_play(px, "Running_A", false)
 			var ap: AnimationPlayer = px["ap"]
@@ -2260,6 +2279,28 @@ func _update_proxy(px: Dictionary, e: Node, delta: float) -> void:
 				var leg: Node3D = px["parts"]["leg%d" % i]
 				leg.rotation.x = sw * (1.0 if i in [0, 3] else -1.0)
 			body.position.y = absf(sin(t * 14.0)) * 0.04 if spd > 8.0 else 0.0
+
+
+## Riding wolf under the hero: a big dark wolf, the hero sits higher.
+func _update_mount(px: Dictionary, on: bool, spd: float, t: float) -> void:
+	var has: bool = px.has("mount")
+	if on and not has:
+		var mp := _creature("wolf", Color(0.55, 0.5, 0.6))
+		mp["node"].scale = Vector3.ONE * 1.45
+		px["node"].add_child(mp["node"])
+		px["mount"] = mp
+	elif not on and has:
+		px["mount"]["node"].queue_free()
+		px.erase("mount")
+	var model: Node3D = px["model"]
+	model.position.y = 0.5 if on else 0.0
+	if on:
+		var mp2: Dictionary = px["mount"]
+		var sw := sin(t * 12.0) * 0.6 if spd > 8.0 else 0.0
+		for i in 4:
+			var leg: Node3D = mp2["parts"]["leg%d" % i]
+			leg.rotation.x = sw * (1.0 if i in [0, 3] else -1.0)
+		mp2["body"].position.y = absf(sin(t * 12.0)) * 0.03 if spd > 8.0 else 0.0
 
 
 func on_action(a: String) -> void:

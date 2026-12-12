@@ -31,6 +31,8 @@ var variant := ""
 var elite := false
 var tint := Color.WHITE
 var display_name := ""
+## being calmed by a tamer: stands still
+var calm_t := 0.0
 
 const VARIANTS := {
 	"frost": {"tint": Color(0.7, 0.85, 1.25), "prefix": "Frost"},
@@ -95,6 +97,12 @@ func _process(delta: float) -> void:
 			lp.take_damage(cfg["dmg"], (lp.position - position).normalized())
 		queue_redraw()
 		return
+	if calm_t > 0.0:
+		calm_t -= delta
+		bob = 0.0
+		move(knock * delta)
+		queue_redraw()
+		return
 	var p: Node2D = main.enemy_target(position)
 	var to_p := p.position - position
 	var d := to_p.length()
@@ -148,12 +156,15 @@ func _process(delta: float) -> void:
 			(p as Player).take_damage(cfg["dmg"], to_p.normalized())
 		elif p is Npc:
 			p.call("take_hit", float(cfg["dmg"]), Vector2.ZERO)
+		elif p is Companion:
+			(p as Companion).hurt_pet(float(cfg["dmg"]), to_p.normalized())
 	queue_redraw()
 
 
 func take_hit(dmg: float, kb: Vector2, crit := false) -> void:
 	if is_queued_for_deletion() or hp <= 0.0:
 		return
+	dmg *= Chronik.lore_mult(kind) * (Chronik.lore_mult(variant) if variant != "" else 1.0)
 	if mirror:
 		Net.send_hit(self, dmg, kb, crit)
 		flash = 0.15
@@ -201,6 +212,10 @@ func die() -> void:
 		main.spawn_pickup("rissglas", 1, position + Vector2(4, -4))
 	if randf() < (0.35 if elite else 0.03):
 		main.spawn_pickup("essenz", 1, position + Vector2(-4, -4))
+	if randf() < (0.12 if elite else 0.006):
+		main.spawn_pickup(Items.roll_gem(level), 1, position + Vector2(4, 4))
+	if elite and randf() < 0.03:
+		main.spawn_pickup(Items.roll_set(level), 1, position + Vector2(-6, 6))
 	main.on_enemy_killed(self)
 	Net.on_killed(self)
 	queue_free()

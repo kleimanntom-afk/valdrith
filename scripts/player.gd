@@ -14,6 +14,19 @@ var special_cd := {}
 var dash_t := 0.0
 var dash_dir := Vector2.ZERO
 var dash_hit: Array = []
+var mounted := false
+
+
+func set_mounted(on: bool) -> void:
+	if on == mounted:
+		return
+	mounted = on
+	Game.mount_mult = (1.65 + Game.skills["tierkunde"] / 400.0) if on else 1.0
+	main.fx.puff(position + Vector2(0, 4))
+	main.fx.puff(position + Vector2(4, 2))
+	Game.play_sfx("select", 0.0)
+	if on:
+		Game.toast.emit("Du steigst auf deinen Reitwolf.", Color("d0e0ff"))
 
 
 func _ready() -> void:
@@ -294,6 +307,9 @@ func take_damage(d: float, dir: Vector2) -> void:
 			main.fx.text(position + Vector2(0, -24), "Pariert!", Color("a0d0ff"))
 			Game.play_sfx("hit", 0.3)
 	Game.hp -= dmg
+	if mounted and randf() < 0.35:
+		set_mounted(false)
+		Game.toast.emit("Du wirst abgeworfen!", Color("ffb080"))
 	invuln = 0.9
 	flash = 0.2
 	knock = dir.normalized() * 160.0

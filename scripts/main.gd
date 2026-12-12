@@ -272,6 +272,7 @@ func _spawn_rift_guardian(k: int) -> void:
 
 func rift_closed(k: int) -> void:
 	Game.flags["rift_%d" % k] = true
+	Chronik.count("rifts")
 	Factions.add("zirkel", 30 + k)
 	Factions.add("garde", 15 + k / 2)
 	rift_guardian = null
@@ -302,6 +303,10 @@ func rift_closed(k: int) -> void:
 
 
 func on_enemy_killed(e: Node) -> void:
+	if e is Enemy:
+		Chronik.record_kill(e.kind, e.elite)
+		if e.variant != "" and Chronik.LORE.has(e.variant):
+			Chronik.record_kill(e.variant, false, false)
 	if map_name != "world":
 		return
 	if e is Enemy and (e.variant == "riss" or e.variant == "schatten") and randf() < 0.5:
@@ -352,6 +357,7 @@ func claim_quest(k: int, i: int) -> String:
 		Game.inv[q["target"]] = int(Game.inv[q["target"]]) - int(q["n"])
 	Game.flags[key] = true
 	Game.inv["gold"] += int(q["gold"])
+	Chronik.count("quests")
 	Game.train(q["skill"], float(q["xp"]))
 	Factions.add(Factions.GIVER.get(str(q["giver"]), ""), 20 + 2 * k)
 	var msg := "%s: +%d Gold, %s +%.1f" % [q["giver"], q["gold"], Game.SKILL_NAMES[q["skill"]], q["xp"]]
@@ -393,6 +399,10 @@ func load_map(n: String, spawn: String) -> void:
 	fishing = {}
 	wanderers.clear()
 	escort = null
+	pet = null
+	taming = {}
+	if n != "world" and player and player.mounted:
+		player.set_mounted(false)
 	bounty_enemy = null
 	boss = null
 	rift_guardian = null
@@ -684,6 +694,11 @@ func resident_dialog(npc: Npc) -> Array:
 var wanderer_quests: Array = []
 var wanderers := {}
 var escort: Npc = null
+## tamed companion (Tierkunde)
+var pet: Companion = null
+var pet_rest := 0.0
+var taming := {}
+var chronik_t := 3.0
 var escort_start_d := 0.0
 var escort_ambush := false
 var bounty_enemy: Node = null
@@ -786,12 +801,16 @@ func _invasion_wave() -> void:
 func _invasion_won(k: int, rpos: Vector2) -> void:
 	var lvl := region_level(regions_open() - 1)
 	invasion = {}
+	Chronik.count("invasions")
 	view.refresh_progress()
 	Game.play_sfx("victory", 0.0)
 	spawn_pickup("gold", 40 + 15 * lvl, rpos + Vector2(10, 0))
 	spawn_pickup("essenz", 2 + lvl / 6, rpos + Vector2(-10, 0))
 	spawn_pickup("rissglas", 1 + lvl / 8, rpos + Vector2(0, 10))
 	spawn_pickup(Items.roll_loot(lvl + 2, true), 1, rpos + Vector2(0, -10))
+	spawn_pickup(Items.roll_gem(lvl), 1, rpos + Vector2(-10, -10))
+	if randf() < 0.25:
+		spawn_pickup(Items.roll_set(lvl + 1), 1, rpos + Vector2(10, 10))
 	var lid := Items.roll_legendary(lvl + 1, 0.06)
 	if lid != "":
 		spawn_pickup(lid, 1, rpos)
@@ -860,6 +879,7 @@ func _fish_pull() -> void:
 	if randf() < 0.04 + sk / 800.0:
 		fish = "riesenhecht"
 	Game.add_item(fish, 1)
+	Chronik.count("fish")
 	Game.play_sfx("pickup", 0.0)
 	fx.burst(player.position + player.facing * 14.0, Color(0.6, 0.8, 1.0), 10)
 	Game.toast.emit("Gefangen: %s!" % Game.ITEM_NAMES[fish], Color("a0ffa0") if fish != "riesenhecht" else Color("ffd860"))
@@ -1073,6 +1093,7 @@ func _dir_name(d: Vector2i) -> String:
 func _wq_reward(k: int) -> String:
 	var q: Dictionary = wanderer_quests[k]
 	Game.flags["wq_%d" % k] = 2
+	Chronik.count("quests")
 	Game.inv["gold"] += int(q["gold"])
 	Factions.add({"fetch": "liga", "escort": "waldhueter", "bounty": "garde"}[str(q["type"])], 35 + 2 * k)
 	Game.train(q["skill"], float(q["xp"]))
@@ -1122,6 +1143,8 @@ func _bounty_tile_calc(k: int) -> Vector2i:
 ## Who a monster goes after: the escorted NPC when it is closer than the player.
 func enemy_target(pos: Vector2) -> Node2D:
 	var best: Node2D = boss_target(pos)
+	if pet and is_instance_valid(pet) and pos.distance_to(pet.position) < pos.distance_to(best.position) - 12.0:
+		best = pet
 	if escort and is_instance_valid(escort) and escort.following:
 		if pos.distance_to(escort.position) < pos.distance_to(best.position) - 10.0:
 			return escort
@@ -1819,7 +1842,12 @@ func _process(delta: float) -> void:
 		_weather_tick(delta)
 		_invasion_tick(delta)
 		_fishing_tick(delta)
-	else:
+	_pet_tick(delta)
+	chronik_t -= delta
+	if chronik_t <= 0.0:
+		chronik_t = 4.0
+		Chronik.check()
+	if map_name != "world":
 		Game.weather_speed = 1.0
 		Game.weather_bow = 1.0
 	if player:
@@ -1927,20 +1955,143 @@ func shake(a: float) -> void:
 
 # ------------------------------------------------------------------ actions
 func do_attack() -> void:
+	_dismount_for_action()
 	player.attack()
 
 
 func do_shoot() -> void:
+	_dismount_for_action()
 	player.shoot()
 	view.on_action("shoot")
 
 
 func do_cast() -> void:
+	_dismount_for_action()
 	player.cast()
 
 
 func do_special() -> void:
+	_dismount_for_action()
 	player.special()
+
+
+func _dismount_for_action() -> void:
+	if player.mounted:
+		player.set_mounted(false)
+
+
+## Mount: a riding wolf, only outdoors. Fighting makes you jump off.
+func toggle_mount() -> void:
+	if int(Game.inv.get("zuegel", 0)) <= 0:
+		Game.toast.emit("Du hast kein Reittier. Zügel gibt es bei Händlern.", Color(0.9, 0.8, 0.7))
+		return
+	if not player.mounted and map_name != "world":
+		Game.toast.emit("Hier drinnen kannst du nicht reiten.", Color(0.9, 0.8, 0.7))
+		return
+	player.set_mounted(not player.mounted)
+	if player.mounted:
+		Chronik.count("rides")
+
+
+# ------------------------------------------------------------------ companion
+func _pet_tick(delta: float) -> void:
+	if not taming.is_empty():
+		_taming_tick(delta)
+	var pd: Dictionary = Game.flags.get("pet", {})
+	if pd.is_empty() or map_name.begins_with("haus"):
+		if pet and is_instance_valid(pet) and map_name.begins_with("haus"):
+			pet.queue_free()
+			pet = null
+		return
+	if pet != null and not is_instance_valid(pet):
+		pet = null
+	if pet == null:
+		pet_rest -= delta
+		if pet_rest <= 0.0:
+			_spawn_pet()
+
+
+func _spawn_pet() -> void:
+	var pd: Dictionary = Game.flags.get("pet", {})
+	if pd.is_empty():
+		return
+	var c := Companion.new()
+	c.main = self
+	c.setup_pet(pd)
+	c.position = player.position + Vector2(-14, 10)
+	if world.blocked(c.position, 4.0):
+		c.position = player.position
+	entities.add_child(c)
+	pet = c
+
+
+func release_pet() -> void:
+	if pet and is_instance_valid(pet):
+		fx.burst(pet.position, Color("a0ffa0"), 10)
+		pet.queue_free()
+	pet = null
+	Game.flags.erase("pet")
+
+
+func _try_tame() -> bool:
+	var best: Enemy = null
+	var bd := 30.0
+	for e in get_enemies():
+		if Companion.can_tame(e) and e.position.distance_to(player.position) < bd:
+			best = e
+			bd = e.position.distance_to(player.position)
+	if best == null:
+		return false
+	if best.hp > best.max_hp * 0.5:
+		Game.toast.emit("%s ist noch zu wild. Schwäche es zuerst (unter 50 %% Leben)." % best.display_name, Color(0.9, 0.85, 0.7))
+		return true
+	taming = {"e": best, "t": 2.5}
+	best.calm_t = 3.0
+	Game.toast.emit("Du redest beruhigend auf %s ein … (Chance %d %%)" % [best.display_name, roundi(Companion.chance(best) * 100.0)], Color("c0ffc0"))
+	return true
+
+
+func _taming_tick(delta: float) -> void:
+	var eo: Variant = taming.get("e")
+	if eo == null or not is_instance_valid(eo) or (eo as Node).is_queued_for_deletion():
+		taming = {}
+		return
+	var e: Enemy = eo
+	if e.position.distance_to(player.position) > 44.0:
+		Game.toast.emit("Zu weit weg – das Zähmen bricht ab.", Color("ffb080"))
+		e.calm_t = 0.0
+		taming = {}
+		return
+	e.calm_t = maxf(e.calm_t, 0.3)
+	if int(taming["t"] * 4.0) != int((taming["t"] - delta) * 4.0):
+		fx.burst(e.position + Vector2(0, -8), Color("a0ffa0"), 3)
+	taming["t"] = float(taming["t"]) - delta
+	if taming["t"] > 0.0:
+		return
+	taming = {}
+	Game.use_skill("tierkunde")
+	if randf() < Companion.chance(e):
+		Game.use_skill("tierkunde")
+		var names: Array = Companion.NAMES.get(e.kind, ["Begleiter"])
+		var old: Dictionary = Game.flags.get("pet", {})
+		if not old.is_empty():
+			Game.toast.emit("%s verabschiedet sich und kehrt in die Wildnis zurück." % str(old.get("name", "")), Color(0.8, 0.8, 0.8))
+			release_pet()
+		Game.flags["pet"] = {"kind": e.kind, "name": names[randi() % names.size()], "level": e.level}
+		Chronik.count("tames")
+		fx.burst(e.position, Color("a0ffa0"), 18)
+		Game.play_sfx("victory", 0.0)
+		Game.toast.emit("Gezähmt! %s (%s) folgt dir nun." % [Game.flags["pet"]["name"], Enemy.TYPES[e.kind]["name"]], Color("a0ffa0"))
+		var pos := e.position
+		e.queue_free()
+		pet_rest = 0.0
+		_spawn_pet()
+		if pet:
+			pet.position = pos
+	else:
+		e.calm_t = 0.0
+		e.cfg["speed"] = float(e.cfg["speed"]) * 1.15
+		Game.toast.emit("%s reißt sich los und wird wütend!" % e.display_name, Color("ff9070"))
 
 
 func do_potion() -> void:
@@ -1951,6 +2102,8 @@ func do_potion() -> void:
 func do_interact() -> void:
 	if not fishing.is_empty():
 		_fish_pull()
+		return
+	if map_name == "world" and taming.is_empty() and _try_tame():
 		return
 	var front := player.position + player.facing * 12.0
 	for p in [front, player.position + player.facing * 17.0, player.position + player.facing * 6.0]:
@@ -1968,6 +2121,8 @@ func do_interact() -> void:
 					Game.add_item("schluessel", 1)
 					Game.add_item("pfeile", 10)
 				elif map_name.begins_with("dg_"):
+					if randf() < 0.35:
+						spawn_pickup(Items.roll_gem(map_level), 1, player.position + player.facing * 10.0 + Vector2(-6, 0))
 					Game.add_item("trank", 1)
 					Game.add_item("gold", 15 * map_level + randi() % 20)
 					spawn_pickup(Items.roll_loot(map_level, true), 1, player.position + player.facing * 10.0)
@@ -2059,6 +2214,9 @@ func hit_tile(p: Vector2) -> void:
 		if tile_hits[key] % 3 == 0:
 			Game.add_item("erz", 1 + (1 if randf() < Game.skills["bergbau"] / 80.0 else 0))
 			Game.use_skill("bergbau")
+			if randf() < 0.05 + Game.skills["bergbau"] / 2000.0:
+				var rk := region_of_tile(t.x, t.y) if map_name == "world" else 0
+				Game.add_item(Items.roll_gem(region_level(maxi(rk, 0))), 1)
 		if tile_hits[key] >= 9:
 			world.set_c(t.x, t.y, "R")
 

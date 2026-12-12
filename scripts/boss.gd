@@ -233,6 +233,9 @@ func take_hit(dmg: float, kb: Vector2, crit := false) -> void:
 
 func die() -> void:
 	Net.on_killed(self)
+	Chronik.record_boss(display_name)
+	if rift_k < 0:
+		Chronik.count("bosses")
 	Game.play_sfx("explode")
 	Game.play_sfx("roar", 0.0)
 	main.shake(8.0)
@@ -261,8 +264,11 @@ func die() -> void:
 	queue_free()
 
 
-## Legendary gear: can drop, but does not have to.
+## Legendary gear: can drop, but does not have to. Gems always, set pieces sometimes.
 func _drop_legendary(chance: float) -> void:
+	main.spawn_pickup(Items.roll_gem(level + 2), 1, position + Vector2(-16, 0))
+	if randf() < (0.2 if rift_k >= 0 else 0.3):
+		main.spawn_pickup(Items.roll_set(maxi(level, 1) + 1), 1, position + Vector2(16, 8))
 	var lid := Items.roll_legendary(maxi(level, 1) + 1, chance)
 	if lid == "":
 		return

@@ -5,12 +5,12 @@ signal skill_gained(skill: String, amount: float, value: float)
 signal toast(text: String, color: Color)
 
 const SKILL_ORDER := ["schwert", "bogen", "magie", "parieren", "heilkunde", "zaehigkeit",
-	"handwerk", "schmieden", "holzfaellen", "bergbau", "angeln", "kochen"]
+	"handwerk", "schmieden", "holzfaellen", "bergbau", "angeln", "kochen", "tierkunde"]
 const SKILL_NAMES := {
 	"schwert": "Schwertkampf", "bogen": "Bogenschießen", "magie": "Magie",
 	"parieren": "Parieren", "heilkunde": "Heilkunde", "zaehigkeit": "Zähigkeit",
 	"handwerk": "Handwerk", "schmieden": "Schmiedekunst", "holzfaellen": "Holzfällen", "bergbau": "Bergbau",
-	"angeln": "Angeln", "kochen": "Kochen",
+	"angeln": "Angeln", "kochen": "Kochen", "tierkunde": "Tierkunde",
 }
 const ITEM_NAMES := {
 	"gold": "Gold", "holz": "Holz", "kraeuter": "Kräuter", "erz": "Erz",
@@ -19,7 +19,7 @@ const ITEM_NAMES := {
 	"frostkristall": "Frostkristall", "sonnenstaub": "Sonnenstaub", "giftdruese": "Giftdrüse", "rissglas": "Rissglas",
 	"spinnenseide": "Spinnenseide", "golemkern": "Golemkern", "chitin": "Chitinplatte",
 	"trank_klein": "Kleine Heiltränke", "manatrank": "Manatränke", "kraft": "Stärketränke", "schutz": "Schutztränke", "fackel": "Fackeln",
-	"angel": "Angel", "forelle": "Forelle", "aal": "Moor-Aal", "eisfisch": "Eisfisch", "goldkarpfen": "Goldkarpfen",
+	"zuegel": "Reitwolf-Zügel", "angel": "Angel", "forelle": "Forelle", "aal": "Moor-Aal", "eisfisch": "Eisfisch", "goldkarpfen": "Goldkarpfen",
 	"schattenfisch": "Schattenfisch", "riesenhecht": "Riesenhecht",
 	"bratfisch": "Gebratene Forelle", "aaleintopf": "Aal-Eintopf", "eissuppe": "Eisfisch-Suppe",
 	"karpfen_gewuerzt": "Gewürzter Goldkarpfen", "schattenmahl": "Schattenfisch-Ragout", "festmahl": "Hecht-Festmahl",
@@ -76,6 +76,11 @@ func _build_recipes() -> void:
 				cost["essenz"] = t - 2
 			recipes.append({"id": "%s:%d" % [tc[0], t], "name": Items.item_name("%s:%d" % [tc[0], t]), "skill": tc[1],
 				"cost": cost, "min": 8.0 + 10.0 * t, "tier": t, "station": "anvil" if tc[1] == "schmieden" else "bench"})
+	# gem cutting: three gems of one grade make one of the next
+	for gt in Items.GEMS:
+		for g in [1, 2]:
+			recipes.append({"id": "gem:%s:%d" % [gt, g + 1], "name": "%s schleifen" % Items.gem_name("gem:%s:%d" % [gt, g + 1]),
+				"skill": "handwerk", "cost": {"gem:%s:%d" % [gt, g]: 3}, "min": 10.0 if g == 1 else 35.0, "station": "bench"})
 
 ## Arrow types: id -> [name, effect, damage multiplier]
 const ARROWS := {
@@ -300,10 +305,90 @@ func reset_state() -> void:
 # ------------------------------------------------------------------ skills
 func gear_stat(stat: String) -> float:
 	var total := 0.0
+	var sets := {}
 	for slot in equip:
 		var id: String = equip[slot]
-		total += float(Items.def(id).get(stat, 0))
+		var d := Items.def(id)
+		total += float(d.get(stat, 0))
+		if d.has("set"):
+			sets[d["set"]] = int(sets.get(d["set"], 0)) + 1
+	for s in sets:
+		if int(sets[s]) >= 2:
+			total += float(Items.SETS[s]["bonus2"].get(stat, 0.0))
+		if int(sets[s]) >= 4:
+			total += float(Items.SETS[s]["bonus4"].get(stat, 0.0))
 	return total
+
+
+func set_counts() -> Dictionary:
+	var sets := {}
+	for slot in equip:
+		var d := Items.def(str(equip[slot]))
+		if d.has("set"):
+			sets[d["set"]] = int(sets.get(d["set"], 0)) + 1
+	return sets
+
+
+## Puts a gem into the first free socket. where: "" = bag, otherwise the equip slot.
+func socket_gem(item_id: String, gem_id: String, where: String) -> String:
+	if int(inv.get(gem_id, 0)) <= 0:
+		return "Kein Edelstein da."
+	var sp := Items.split_sockets(item_id)
+	var codes: Array = Array(sp[1])
+	var free := codes.find("_")
+	if free < 0:
+		return "Kein freier Sockel."
+	var g := gem_id.split(":")
+	codes[free] = str(Items.GEMS[g[1]]["code"]) + g[2]
+	var nid := Items.with_sockets(str(sp[0]), codes)
+	inv[gem_id] = int(inv[gem_id]) - 1
+	_replace_item(item_id, nid, where)
+	play_sfx("craft", 0.0)
+	Chronik.count("gems")
+	return "%s eingesetzt." % Items.gem_name(gem_id)
+
+
+## Adds a socket (costs essence and gold).
+func add_socket(item_id: String, where: String) -> String:
+	var sp := Items.split_sockets(item_id)
+	var codes: Array = Array(sp[1])
+	if codes.size() >= Items.max_sockets(item_id):
+		return "Mehr Sockel passen hier nicht hinein."
+	var cost_e := 2 + 3 * codes.size()
+	var cost_g := 150 * (codes.size() + 1)
+	if int(inv.get("essenz", 0)) < cost_e or int(inv["gold"]) < cost_g:
+		return "Du brauchst %d Essenz und %d Gold." % [cost_e, cost_g]
+	inv["essenz"] -= cost_e
+	inv["gold"] -= cost_g
+	codes.append("_")
+	_replace_item(item_id, Items.with_sockets(str(sp[0]), codes), where)
+	play_sfx("craft", 0.0)
+	return "Ein neuer Sockel ist gebohrt."
+
+
+## Breaks all gems out of an item (the gems are destroyed, the sockets stay).
+func clear_sockets(item_id: String, where: String) -> String:
+	var sp := Items.split_sockets(item_id)
+	var codes: Array = []
+	for c in sp[1]:
+		codes.append("_")
+	_replace_item(item_id, Items.with_sockets(str(sp[0]), codes), where)
+	return "Die Edelsteine zerbrechen. Die Sockel sind wieder frei."
+
+
+func socket_cost_text(item_id: String) -> String:
+	var n := Items.socket_codes(item_id).size()
+	return "%d Essenz, %d Gold" % [2 + 3 * n, 150 * (n + 1)]
+
+
+func _replace_item(old_id: String, new_id: String, where: String) -> void:
+	if where != "":
+		equip[where] = new_id
+	else:
+		inv[old_id] = int(inv.get(old_id, 0)) - 1
+		if int(inv[old_id]) <= 0:
+			inv.erase(old_id)
+		inv[new_id] = int(inv.get(new_id, 0)) + 1
 
 
 func max_hp() -> float:
@@ -319,7 +404,11 @@ var weather_bow := 1.0
 
 
 func move_speed() -> float:
-	return (78.0 + gear_stat("speed")) * weather_speed * (1.08 if buffs.has("m_jaeger") else 1.0)
+	return (78.0 + gear_stat("speed")) * weather_speed * (1.08 if buffs.has("m_jaeger") else 1.0) * mount_mult
+
+
+## Speed factor while riding (set by the player).
+var mount_mult := 1.0
 
 
 func meal_dmg() -> float:
@@ -569,7 +658,7 @@ func salvage_all_junk() -> String:
 func sellables() -> Array:
 	var out := []
 	for k in inv:
-		if int(inv[k]) > 0 and (Items.is_gear(k) or k in ["holz", "erz", "felle", "kraeuter", "pilze", "essenz"]):
+		if int(inv[k]) > 0 and (Items.is_gear(k) or Items.is_gem(str(k)) or k in ["holz", "erz", "felle", "kraeuter", "pilze", "essenz"]):
 			out.append(k)
 	return out
 
@@ -605,7 +694,7 @@ func train(s: String, amount: float) -> void:
 func add_item(id: String, n: int, announce := true) -> void:
 	inv[id] = int(inv.get(id, 0)) + n
 	if announce:
-		toast.emit("+%d %s" % [n, ITEM_NAMES.get(id, id)], Color("f0e0a0"))
+		toast.emit("+%d %s" % [n, Items.item_name(id)], Color("f0e0a0") if not Items.is_gem(id) else Color("c0e8ff"))
 
 
 func has_cost(cost: Dictionary) -> bool:
@@ -615,7 +704,22 @@ func has_cost(cost: Dictionary) -> bool:
 	return true
 
 
+const CRAFT_FAILS := ["Dir fehlen", "Diesen Zauber", "Deine Fähigkeit", "Die Runen verblassen", "Der Stein zerspringt", "Angebrannt",
+	"Misslungen", "Der Trank misslingt", "Deine Klinge ist", "Das Metall bricht"]
+
+
 func craft(id: String) -> String:
+	var r := _craft(id)
+	for f in CRAFT_FAILS:
+		if r.begins_with(f):
+			return r
+	Chronik.count("crafts")
+	if r.begins_with("Lecker"):
+		Chronik.count("meals")
+	return r
+
+
+func _craft(id: String) -> String:
 	var r: Dictionary = {}
 	for rec in recipes:
 		if rec["id"] == id:
@@ -644,6 +748,11 @@ func craft(id: String) -> String:
 		var na := 3 + int(h / 15.0)
 		inv[id] = int(inv.get(id, 0)) + na
 		return "Du fertigst %d %s." % [na, ARROWS[id][0]]
+	if Items.is_gem(id):
+		if randf() < clampf(0.75 + (h - need) * 0.02, 0.5, 0.99):
+			inv[id] = int(inv.get(id, 0)) + 1
+			return "Geschliffen: %s!" % Items.gem_name(id)
+		return "Der Stein zerspringt beim Schleifen."
 	if id == "angel":
 		inv["angel"] = int(inv.get("angel", 0)) + 1
 		return "Du baust eine Angel. Stell dich ans Wasser und drück Aktion."

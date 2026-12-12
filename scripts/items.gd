@@ -110,8 +110,140 @@ const LEGENDARIES := {
 	"ring_der_ersten_flamme": {"name": "Ring der ersten Flamme", "base": "", "slot": "ring", "stats": {"atk": 1.0, "bow": 1.0, "spell": 1.0, "hp": 1.5}, "extra": {"crit": 0.08}},
 }
 
-const RARITY_COLORS := [Color("e8e8e8"), Color("70a8ff"), Color("ffd860"), Color("ff9a3a"), Color("ff4a5a")]
-const RARITY_NAMES := ["Gewöhnlich", "Magisch", "Selten", "Einzigartig", "Legendär"]
+const RARITY_COLORS := [Color("e8e8e8"), Color("70a8ff"), Color("ffd860"), Color("ff9a3a"), Color("ff4a5a"), Color("40e090")]
+const RARITY_NAMES := ["Gewöhnlich", "Magisch", "Selten", "Einzigartig", "Legendär", "Set"]
+
+## ------------------------------------------------------------------ gems & sockets
+## Gem ids: "gem:<type>:<grade>" (grade 1..3). In gear the socket part is ":s<codes>" with codes joined by "."
+## ("R3" = makelloser Rubin, "_" = empty socket).
+const GEMS := {
+	"rubin": {"name": "Rubin", "code": "R", "col": Color("e04050"), "stats": {"atk": 3.0, "bow": 3.0}},
+	"saphir": {"name": "Saphir", "code": "S", "col": Color("4080ff"), "stats": {"spell": 3.0, "mana": 8.0}},
+	"smaragd": {"name": "Smaragd", "code": "E", "col": Color("40d070"), "stats": {"hp": 12.0}},
+	"topas": {"name": "Topas", "code": "T", "col": Color("ffc040"), "stats": {"crit": 0.02}},
+	"onyx": {"name": "Onyx", "code": "O", "col": Color("6a5a7a"), "stats": {"def": 3.0}},
+	"diamant": {"name": "Diamant", "code": "D", "col": Color("e8f4ff"), "stats": {"atk": 1.5, "bow": 1.5, "spell": 1.5, "hp": 5.0, "def": 1.5}},
+}
+const GEM_GRADES := ["", "Roher", "Geschliffener", "Makelloser"]
+const GEM_MULT := [0.0, 1.0, 2.2, 4.0]
+
+
+static func is_gem(id: String) -> bool:
+	return id.begins_with("gem:")
+
+
+static func gem_type_of_code(c: String) -> String:
+	for g in GEMS:
+		if GEMS[g]["code"] == c:
+			return g
+	return ""
+
+
+static func gem_name(id: String) -> String:
+	var p := id.split(":")
+	if p.size() < 3 or not GEMS.has(p[1]):
+		return id
+	return "%s %s" % [GEM_GRADES[clampi(int(p[2]), 1, 3)], GEMS[p[1]]["name"]]
+
+
+static func gem_stats(id: String) -> Dictionary:
+	var p := id.split(":")
+	if p.size() < 3 or not GEMS.has(p[1]):
+		return {}
+	var m: float = GEM_MULT[clampi(int(p[2]), 1, 3)]
+	var out := {}
+	for k in GEMS[p[1]]["stats"]:
+		out[k] = float(GEMS[p[1]]["stats"][k]) * m
+	return out
+
+
+static func roll_gem(level: int) -> String:
+	var keys := ["rubin", "saphir", "smaragd", "topas", "onyx", "rubin", "saphir", "smaragd", "onyx"]
+	var t: String = "diamant" if randf() < 0.06 else keys[randi() % keys.size()]
+	var g := 1
+	if randf() < 0.1 + level * 0.012:
+		g = 2
+	if randf() < 0.01 + level * 0.004:
+		g = 3
+	return "gem:%s:%d" % [t, g]
+
+
+## Splits a gear id into the id without sockets and the socket codes.
+static func split_sockets(id: String) -> Array:
+	var parts := id.split(":")
+	var codes: PackedStringArray = PackedStringArray()
+	var rest := []
+	for i in parts.size():
+		if i > 0 and parts[i].begins_with("s") and (parts[i].length() == 1 or parts[i].substr(1, 1) in ["_", "R", "S", "E", "T", "O", "D"]):
+			codes = parts[i].substr(1).split(".") if parts[i].length() > 1 else PackedStringArray()
+		else:
+			rest.append(parts[i])
+	return [":".join(rest), codes]
+
+
+static func with_sockets(base_id: String, codes: Array) -> String:
+	if codes.is_empty():
+		return base_id
+	return base_id + ":s" + ".".join(codes)
+
+
+static func socket_codes(id: String) -> Array:
+	return Array(split_sockets(id)[1])
+
+
+static func max_sockets(id: String) -> int:
+	var d := def(id)
+	if d.is_empty() or d.get("slot", "") in ["ring", "amulett"]:
+		return 1
+	return 3 if int(d.get("rarity", 0)) >= 4 else 2
+
+
+## ------------------------------------------------------------------ set gear
+## Ids "set:<set>:<slot>:<level>". Bonuses for 2 and 4 worn pieces.
+const SETS := {
+	"wolfsrudel": {"name": "Wolfsrudel des Nordens", "slots": ["helm", "ruestung", "handschuhe", "stiefel"],
+		"bases": {"helm": "visierhelm", "ruestung": "schuppenpanzer", "handschuhe": "panzerhandschuhe", "stiefel": "panzerstiefel"},
+		"names": {"helm": "Wolfshelm", "ruestung": "Wolfspelzpanzer", "handschuhe": "Wolfsklauen", "stiefel": "Wolfsläufer"},
+		"bonus2": {"atk": 8.0}, "bonus4": {"crit": 0.1, "speed": 8.0}, "text2": "Angriff +8", "text4": "Krit +10 %, Tempo +8"},
+	"sternenwandler": {"name": "Gewänder des Sternenwanderers", "slots": ["helm", "ruestung", "amulett", "ring"],
+		"bases": {"helm": "kapuze", "ruestung": "robe", "amulett": "amulett", "ring": "ring"},
+		"names": {"helm": "Sternenkapuze", "ruestung": "Sternenrobe", "amulett": "Sternenamulett", "ring": "Sternenring"},
+		"bonus2": {"spell": 10.0, "mana": 30.0}, "bonus4": {"spell": 20.0, "regen": 3.0}, "text2": "Magie +10, Mana +30", "text4": "Magie +20, Manaregen +3"},
+	"falkenauge": {"name": "Rüstung des Falkenauges", "slots": ["umhang", "handschuhe", "stiefel", "bogen"],
+		"bases": {"umhang": "umhang", "handschuhe": "lederhandschuhe", "stiefel": "lederstiefel", "bogen": "kompositbogen"},
+		"names": {"umhang": "Falkenumhang", "handschuhe": "Falkenhandschuhe", "stiefel": "Falkenstiefel", "bogen": "Falkenbogen"},
+		"bonus2": {"bow": 8.0}, "bonus4": {"crit": 0.08, "speed": 10.0}, "text2": "Bogen +8", "text4": "Krit +8 %, Tempo +10"},
+	"bollwerk": {"name": "Bollwerk von Eisenwacht", "slots": ["helm", "ruestung", "schild", "stiefel"],
+		"bases": {"helm": "eisenhelm", "ruestung": "plattenruestung", "schild": "turmschild", "stiefel": "panzerstiefel"},
+		"names": {"helm": "Bollwerkhelm", "ruestung": "Bollwerkpanzer", "schild": "Bollwerkschild", "stiefel": "Bollwerkstiefel"},
+		"bonus2": {"def": 15.0, "hp": 40.0}, "bonus4": {"block": 0.1, "hp": 80.0}, "text2": "Rüstung +15, Leben +40", "text4": "Block +10 %, Leben +80"},
+}
+
+
+static func roll_set(level: int) -> String:
+	var sk := SETS.keys()
+	var s: String = sk[randi() % sk.size()]
+	var slots: Array = SETS[s]["slots"]
+	return "set:%s:%s:%d" % [s, slots[randi() % slots.size()], clampi(level, 1, 40)]
+
+
+static func _set_item(id: String) -> Dictionary:
+	var p := id.split(":")
+	if p.size() < 4 or not SETS.has(p[1]) or not SETS[p[1]]["bases"].has(p[2]):
+		return {}
+	var S: Dictionary = SETS[p[1]]
+	var lvl := clampi(int(p[3]), 1, 40)
+	var tier := clampi(tier_for_level(lvl) + 1, 0, TIERS.size() - 1)
+	var d: Dictionary = def("%s:%d" % [S["bases"][p[2]], tier]).duplicate()
+	for k in ["atk", "bow", "def", "hp", "mana", "spell"]:
+		if d.has(k):
+			d[k] = roundf(float(d[k]) * 1.35 + 1.0)
+	d["name"] = S["names"][p[2]]
+	d["rarity"] = 5
+	d["set"] = p[1]
+	d["level"] = lvl
+	d["price"] = 800 + 150 * lvl
+	return d
 
 static var _cache := {}
 
@@ -120,9 +252,33 @@ static func def(id: String) -> Dictionary:
 	if _cache.has(id):
 		return _cache[id]
 	var d := {}
+	var sp: Array = split_sockets(id) if id.contains(":s") and not id.begins_with("gem:") else [id, PackedStringArray()]
+	if str(sp[0]) != id:
+		var codes: PackedStringArray = sp[1]
+		var bd := def(str(sp[0]))
+		if bd.is_empty():
+			_cache[id] = {}
+			return {}
+		d = bd.duplicate()
+		d["sockets"] = codes.size()
+		var gems := []
+		for c in codes:
+			if c == "_" or c.length() < 2:
+				continue
+			var gid := "gem:%s:%s" % [gem_type_of_code(c.substr(0, 1)), c.substr(1)]
+			gems.append(gid)
+			var gs := gem_stats(gid)
+			for k in gs:
+				d[k] = float(d.get(k, 0.0)) + gs[k]
+		d["gems"] = gems
+		d["price"] = int(d.get("price", 0)) + 40 * codes.size()
+		_cache[id] = d
+		return d
 	if UNIQUES.has(id):
 		d = UNIQUES[id].duplicate()
 		d["rarity"] = 3
+	elif id.begins_with("set:"):
+		d = _set_item(id)
 	elif id.begins_with("leg:"):
 		d = _legendary(id)
 	else:
@@ -217,7 +373,7 @@ static func roll_legendary(level: int, chance: float) -> String:
 	if randf() >= chance:
 		return ""
 	var keys := LEGENDARIES.keys()
-	return "leg:%s:%d" % [keys[randi() % keys.size()], clampi(level, 1, 40)]
+	return "leg:%s:%d:s_._" % [keys[randi() % keys.size()], clampi(level, 1, 40)]
 
 
 ## Stat range of a crafted item: {stat: [min, max]}
@@ -287,6 +443,9 @@ static func roll_loot(level: int, elite := false) -> String:
 	var id := base + ":" + str(tier)
 	if not affs.is_empty():
 		id += ":" + "+".join(affs)
+	var rs := randf()
+	if tier >= 1 and rs < (0.3 if elite else 0.14):
+		id = with_sockets(id, ["_", "_"] if rs < (0.1 if elite else 0.03) and slot not in ["ring", "amulett"] else ["_"])
 	return id
 
 
@@ -306,13 +465,13 @@ static func shop_stock(shop_id: String, regions_open: int) -> Array:
 ## What each merchant sells.
 const SHOPS := {
 	"smith": ["dolch", "saebel", "langschwert", "streitkolben", "kriegsaxt", "jagdbogen", "langbogen", "kettenhemd", "eisenhelm", "rundschild", "eisenschild", "panzerhandschuhe", "panzerstiefel"],
-	"merchant": ["trank", "pfeile", "robe", "kapuze", "lederwams", "nietenleder", "lederkappe", "lederhandschuhe", "lederstiefel", "umhang", "amulett", "ring", "holzschild", "kampfstab", "ring_mana", "manatrank", "fackel", "angel"],
+	"merchant": ["trank", "pfeile", "robe", "kapuze", "lederwams", "nietenleder", "lederkappe", "lederhandschuhe", "lederstiefel", "umhang", "amulett", "ring", "holzschild", "kampfstab", "ring_mana", "manatrank", "fackel", "angel", "zuegel"],
 	# Eisenwacht (north, ice): steel + mithril
 	"hild": ["trank", "pfeile", "langschwert:1", "zweihaender:1", "kriegsaxt:2", "armbrust:1", "schuppenpanzer:1", "plattenruestung:1", "visierhelm:2", "turmschild:1", "panzerhandschuhe:2", "umhang:2:baer", "ring:2:wolf"],
 	# Sandhafen (desert): magic & exotic
 	"omarin": ["trank", "pfeile", "zauberstab:1", "zauberstab:2", "kampfstab:2", "robe:2", "kapuze:2:eule", "amulett:2:flamme", "ring:2:eule", "saebel:2:fuchs", "kompositbogen:2", "lederstiefel:2:wind"],
 	# Tannfurt (forest): bows & leather
-	"elva": ["trank", "pfeile", "jagdbogen:1", "langbogen:2", "kompositbogen:2:falke", "nietenleder:2", "lederkappe:2", "lederhandschuhe:2:fuchs", "lederstiefel:2", "umhang:2:wind", "dolch:2:fuchs"],
+	"elva": ["trank", "pfeile", "zuegel", "jagdbogen:1", "langbogen:2", "kompositbogen:2:falke", "nietenleder:2", "lederkappe:2", "lederhandschuhe:2:fuchs", "lederstiefel:2", "umhang:2:wind", "dolch:2:fuchs"],
 	# Westmark (far west): high-end
 	"reinhold": ["trank", "pfeile", "langschwert:3", "zweihaender:3", "armbrust:3", "plattenruestung:3", "visierhelm:3", "turmschild:3", "panzerstiefel:3", "amulett:3:eule", "ring:3:baer", "streitkolben:4:wolf"],
 }
@@ -320,7 +479,7 @@ const SHOPS := {
 const GOODS := {"essenz": 40, "trank": 25, "pfeile": 15, "holz": 5, "erz": 15, "felle": 10, "kraeuter": 8, "pilze": 12,
 	"eisenpfeile": 3, "feuerpfeile": 4, "frostpfeile": 5, "giftpfeile": 4, "frostkristall": 20, "sonnenstaub": 25, "giftdruese": 15, "rissglas": 60, "spinnenseide": 18, "golemkern": 30, "chitin": 28,
 	"trank_klein": 10, "manatrank": 30, "kraft": 45, "schutz": 45, "fackel": 6,
-	"angel": 30, "forelle": 6, "aal": 10, "eisfisch": 14, "goldkarpfen": 20, "schattenfisch": 30, "riesenhecht": 80,
+	"zuegel": 1200, "angel": 30, "forelle": 6, "aal": 10, "eisfisch": 14, "goldkarpfen": 20, "schattenfisch": 30, "riesenhecht": 80,
 	"bratfisch": 15, "aaleintopf": 30, "eissuppe": 40, "karpfen_gewuerzt": 55, "schattenmahl": 70, "festmahl": 150}
 
 ## Legacy loot tiers (still used by a few hand-placed chests).
@@ -332,6 +491,8 @@ const LOOT := [
 
 
 static func item_name(id: String) -> String:
+	if is_gem(id):
+		return gem_name(id)
 	var d := def(id)
 	if not d.is_empty():
 		return d["name"]
@@ -339,6 +500,9 @@ static func item_name(id: String) -> String:
 
 
 static func price(id: String) -> int:
+	if is_gem(id):
+		var p := id.split(":")
+		return 30 * int(pow(3, clampi(int(p[2]) if p.size() > 2 else 1, 1, 3) - 1)) * (3 if id.contains("diamant") else 1)
 	var d := def(id)
 	if not d.is_empty():
 		return int(d["price"])
@@ -370,6 +534,15 @@ static func describe(id: String) -> String:
 		parts.append("Manaregen +%.1f" % d["regen"])
 	if d.get("speed", 0):
 		parts.append("Tempo %+d" % d["speed"])
+	if int(d.get("sockets", 0)) > 0:
+		var gn := []
+		for g in d.get("gems", []):
+			gn.append(gem_name(g))
+		var empty := int(d["sockets"]) - gn.size()
+		parts.append("Sockel %d%s" % [int(d["sockets"]), (": " + ", ".join(gn)) if not gn.is_empty() else ""] + (" (%d frei)" % empty if empty > 0 and not gn.is_empty() else ""))
+	if d.has("set"):
+		var sd: Dictionary = SETS[d["set"]]
+		parts.append("Set: %s (2: %s · 4: %s)" % [sd["name"], sd["text2"], sd["text4"]])
 	if d.has("proc"):
 		parts.append("%d%% %s bei Treffer" % [roundi(float(d.get("chance", AFFIXES.get(_proc_affix(str(d["proc"])), {}).get("chance", 0.3))) * 100.0), Game.SPELLS[d["proc"]]["name"]])
 	return ", ".join(parts)

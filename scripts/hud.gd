@@ -48,6 +48,7 @@ func _layout() -> void:
 		{"id": "interact", "label": "Aktion", "pos": Vector2(W - 90, H - 84), "r": 17.0, "col": Color("a8802a")},
 		{"id": "potion", "label": "Trank", "pos": Vector2(W - 92, 46), "r": 12.0, "col": Color("a03048")},
 		{"id": "menu", "label": "Menü", "pos": Vector2(W - 92, 17), "r": 12.0, "col": Color("4a4a5a")},
+		{"id": "mount", "label": "Reiten", "pos": Vector2(W - 92, 75), "r": 11.0, "col": Color("5a6a8a")},
 		{"id": "swap_arrow", "label": "Pfeil", "pos": Vector2(W - 132, H - 22), "r": 10.0, "col": Color("3a6a3a")},
 		{"id": "special", "label": "Spezial", "pos": Vector2(W - 148, H - 64), "r": 15.0, "col": Color("b08020")},
 		{"id": "swap_special", "label": "", "pos": Vector2(W - 168, H - 90), "r": 9.0, "col": Color("806020")},
@@ -118,6 +119,8 @@ func _input(event: InputEvent) -> void:
 			if menu != null:
 				return
 			for b in buttons:
+				if not _btn_on(b):
+					continue
 				if pos.distance_to(b["pos"]) < b["r"] + 7.0:
 					held[event.index] = b["id"]
 					_press(b["id"])
@@ -166,6 +169,8 @@ func _on_key(k: int) -> void:
 			_press("interact")
 		KEY_Q:
 			_press("potion")
+		KEY_T:
+			_press("mount")
 		KEY_R:
 			_press("swap_arrow")
 		KEY_I:
@@ -190,6 +195,8 @@ func _press(id: String) -> void:
 			main.do_interact()
 		"potion":
 			main.do_potion()
+		"mount":
+			main.toggle_mount()
 		"menu":
 			open_menu("char")
 		"special":
@@ -366,6 +373,8 @@ func _draw_minimap() -> void:
 			continue
 		if e is Npc:
 			draw_circle(d, 1.6, Color("ffe060"))
+		elif e is Companion:
+			draw_circle(d, 1.4, Color("60ff80"))
 		elif e is Enemy or e is Boss or e is Witch:
 			draw_circle(d, 1.3 if not (e is Boss or e is Witch) else 2.4, Color("ff4040"))
 	var c := r.get_center()
@@ -401,6 +410,8 @@ func _draw_controls(s: Vector2) -> void:
 	draw_circle(o + joy_vec * 30.0, 12.0, Color(1, 1, 1, alpha + 0.2))
 	draw_arc(o + joy_vec * 30.0, 12.0, 0, TAU, 32, Color(1, 1, 1, alpha + 0.3), 1.0, true)
 	for b in buttons:
+		if not _btn_on(b):
+			continue
 		var pressed: bool = b["id"] in held.values()
 		var c: Color = b["col"]
 		var r: float = b["r"] * (0.92 if pressed else 1.0)
@@ -433,9 +444,19 @@ func _draw_controls(s: Vector2) -> void:
 		_text_f(Game.ARROWS[am][0], sbn["pos"] + Vector2(0, -sbn["r"] - 3), 6, Color("c8f0a8"), true)
 
 
+func _btn_on(b: Dictionary) -> bool:
+	if b["id"] == "mount":
+		return int(Game.inv.get("zuegel", 0)) > 0
+	return true
+
+
 func _icon(id: String, p: Vector2, s: float) -> void:
 	var w := Color(1, 1, 1, 0.95)
 	match id:
+		"mount":
+			draw_arc(p + Vector2(0, s * 0.1), s * 0.8, PI * 0.95, TAU + PI * 0.05, 16, w, s * 0.35, true)
+			if main.player and main.player.mounted:
+				draw_circle(p + Vector2(0, s * 0.3), s * 0.3, Color("a0ffa0"))
 		"special":
 			draw_colored_polygon(PackedVector2Array([p + Vector2(0, -s), p + Vector2(s * 0.3, -s * 0.3), p + Vector2(s, 0), p + Vector2(s * 0.3, s * 0.3),
 				p + Vector2(0, s), p + Vector2(-s * 0.3, s * 0.3), p + Vector2(-s, 0), p + Vector2(-s * 0.3, -s * 0.3)]), Color("ffe080"))
@@ -578,19 +599,22 @@ func _build_menu() -> void:
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 3)
 	root.add_child(tabs)
-	var ttl := Ui.label("VALDRITH", 11, Ui.GOLD, true)
-	ttl.custom_minimum_size = Vector2(62, 0)
-	tabs.add_child(ttl)
-	var tab_list := [["char", "Charakter"], ["gear", "Inventar"], ["craft", "Herstellen"], ["quest", "Aufträge"], ["rep", "Ruf"], ["map", "Karte"], ["options", "Optionen"]]
+	var tab_list := [["char", "Charakter"], ["gear", "Inventar"], ["craft", "Herstellen"], ["quest", "Aufträge"], ["rep", "Ruf"], ["chronik", "Chronik"], ["map", "Karte"], ["options", "Optionen"]]
 	if menu_shop != "":
 		tab_list.append(["shop", "Handel"])
 	if menu_at_stone:
 		tab_list.append(["travel", "Reisen"])
+	if tab_list.size() <= 7:
+		var ttl := Ui.label("VALDRITH", 11, Ui.GOLD, true)
+		ttl.custom_minimum_size = Vector2(62, 0)
+		tabs.add_child(ttl)
 	for tdef in tab_list:
 		var tb := _button(tdef[1], func():
 			menu_tab = tdef[0]
 			menu_msg = ""
 			_build_menu())
+		if tab_list.size() > 7:
+			tb.add_theme_font_size_override("font_size", 8)
 		if menu_tab == tdef[0]:
 			tb.add_theme_stylebox_override("normal", Ui.box(Color(0.26, 0.21, 0.13, 1.0), Ui.GOLD, 1, 3, 3))
 			tb.add_theme_color_override("font_color", Ui.GOLD)
@@ -625,6 +649,8 @@ func _build_menu() -> void:
 			_tab_quest(body)
 		"rep":
 			_tab_rep(body)
+		"chronik":
+			_tab_chronik(body)
 		"options":
 			_tab_options(body)
 		"travel":
@@ -703,6 +729,8 @@ func _tab_char(body: Control) -> void:
 		row.add_child(vl)
 		left.add_child(row)
 	var right := _column(body, "Werte", true, 170)
+	if Chronik.title() != "":
+		right.add_child(Ui.label("„%s“" % Chronik.title(), 10, Ui.GOLD))
 	var stats := [
 		["Lebenspunkte", "%d" % roundi(Game.max_hp())],
 		["Mana", "%d" % roundi(Game.max_mana())],
@@ -742,7 +770,7 @@ var _preview_yaw := 0.4
 func _preview_view() -> Control:
 	var svc := SubViewportContainer.new()
 	svc.stretch = true
-	svc.custom_minimum_size = Vector2(88, 112)
+	svc.custom_minimum_size = Vector2(80, 108)
 	svc.process_mode = Node.PROCESS_MODE_ALWAYS
 	var sv := SubViewport.new()
 	sv.own_world_3d = true
@@ -760,9 +788,9 @@ func _preview_view() -> Control:
 		(px["ap"] as Node).process_mode = Node.PROCESS_MODE_ALWAYS
 	var cam := Camera3D.new()
 	cam.fov = 30.0
-	cam.position = Vector3(0, 1.25, 4.6)
+	cam.position = Vector3(0, 1.3, 5.6)
 	root3.add_child(cam)
-	cam.look_at(Vector3(0, 0.95, 0))
+	cam.rotation.x = -atan2(1.3 - 1.0, 5.6)
 	var key := DirectionalLight3D.new()
 	key.rotation = Vector3(-0.6, 0.5, 0)
 	key.light_energy = 1.3
@@ -873,8 +901,99 @@ func _tab_options(body: Control) -> void:
 	right.add_child(Ui.label("Steuerung (PC)", 9, Ui.GOLD))
 	for line in ["WASD / Pfeile: Laufen", "J / Leertaste: Schwert", "K: Bogen · R: Pfeilart", "L: Zauber · F: Zauber wechseln",
 			"I: Spezialattacke · O: Spezial wechseln",
-			"E: Aktion · Q: Heiltrank", "Tab / M / Esc: Menü"]:
+			"E: Aktion (auch Zähmen) · Q: Heiltrank", "T: Reiten · Tab / M / Esc: Menü"]:
 		right.add_child(Ui.label(line, 8, Ui.TEXT))
+
+
+func _tab_chronik(body: Control) -> void:
+	# achievements
+	var left := _column(body, "Erfolge (%d/%d)" % [Game.flags.get("ach", {}).size(), Chronik.ACH.size()])
+	for a in Chronik.ACH:
+		var ok := Chronik.done(a[0])
+		var head := HBoxContainer.new()
+		var nl := Ui.label(("✓ " if ok else "") + str(a[1]), 9, Color("ffd060") if ok else Ui.TEXT)
+		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head.add_child(nl)
+		var goal := int(a[4])
+		head.add_child(Ui.label("%d / %d" % [mini(Chronik.progress(a), goal), goal] if not ok else "erreicht", 7, Ui.TEXT_DIM))
+		left.add_child(head)
+		var dl := Ui.label(str(a[2]) + ((" Titel: „%s“." % a[5]) if str(a[5]) != "" else "") + ((" +%d Gold." % a[6]) if int(a[6]) > 0 else ""), 7, Ui.TEXT_DIM)
+		dl.autowrap_mode = TextServer.AUTOWRAP_WORD
+		left.add_child(dl)
+	# bestiary
+	var mid := _column(body, "Bestiarium (%d/16)" % Game.flags.get("best", {}).size())
+	var any := false
+	for k in Chronik.LORE:
+		var n := Chronik.kills_of(k)
+		if n <= 0 and not Game.flags.get("best", {}).has(k):
+			continue
+		any = true
+		var tier := Chronik.lore_tier(k)
+		var nm: String = Chronik.kind_name(k)
+		var head2 := HBoxContainer.new()
+		var nl2 := Ui.label(nm, 9, Ui.TEXT)
+		nl2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head2.add_child(nl2)
+		head2.add_child(Ui.label("%d besiegt%s" % [n, (" · Wissen %d" % tier) if tier > 0 else ""], 7, Color("c0d0ff") if tier > 0 else Ui.TEXT_DIM))
+		mid.add_child(head2)
+		var txt: String = Chronik.LORE[k]
+		if tier >= 1 and Enemy.TYPES.has(k):
+			txt += " Leben %d, Schaden %d (Grundwerte)." % [roundi(float(Enemy.TYPES[k]["hp"])), roundi(float(Enemy.TYPES[k]["dmg"]))]
+		if tier >= 1 and Enemy.MATERIAL.has(k):
+			txt += " Beute: %s." % Game.ITEM_NAMES.get(Enemy.MATERIAL[k][0], Enemy.MATERIAL[k][0])
+		if tier > 0:
+			txt += " Dein Schaden gegen sie: +%d %%." % (tier * 3)
+		elif n > 0:
+			txt += " (Ab 10 Siegen mehr Wissen.)"
+		var dl2 := Ui.label(txt, 7, Ui.TEXT_DIM)
+		dl2.autowrap_mode = TextServer.AUTOWRAP_WORD
+		mid.add_child(dl2)
+	var bb: Dictionary = Game.flags.get("best_boss", {})
+	if not bb.is_empty():
+		mid.add_child(Ui.label("Bezwungene Bosse", 9, Ui.GOLD))
+		for bn in bb:
+			mid.add_child(Ui.label("%s  ×%d" % [bn, int(bb[bn])], 7, Color("ff9a9a")))
+	if not any:
+		mid.add_child(Ui.label("Noch keine Monster besiegt.", 8, Ui.TEXT_DIM))
+	# titles + companion + mount
+	var right := _column(body, "Titel & Begleiter", true, 130)
+	var cur := Chronik.title()
+	right.add_child(Ui.label("Titel: " + (cur if cur != "" else "keiner"), 9, Ui.GOLD))
+	var tl := Chronik.titles()
+	if tl.is_empty():
+		right.add_child(Ui.label("Erfolge schalten Titel frei.", 7, Ui.TEXT_DIM))
+	for t in tl:
+		var tt: String = t
+		var b := _button(("● " if tt == cur else "") + tt, func():
+			Game.flags["title"] = "" if Chronik.title() == tt else tt
+			Game.play_sfx("select", 0.0)
+			_build_menu())
+		b.add_theme_font_size_override("font_size", 8)
+		right.add_child(b)
+	right.add_child(Control.new())
+	right.add_child(Ui.label("Begleiter · Tierkunde %.1f" % Game.skills["tierkunde"], 9, Ui.GOLD))
+	var pd: Dictionary = Game.flags.get("pet", {})
+	if pd.is_empty():
+		var hl := Ui.label("Schwäche ein Tier (Wolf, Kröte, Fledermaus, Spinne, Skorpion, Bär) unter 50 % Leben und drücke daneben Aktion, um es zu zähmen.", 7, Ui.TEXT_DIM)
+		hl.autowrap_mode = TextServer.AUTOWRAP_WORD
+		right.add_child(hl)
+	else:
+		right.add_child(Ui.label("%s – %s, Stufe %d" % [pd["name"], Enemy.TYPES[str(pd["kind"])]["name"], Companion.pet_level()], 8, Color("a0ffa0")))
+		if main.pet and is_instance_valid(main.pet):
+			right.add_child(Ui.label("Leben %d / %d · Biss %d" % [roundi(main.pet.hp), roundi(main.pet.max_hp), roundi(float(main.pet.cfg["dmg"]))], 7, Ui.TEXT_DIM))
+		else:
+			right.add_child(Ui.label("Ruht sich aus …", 7, Ui.TEXT_DIM))
+		right.add_child(_button("Freilassen", func():
+			main.release_pet()
+			menu_msg = "Dein Begleiter kehrt in die Wildnis zurück."
+			_build_menu()))
+	right.add_child(Ui.label("Reittier", 9, Ui.GOLD))
+	if int(Game.inv.get("zuegel", 0)) > 0:
+		right.add_child(Ui.label("Reitwolf: Tempo ×%.2f. Taste T oder Knopf „Reiten“." % (1.65 + Game.skills["tierkunde"] / 400.0), 7, Ui.TEXT_DIM))
+	else:
+		var ml := Ui.label("Reitwolf-Zügel gibt es bei Krämern und in Tannfurt (1200 Gold).", 7, Ui.TEXT_DIM)
+		ml.autowrap_mode = TextServer.AUTOWRAP_WORD
+		right.add_child(ml)
 
 
 func _tab_rep(body: Control) -> void:
@@ -905,7 +1024,7 @@ func _tab_rep(body: Control) -> void:
 		dl.autowrap_mode = TextServer.AUTOWRAP_WORD
 		left.add_child(dl)
 	var right := _column(body, "Belohnungen", true, 180)
-	right.add_child(Ui.label("Titel: " + Factions.title(), 9, Ui.GOLD))
+	right.add_child(Ui.label("Rang: " + Factions.title(), 9, Ui.GOLD))
 	right.add_child(Ui.label("Ab Rang „Geehrt“ verkauft jede Fraktion ein besonderes Stück.", 7, Ui.TEXT_DIM))
 	for f in Factions.ORDER:
 		var d2: Dictionary = Factions.DATA[f]
@@ -1130,7 +1249,7 @@ func _tab_gear(body: Control) -> void:
 			_build_menu())
 		grid_eq.add_child(sl)
 	# live 3D preview of the hero with the current gear
-	var pv := _card(body, "", 92, false)
+	var pv := _card(body, "", 84, false)
 	pv.add_child(_preview_view())
 	pv.add_child(Ui.label("Angriff %.0f" % Game.sword_damage(), 8, Ui.TEXT_DIM))
 	pv.add_child(Ui.label("Rüstung %d" % roundi(Game.defense()), 8, Ui.TEXT_DIM))
@@ -1152,8 +1271,13 @@ func _tab_gear(body: Control) -> void:
 			keys.append(k)
 	keys.sort_custom(func(x, y): return Items.def(x).get("rarity", 0) * 10 + Items.def(x).get("tier", 0) > Items.def(y).get("rarity", 0) * 10 + Items.def(y).get("tier", 0))
 	for k in ["trank", "trank_klein", "manatrank", "kraft", "schutz", "fackel", "pfeile", "eisenpfeile", "feuerpfeile", "frostpfeile", "giftpfeile", "holz", "erz", "felle", "kraeuter", "pilze",
-			"spinnenseide", "giftdruese", "frostkristall", "golemkern", "chitin", "sonnenstaub", "essenz", "rissglas", "schluessel"]:
+			"spinnenseide", "giftdruese", "frostkristall", "golemkern", "chitin", "sonnenstaub", "essenz", "rissglas", "schluessel",
+			"zuegel", "angel", "forelle", "aal", "eisfisch", "goldkarpfen", "schattenfisch", "riesenhecht",
+			"bratfisch", "aaleintopf", "eissuppe", "karpfen_gewuerzt", "schattenmahl", "festmahl"]:
 		if int(Game.inv.get(k, 0)) > 0:
+			keys.append(k)
+	for k in Game.inv:
+		if Items.is_gem(str(k)) and int(Game.inv[k]) > 0:
 			keys.append(k)
 	var shown := 0
 	for k in keys:
@@ -1176,11 +1300,11 @@ func _tab_gear(body: Control) -> void:
 		_build_menu())
 	bag.add_child(junk)
 	# details
-	var det := _card(body, "", 150, false)
+	var det := _card(body, "", 120, false)
 	if menu_sel == "" or (menu_sel_slot == "" and int(Game.inv.get(menu_sel, 0)) <= 0):
 		var h := Ui.label("Tippe auf einen Gegenstand, um ihn anzusehen, anzulegen oder zu zerlegen.", 8, Ui.TEXT_DIM)
 		h.autowrap_mode = TextServer.AUTOWRAP_WORD
-		h.custom_minimum_size = Vector2(140, 0)
+		h.custom_minimum_size = Vector2(112, 0)
 		det.add_child(h)
 		return
 	var id2 := menu_sel
@@ -1188,16 +1312,25 @@ func _tab_gear(body: Control) -> void:
 	var nmcol: Color = Items.rarity_color(id2) if is_gear else Ui.TEXT
 	var nl := Ui.label(Items.item_name(id2), 10, nmcol, false)
 	nl.autowrap_mode = TextServer.AUTOWRAP_WORD
-	nl.custom_minimum_size = Vector2(140, 0)
+	nl.custom_minimum_size = Vector2(112, 0)
 	det.add_child(nl)
 	if not is_gear:
 		var usable: bool = Game.USABLE.has(id2)
-		det.add_child(Ui.label("Verbrauchsgut" if usable else "Material", 8, Ui.TEXT_DIM))
+		det.add_child(Ui.label("Verbrauchsgut" if usable else ("Edelstein" if Items.is_gem(id2) else "Material"), 8, Ui.TEXT_DIM))
+		if Items.is_gem(id2):
+			var gs := Items.gem_stats(id2)
+			var gl := []
+			for k in gs:
+				gl.append(("%s +%d%%" % [k, roundi(gs[k] * 100)]) if k == "crit" else ("%s +%d" % [k, roundi(gs[k])]))
+			var gdl := Ui.label("Im Sockel: " + ", ".join(gl).replace("atk", "Angriff").replace("bow", "Bogen").replace("spell", "Magie").replace("mana", "Mana").replace("hp", "Leben").replace("def", "Rüstung").replace("crit", "Krit") + ". Drei gleiche lassen sich an der Werkbank zum nächsten Grad schleifen.", 8, Ui.TEXT)
+			gdl.autowrap_mode = TextServer.AUTOWRAP_WORD
+			gdl.custom_minimum_size = Vector2(112, 0)
+			det.add_child(gdl)
 		det.add_child(Ui.label("Anzahl: %d" % int(Game.inv.get(id2, 0)), 9))
 		if usable:
 			var ul := Ui.label(Game.USABLE[id2].replace("%%", "%"), 8, Ui.TEXT)
 			ul.autowrap_mode = TextServer.AUTOWRAP_WORD
-			ul.custom_minimum_size = Vector2(140, 0)
+			ul.custom_minimum_size = Vector2(112, 0)
 			det.add_child(ul)
 			det.add_child(_button("Benutzen", func():
 				menu_msg = Game.use_item(id2)
@@ -1232,8 +1365,54 @@ func _tab_gear(body: Control) -> void:
 	if menu_sel_slot == "" and cur != "":
 		var cl := Ui.label("Vergleich mit: " + Items.item_name(cur), 7, Ui.TEXT_DIM)
 		cl.autowrap_mode = TextServer.AUTOWRAP_WORD
-		cl.custom_minimum_size = Vector2(140, 0)
+		cl.custom_minimum_size = Vector2(112, 0)
 		det.add_child(cl)
+	if d.has("set"):
+		var S: Dictionary = Items.SETS[d["set"]]
+		var have := int(Game.set_counts().get(d["set"], 0))
+		var stl := Ui.label("%s (%d/4 angelegt)\n2 Teile: %s\n4 Teile: %s" % [S["name"], have, S["text2"], S["text4"]], 7, Items.RARITY_COLORS[5])
+		stl.autowrap_mode = TextServer.AUTOWRAP_WORD
+		stl.custom_minimum_size = Vector2(112, 0)
+		det.add_child(stl)
+	# sockets
+	var codes := Items.socket_codes(id2)
+	var where := menu_sel_slot
+	if codes.size() > 0 or Items.max_sockets(id2) > 0:
+		var srow := HBoxContainer.new()
+		srow.add_theme_constant_override("separation", 3)
+		srow.add_child(Ui.label("Sockel:", 8, Ui.TEXT_DIM))
+		for c in codes:
+			var cc: String = c
+			var lbl := Ui.label("◇" if cc == "_" else "◆", 10, Color(0.6, 0.6, 0.65) if cc == "_" else Items.GEMS[Items.gem_type_of_code(cc.substr(0, 1))]["col"])
+			srow.add_child(lbl)
+		if codes.is_empty():
+			srow.add_child(Ui.label("keine", 8, Ui.TEXT_DIM))
+		det.add_child(srow)
+		if codes.has("_"):
+			var gems := []
+			for k in Game.inv:
+				if Items.is_gem(str(k)) and int(Game.inv[k]) > 0:
+					gems.append(str(k))
+			gems.sort()
+			for gid in gems.slice(0, 4):
+				var gg: String = gid
+				var gb := _button("Einsetzen: " + Items.gem_name(gg), func():
+					menu_msg = Game.socket_gem(id2, gg, where)
+					menu_sel = "" if where == "" else str(Game.equip.get(where, ""))
+					_build_menu())
+				gb.add_theme_font_size_override("font_size", 8)
+				gb.clip_text = true
+				gb.custom_minimum_size = Vector2(100, 0)
+				det.add_child(gb)
+		if codes.size() < Items.max_sockets(id2):
+			var sbb := _button("Sockel bohren (%s)" % Game.socket_cost_text(id2), func():
+				menu_msg = Game.add_socket(id2, where)
+				menu_sel = "" if where == "" else str(Game.equip.get(where, ""))
+				_build_menu())
+			sbb.add_theme_font_size_override("font_size", 8)
+			sbb.clip_text = true
+			sbb.custom_minimum_size = Vector2(100, 0)
+			det.add_child(sbb)
 	det.add_child(Ui.label("Wert: %d Gold" % Game.sell_price(id2), 8, Color("ffd860")))
 	var sp2 := Control.new()
 	sp2.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1343,12 +1522,12 @@ func _tab_craft(body: Control) -> void:
 	if craft_sel == "" or not Items.is_gear(craft_sel):
 		var hl := Ui.label("Tippe auf ein Symbol, um die Werte zu sehen und mit deiner Ausrüstung zu vergleichen.", 8, Ui.TEXT_DIM)
 		hl.autowrap_mode = TextServer.AUTOWRAP_WORD
-		hl.custom_minimum_size = Vector2(140, 0)
+		hl.custom_minimum_size = Vector2(112, 0)
 		det.add_child(hl)
 		return
 	var nl := Ui.label(Items.item_name(craft_sel), 10, Items.rarity_color(craft_sel))
 	nl.autowrap_mode = TextServer.AUTOWRAP_WORD
-	nl.custom_minimum_size = Vector2(140, 0)
+	nl.custom_minimum_size = Vector2(112, 0)
 	det.add_child(nl)
 	var rng := Items.craft_range(craft_sel)
 	var rnames := {"atk": "Angriff", "bow": "Bogen", "spell": "Magie", "def": "Rüstung", "hp": "Leben", "mana": "Mana"}
@@ -1370,7 +1549,7 @@ func _tab_shop(body: Control) -> void:
 			_build_menu())
 		b.custom_minimum_size = Vector2(46, 0)
 		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		b.disabled = int(Game.inv["gold"]) < p
+		b.disabled = int(Game.inv["gold"]) < p or (iid == "zuegel" and int(Game.inv.get("zuegel", 0)) > 0)
 		row.add_child(b)
 		left.add_child(row)
 	var right := _column(body, "Verkaufen")

@@ -68,6 +68,15 @@ func _draw() -> void:
 	for e in main.entities.get_children():
 		if not (e is Entity) or e.is_queued_for_deletion():
 			continue
+		if e is Companion:
+			var spc := view.to_screen(e.position, 1.25 * e.draw_scale)
+			var nmc: String = e.pet_name
+			var wc := font.get_string_size(nmc, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x
+			draw_string_outline(font, spc + Vector2(-wc / 2, -3), nmc, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, 2, Color(0, 0, 0, 0.8))
+			draw_string(font, spc + Vector2(-wc / 2, -3), nmc, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color("a0ffa0"))
+			draw_rect(Rect2(spc.x - 9, spc.y, 18, 3), Color(0, 0, 0, 0.65))
+			draw_rect(Rect2(spc.x - 8.5, spc.y + 0.5, 17.0 * clampf(e.hp / e.max_hp, 0.0, 1.0), 2), Color("60e070"))
+			continue
 		if e is Enemy and e.hp < e.max_hp:
 			var sp2 := view.to_screen(e.position, 1.25 * e.draw_scale)
 			draw_rect(Rect2(sp2.x - 9, sp2.y, 18, 3), Color(0, 0, 0, 0.65))

@@ -99,6 +99,8 @@ static func label(text: String, size := 9, col := TEXT, title_style := false) ->
 
 
 static func slot_kind(id: String) -> String:
+	if Items.is_gem(id):
+		return "gem_" + id.split(":")[1]
 	var d := Items.def(id)
 	if d.is_empty():
 		if id.ends_with("pfeile"):
@@ -107,7 +109,7 @@ static func slot_kind(id: String) -> String:
 			return "essenz"
 		if id in ["spinnenseide", "chitin"]:
 			return "felle"
-		if id == "giftdruese":
+		if id in ["giftdruese", "pilze"]:
 			return "kraeuter"
 		if id in ["trank_klein", "manatrank", "kraft", "schutz"]:
 			return "trank"
@@ -119,6 +121,10 @@ static func slot_kind(id: String) -> String:
 			return "bogen"
 		if id == "fackel":
 			return "holz"
+		if id == "zuegel":
+			return "felle"
+		if id in ["schluessel", "ring_key"]:
+			return "ring"
 		return id
 	var base: String = str(d.get("base", id))
 	if base in ["kriegsaxt", "streitkolben"]:
@@ -138,6 +144,12 @@ static func draw_icon(ci: CanvasItem, kind: String, r: Rect2, col: Color) -> voi
 	var s := minf(r.size.x, r.size.y) * 0.36
 	var metal := col
 	var dark := col.darkened(0.45)
+	if kind.begins_with("gem_"):
+		var gc: Color = Items.GEMS.get(kind.substr(4), {"col": Color.WHITE})["col"]
+		ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -s), c + Vector2(s * 0.8, -s * 0.2), c + Vector2(0, s), c + Vector2(-s * 0.8, -s * 0.2)]), gc)
+		ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -s), c + Vector2(s * 0.8, -s * 0.2), c + Vector2(0, -s * 0.1)]), gc.lightened(0.4))
+		ci.draw_polyline(PackedVector2Array([c + Vector2(0, -s), c + Vector2(s * 0.8, -s * 0.2), c + Vector2(0, s), c + Vector2(-s * 0.8, -s * 0.2), c + Vector2(0, -s)]), gc.darkened(0.4), 1.0, true)
+		return
 	match kind:
 		"waffe":
 			ci.draw_line(c + Vector2(-s, s), c + Vector2(s * 0.9, -s * 0.9), metal, s * 0.28, true)
@@ -264,7 +276,7 @@ class Slot:
 		if is_hovered() or selected:
 			draw_rect(r.grow(-1.5), Ui.GOLD if selected else Color(1, 1, 1, 0.4), false, 1.0)
 		if item_id != "":
-			var kind := Ui.slot_kind(item_id) if Items.is_gear(item_id) else item_id
+			var kind := Ui.slot_kind(item_id)
 			Ui.draw_icon(self, kind, r.grow(-2), Ui.tier_color(item_id) if Items.is_gear(item_id) else Color.WHITE)
 			if count > 1:
 				var f := Ui.body_font()
