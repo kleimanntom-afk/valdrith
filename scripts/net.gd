@@ -31,6 +31,26 @@ var host_map := "world"
 var host_pos := Vector2.ZERO
 var _follow_snap := false
 
+## Room codes: WebRTC through a public signaling server (no port forwarding needed).
+const SIGNAL_URL := "wss://0.peerjs.com:443/peerjs"
+const ICE := {"iceServers": [
+	{"urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302", "stun:stun.cloudflare.com:3478"]},
+	{"urls": ["turn:openrelay.metered.ca:80", "turn:openrelay.metered.ca:443?transport=tcp"], "username": "openrelayproject", "credential": "openrelayproject"}]}
+const CODE_CHARS := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+var signal_url := SIGNAL_URL
+var room_code := ""
+var online := false
+var _ws: WebSocketPeer = null
+var _ws_state := -1
+var _sig_id := ""
+var _host_sig := ""
+var _hb := 0.0
+var _join_wait := 0.0
+var _rtc: WebRTCMultiplayerPeer = null
+var _conns := {}
+var _next_id := 2
+var _conn_ids := {}
+
 signal changed
 
 
@@ -44,6 +64,176 @@ func _ready() -> void:
 	var s: Variant = Game.flags.get("net_name", "")
 	if str(s) != "":
 		my_name = str(s)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--signal="):
+			signal_url = a.substr(9)
+
+
+# ------------------------------------------------------------------ room codes (WebRTC)
+func host_online() -> void:
+	if active:
+		return
+	if not ClassDB.class_exists("WebRTCPeerConnection") or not WebRTCPeerConnection.new().initialize(ICE) == OK:
+		_set_status("Online-Räume werden auf diesem Gerät nicht unterstützt.")
+		return
+	online = true
+	is_host = true
+	active = true
+	peers.clear()
+	_conns.clear()
+	_next_id = 2
+	_rtc = WebRTCMultiplayerPeer.new()
+	_rtc.create_server()
+	multiplayer.multiplayer_peer = _rtc
+	_new_room_code()
+	_set_status("Raum wird geöffnet …")
+
+
+func _new_room_code() -> void:
+	room_code = ""
+	for i in 5:
+		room_code += CODE_CHARS[randi() % CODE_CHARS.length()]
+	_sig_id = "valdrith-" + room_code.to_lower()
+	_open_signal()
+
+
+func join_online(code: String) -> void:
+	if active:
+		return
+	code = code.strip_edges().to_upper().replace(" ", "")
+	if code.length() < 4:
+		_set_status("Bitte den Raum-Code des Gastgebers eingeben.")
+		return
+	online = true
+	is_host = false
+	active = true
+	room_code = code
+	_conns.clear()
+	_host_sig = "valdrith-" + code.to_lower()
+	_sig_id = _host_sig + "-" + str(randi() % 1000000)
+	_join_wait = 20.0
+	_open_signal()
+	_set_status("Suche Raum %s …" % code)
+
+
+func _open_signal() -> void:
+	if _ws:
+		_ws.close()
+	_ws = WebSocketPeer.new()
+	_ws_state = -1
+	var url := "%s?key=peerjs&id=%s&token=%d&version=1.5.4" % [signal_url, _sig_id, randi() % 100000000]
+	var err := _ws.connect_to_url(url)
+	if err != OK:
+		_set_status("Keine Verbindung zum Vermittlungsserver (Fehler %d)." % err)
+
+
+func _sig_send(dst: String, payload: Dictionary) -> void:
+	if _ws and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		_ws.send_text(JSON.stringify({"type": "OFFER", "dst": dst, "payload": payload}))
+
+
+func _signal_poll(delta: float) -> void:
+	if _ws == null:
+		return
+	_ws.poll()
+	var st := _ws.get_ready_state()
+	if st != _ws_state:
+		_ws_state = st
+		if st == WebSocketPeer.STATE_CLOSED and online and active:
+			if is_host:
+				_set_status("Raum %s offen. (Vermittlung getrennt, neue Mitspieler können gerade nicht beitreten.)" % room_code)
+			elif peers.is_empty():
+				_fail_online("Keine Verbindung zum Vermittlungsserver. Ist das Internet an?")
+				return
+	while _ws.get_available_packet_count() > 0:
+		var d: Variant = JSON.parse_string(_ws.get_packet().get_string_from_utf8())
+		if typeof(d) == TYPE_DICTIONARY:
+			_on_signal(d)
+	if st == WebSocketPeer.STATE_OPEN:
+		_hb -= delta
+		if _hb <= 0.0:
+			_hb = 5.0
+			_ws.send_text(JSON.stringify({"type": "HEARTBEAT"}))
+	if not is_host and _join_wait > 0.0:
+		_join_wait -= delta
+		if _join_wait <= 0.0 and not peers.has(1):
+			_fail_online("Raum %s nicht gefunden oder Verbindung blockiert." % room_code)
+
+
+func _fail_online(msg: String) -> void:
+	leave_game()
+	_set_status(msg)
+
+
+func _on_signal(d: Dictionary) -> void:
+	var t := str(d.get("type", ""))
+	match t:
+		"OPEN":
+			if is_host:
+				_set_status("Raum offen! Dein Raum-Code: %s" % room_code)
+				Game.toast.emit("Koop-Raum %s ist offen." % room_code, Color("a0ffa0"))
+			else:
+				_sig_send(_host_sig, {"t": "join", "name": my_name})
+		"ID-TAKEN":
+			if is_host:
+				_new_room_code()
+		"ERROR":
+			_set_status("Vermittlung: " + str(d.get("payload", {}).get("msg", "Fehler")))
+		"EXPIRE":
+			if not is_host and not peers.has(1):
+				_fail_online("Raum %s nicht gefunden." % room_code)
+		"OFFER", "ANSWER", "CANDIDATE":
+			var src := str(d.get("src", ""))
+			var p: Variant = d.get("payload", {})
+			if typeof(p) == TYPE_DICTIONARY and src != "":
+				_on_rtc_msg(src, p)
+
+
+func _on_rtc_msg(src: String, p: Dictionary) -> void:
+	match str(p.get("t", "")):
+		"join":
+			if not is_host:
+				return
+			if _conns.size() >= MAX_CLIENTS:
+				_sig_send(src, {"t": "full"})
+				return
+			var id := _next_id
+			_next_id += 1
+			var c := _new_conn(src)
+			_rtc.add_peer(c, id)
+			_conn_ids[id] = src
+			_sig_send(src, {"t": "id", "id": id})
+			c.create_offer()
+		"full":
+			_fail_online("Der Raum ist voll (4 Spieler).")
+		"id":
+			if is_host:
+				return
+			_join_wait = 25.0
+			_rtc = WebRTCMultiplayerPeer.new()
+			_rtc.create_client(int(p["id"]))
+			multiplayer.multiplayer_peer = _rtc
+			var c2 := _new_conn(src)
+			_rtc.add_peer(c2, 1)
+			_set_status("Raum gefunden, verbinde …")
+		"sdp":
+			if _conns.has(src):
+				(_conns[src] as WebRTCPeerConnection).set_remote_description(str(p["type"]), str(p["sdp"]))
+		"ice":
+			if _conns.has(src):
+				(_conns[src] as WebRTCPeerConnection).add_ice_candidate(str(p["mid"]), int(p["idx"]), str(p["name"]))
+
+
+func _new_conn(dst: String) -> WebRTCPeerConnection:
+	var c := WebRTCPeerConnection.new()
+	c.initialize(ICE)
+	c.session_description_created.connect(func(type: String, sdp: String):
+		c.set_local_description(type, sdp)
+		_sig_send(dst, {"t": "sdp", "type": type, "sdp": sdp}))
+	c.ice_candidate_created.connect(func(mid: String, idx: int, nm: String):
+		_sig_send(dst, {"t": "ice", "mid": mid, "idx": idx, "name": nm}))
+	_conns[dst] = c
+	return c
 
 
 func client() -> bool:
@@ -126,6 +316,15 @@ func join_game(addr: String) -> void:
 
 
 func leave_game() -> void:
+	if _ws:
+		_ws.close()
+		_ws = null
+	_conns.clear()
+	_conn_ids.clear()
+	_rtc = null
+	online = false
+	room_code = ""
+	_join_wait = 0.0
 	if not active:
 		return
 	multiplayer.multiplayer_peer = null
@@ -145,6 +344,9 @@ func _on_peer_connected(_id: int) -> void:
 
 
 func _on_peer_disconnected(id: int) -> void:
+	if _conn_ids.has(id):
+		_conns.erase(_conn_ids[id])
+		_conn_ids.erase(id)
 	if peers.has(id):
 		Game.toast.emit("%s hat das Spiel verlassen." % peers[id]["name"], Color("ffb080"))
 	peers.erase(id)
@@ -159,13 +361,17 @@ func _on_peer_disconnected(id: int) -> void:
 
 
 func _on_connected() -> void:
+	_join_wait = 0.0
+	if online and _ws:
+		_ws.close()
+		_ws = null
 	_set_status("Verbunden! Warte auf den Gastgeber...")
 	rpc_id(1, "h_hello", my_name, Game.equip.duplicate())
 
 
 func _on_failed() -> void:
 	leave_game()
-	_set_status("Keine Verbindung. Adresse, Port %d und Firewall prüfen." % PORT)
+	_set_status("Keine Verbindung. Raum-Code prüfen." if online else "Keine Verbindung. Adresse, Port %d und Firewall prüfen." % PORT)
 
 
 func _on_server_gone() -> void:
@@ -264,6 +470,7 @@ func _goto(map: String, pos: Vector2, rx: int, ry: int) -> void:
 
 # ------------------------------------------------------------------ per-frame
 func _process(delta: float) -> void:
+	_signal_poll(delta)
 	if not active or main == null or main.player == null or not is_instance_valid(main.player):
 		return
 	if multiplayer.multiplayer_peer == null or multiplayer.multiplayer_peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:

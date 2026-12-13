@@ -14,7 +14,21 @@ func go() -> void:
 	await wait(0.3)
 	await skip_dialog()
 	Net.my_name = "Tom"
-	Net.host_game()
+	if "--rtc" in OS.get_cmdline_user_args():
+		Net.host_online()
+		var w := 0
+		while not Net.status.contains("Raum-Code") and w < 100:
+			w += 1
+			await wait(0.1)
+		var f := FileAccess.open("/tmp/room.txt", FileAccess.WRITE)
+		f.store_string(Net.room_code)
+		f.close()
+		hud.open_menu("options")
+		await wait(0.3)
+		await shot("rtc_host_options")
+		hud.close_menu()
+	else:
+		Net.host_game()
 	print("HOST status: ", Net.status)
 	var g := 0
 	while Net.peers.is_empty() and g < 200:

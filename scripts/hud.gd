@@ -1091,6 +1091,7 @@ func _tab_rep(body: Control) -> void:
 
 var _net_hooked := false
 var coop_addr := ""
+var coop_code := ""
 
 
 func _coop_section(col: VBoxContainer) -> void:
@@ -1115,9 +1116,31 @@ func _coop_section(col: VBoxContainer) -> void:
 	r1.add_child(name_in)
 	col.add_child(r1)
 	if not Net.active:
+		var r0 := HBoxContainer.new()
+		r0.add_theme_constant_override("separation", 5)
+		r0.add_child(_button("Raum erstellen", func():
+			Net.host_online()
+			_build_menu()))
+		var code_in := LineEdit.new()
+		code_in.placeholder_text = "Raum-Code"
+		code_in.max_length = 6
+		code_in.text = coop_code
+		code_in.custom_minimum_size = Vector2(70, 16)
+		code_in.add_theme_font_size_override("font_size", 9)
+		code_in.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		code_in.text_changed.connect(func(t: String): coop_code = t)
+		r0.add_child(code_in)
+		r0.add_child(_button("Mit Code beitreten", func():
+			Net.join_online(code_in.text)
+			_build_menu()))
+		col.add_child(r0)
+		var ex := Ui.label("Über das Internet ohne Portfreigabe: Einer erstellt einen Raum und schickt den 5-stelligen Code, die anderen geben ihn ein.", 7, Ui.TEXT_DIM)
+		ex.autowrap_mode = TextServer.AUTOWRAP_WORD
+		col.add_child(ex)
+		col.add_child(Ui.label("Oder direkt per IP (Heimnetz / Portfreigabe):", 7, Ui.TEXT_DIM))
 		var r2 := HBoxContainer.new()
 		r2.add_theme_constant_override("separation", 5)
-		r2.add_child(_button("Spiel hosten", func():
+		r2.add_child(_button("Per IP hosten", func():
 			Net.host_game()
 			_build_menu()))
 		var ip_in := LineEdit.new()
@@ -1135,6 +1158,13 @@ func _coop_section(col: VBoxContainer) -> void:
 			_build_menu()))
 		col.add_child(r2)
 	else:
+		if Net.online and Net.room_code != "":
+			col.add_child(Ui.label("Raum-Code: " + Net.room_code, 14, Ui.GOLD, true))
+			if Net.is_host:
+				col.add_child(_button("Code kopieren", func():
+					DisplayServer.clipboard_set(Net.room_code)
+					menu_msg = "Code %s kopiert." % Net.room_code
+					_build_menu()))
 		col.add_child(Ui.label("Gruppe: " + ", ".join(Net.player_names()), 8, Color("80e0ff")))
 		if Net.is_host and Net.host_ips != "":
 			var ipl := Ui.label(Net.host_ips, 8, Ui.TEXT)

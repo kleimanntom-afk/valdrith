@@ -15,9 +15,13 @@ func go() -> void:
 	await skip_dialog()
 	await wait(1.5)
 	Net.my_name = "Freund"
-	Net.join_game("127.0.0.1")
+	if "--rtc" in OS.get_cmdline_user_args():
+		await wait(2.0)
+		Net.join_online(FileAccess.get_file_as_string("/tmp/room.txt"))
+	else:
+		Net.join_game("127.0.0.1")
 	var g := 0
-	while Net.peers.is_empty() and g < 100:
+	while Net.peers.is_empty() and g < 250:
 		g += 1
 		await wait(0.1)
 	await wait(2.0)
