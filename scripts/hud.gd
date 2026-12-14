@@ -1746,7 +1746,20 @@ func _tab_gear(body: Control) -> void:
 		_build_menu())
 	bag.add_child(junk)
 	# details
-	var det := _card(body, "", 120, false)
+	var detc := _card(body, "", 120, false)
+	var dsc := ScrollContainer.new()
+	dsc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	dsc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	dsc.follow_focus = true
+	detc.add_child(dsc)
+	var det := VBoxContainer.new()
+	det.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	det.add_theme_constant_override("separation", 2)
+	dsc.add_child(det)
+	# action buttons stay visible below the scrolling details
+	var act := VBoxContainer.new()
+	act.add_theme_constant_override("separation", 2)
+	detc.add_child(act)
 	if menu_sel == "" or (menu_sel_slot == "" and int(Game.inv.get(menu_sel, 0)) <= 0):
 		var h := Ui.label("Tippe auf einen Gegenstand, um ihn anzusehen, anzulegen oder zu zerlegen.", 8, Ui.TEXT_DIM)
 		h.autowrap_mode = TextServer.AUTOWRAP_WORD
@@ -1778,7 +1791,7 @@ func _tab_gear(body: Control) -> void:
 			ul.autowrap_mode = TextServer.AUTOWRAP_WORD
 			ul.custom_minimum_size = Vector2(112, 0)
 			det.add_child(ul)
-			det.add_child(_button("Benutzen", func():
+			act.add_child(_button("Benutzen", func():
 				menu_msg = Game.use_item(id2)
 				_build_menu()))
 		return
@@ -1851,7 +1864,11 @@ func _tab_gear(body: Control) -> void:
 				gb.custom_minimum_size = Vector2(100, 0)
 				det.add_child(gb)
 		if codes.size() < Items.max_sockets(id2):
-			var sbb := _button("Sockel bohren (%s)" % Game.socket_cost_text(id2), func():
+			var scl := Ui.label("Neuer Sockel kostet " + Game.socket_cost_text(id2), 7, Ui.TEXT_DIM)
+			scl.autowrap_mode = TextServer.AUTOWRAP_WORD
+			scl.custom_minimum_size = Vector2(100, 0)
+			det.add_child(scl)
+			var sbb := _button("Sockel bohren", func():
 				menu_msg = Game.add_socket(id2, where)
 				menu_sel = "" if where == "" else str(Game.equip.get(where, ""))
 				_build_menu())
@@ -1860,19 +1877,16 @@ func _tab_gear(body: Control) -> void:
 			sbb.custom_minimum_size = Vector2(100, 0)
 			det.add_child(sbb)
 	det.add_child(Ui.label("Wert: %d Gold" % Game.sell_price(id2), 8, Color("ffd860")))
-	var sp2 := Control.new()
-	sp2.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	det.add_child(sp2)
 	if menu_sel_slot != "":
 		if menu_sel_slot != "waffe" and menu_sel_slot != "bogen":
 			var sl_name := menu_sel_slot
-			det.add_child(_button("Ablegen", func():
+			act.add_child(_button("Ablegen", func():
 				Game.unequip(sl_name)
 				menu_sel = ""
 				menu_sel_slot = ""
 				_build_menu()))
 		return
-	det.add_child(_button("Anlegen", func():
+	act.add_child(_button("Anlegen", func():
 		Game.equip_item(id2)
 		Game.play_sfx("select", 0.0)
 		menu_sel = ""
@@ -1881,16 +1895,20 @@ func _tab_gear(body: Control) -> void:
 	var yt := []
 	for k in y:
 		yt.append("%d %s" % [y[k], Game.ITEM_NAMES.get(k, k)])
-	var sb := _button("Zerlegen → " + ", ".join(yt), func():
+	var yl := Ui.label("Zerlegen ergibt: " + ", ".join(yt), 7, Ui.TEXT_DIM)
+	yl.autowrap_mode = TextServer.AUTOWRAP_WORD
+	yl.custom_minimum_size = Vector2(112, 0)
+	det.add_child(yl)
+	var sb := _button("Zerlegen", func():
 		menu_msg = Game.salvage(id2)
 		Game.play_sfx("craft", 0.0)
 		if int(Game.inv.get(id2, 0)) <= 0:
 			menu_sel = ""
 		_build_menu())
 	sb.add_theme_font_size_override("font_size", 8)
-	det.add_child(sb)
+	act.add_child(sb)
 	if menu_shop != "":
-		det.add_child(_button("Verkaufen (+%d)" % Game.sell_price(id2), func():
+		act.add_child(_button("Verkaufen (+%d)" % Game.sell_price(id2), func():
 			menu_msg = Game.sell(id2)
 			if int(Game.inv.get(id2, 0)) <= 0:
 				menu_sel = ""

@@ -2233,7 +2233,11 @@ func _check_tile_under_player() -> void:
 		# entrances are solid-looking cave tiles; trigger when touching from below
 		var front := world.tile_at(player.position + Vector2(0, -12))
 		var key := "%d,%d" % [front.x, front.y]
-		if world.get_c(front.x, front.y) == "D" and player.facing.y < -0.5:
+		# the whole front wall of a house leads to its door, so you don't have to hit the door tile exactly
+		var hd := house_door_of(front) if player.facing.y < -0.3 else Vector2i(-1, -1)
+		if hd.x >= 0:
+			front = hd
+		if hd.x >= 0:
 			trig = true
 			if not on_trigger:
 				on_trigger = true
@@ -2561,6 +2565,16 @@ func do_interact() -> void:
 				return
 			"*":
 				_garden_interact(t)
+				return
+			"H", "I" when map_name == "world" and house_door_of(t).x >= 0:
+				var hd2 := house_door_of(t)
+				if hd2 == home_door():
+					home_interact(hd2)
+				else:
+					Game.flags["return_x"] = hd2.x
+					Game.flags["return_y"] = hd2.y + 1
+					Game.play_sfx("door")
+					load_map("haus-%d-%d" % [hd2.x, hd2.y], "stairs")
 				return
 			"D" when map_name == "world":
 				Game.flags["return_x"] = t.x
@@ -3372,6 +3386,25 @@ func home_door() -> Vector2i:
 					best = Vector2i(x, y)
 	_home_door = best
 	return best
+
+
+## For a tile of a house's front wall (H/I/D), the door of that house; (-1, -1) otherwise.
+func house_door_of(t: Vector2i) -> Vector2i:
+	if map_name != "world" or not world.get_c(t.x, t.y) in ["H", "I", "D"]:
+		return Vector2i(-1, -1)
+	# only the bottom wall row (the one with the door) counts
+	if world.get_c(t.x, t.y + 1) in ["H", "I", "D"]:
+		return Vector2i(-1, -1)
+	for dir in [0, -1, 1]:
+		var x := t.x
+		for i in 8:
+			var c := world.get_c(x, t.y)
+			if c == "D":
+				return Vector2i(x, t.y)
+			if not c in ["H", "I"] or dir == 0:
+				break
+			x += dir
+	return Vector2i(-1, -1)
 
 
 func home_interact(t: Vector2i, buy_ok := true) -> void:
