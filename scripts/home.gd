@@ -11,7 +11,7 @@ const TROPHIES := [
 	["boss3_dead", "Kaldors Frostherz", Color(0.6, 0.85, 1.3)],
 	["boss4_dead", "Zirras Sanduhr", Color(1.25, 1.0, 0.55)],
 	["boss5_dead", "Krone des Schattenkönigs", Color(0.6, 0.45, 0.9)],
-	["rift_29", "Abbild des Weltenherzens", Color(1.0, 0.75, 1.3)],
+	["urriss", "Abbild des Weltenherzens", Color(1.0, 0.75, 1.3)],
 	["boss7_dead", "Auge von Xal'Vereth", Color(1.0, 0.2, 0.35)],
 	["boss_see_dead", "Schuppe der Tiefenmutter", Color(0.35, 0.95, 0.95)],
 ]

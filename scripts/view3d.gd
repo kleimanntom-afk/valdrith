@@ -939,7 +939,8 @@ func _build_statics() -> void:
 		_light(Vector3(stn[0] + 0.5, 1.6, stn[1] + 0.8), Color(0.45, 0.7, 1.0), 2.5, 5.0)
 		_build_houses(int(town["x"]) - 2, int(town["y"]) - 2, int(town["w"]) + 4, int(town["h"]) + 4)
 	# hand-built Hollerbrunn area + moor (outside the town rect)
-	_build_houses(222, 198, 60, 90)
+	var vl: Array = wd.get("valley", [222, 198, 60, 90])
+	_build_houses(int(vl[0]), int(vl[1]), int(vl[2]), int(vl[3]))
 
 
 func _light(p: Vector3, col: Color, energy: float, rng: float) -> OmniLight3D:
@@ -1839,9 +1840,14 @@ func _make_proxy(e: Node) -> Dictionary:
 			"omarin": ["res://assets/chars/Rogue.glb", Color(1.1, 0.9, 0.6)],
 			"elva": ["res://assets/chars/Rogue_Hooded.glb", Color(0.8, 1.0, 0.75)],
 			"reinhold": ["res://assets/chars/Knight.glb", Color(0.9, 0.9, 1.0)],
+			"runa": ["res://assets/chars/Barbarian.glb", Color(0.85, 0.95, 1.15)],
+			"kasimir": ["res://assets/chars/Mage.glb", Color(0.7, 0.6, 0.95)],
+			"berta": ["res://assets/chars/Rogue_Hooded.glb", Color(0.75, 0.95, 0.6)],
+			"tarek": ["res://assets/chars/Barbarian.glb", Color(1.2, 0.75, 0.55)],
+			"jorin": ["res://assets/chars/Rogue.glb", Color(1.05, 0.95, 0.75)],
 		}
 		var d: Array = defs.get(id, defs["elder"])
-		var unique := ["elder", "markt", "arena", "hild", "omarin", "elva", "reinhold"]
+		var unique := ["elder", "markt", "arena", "hild", "omarin", "elva", "reinhold", "runa", "kasimir", "berta", "tarek", "jorin"]
 		var px2 := _humanoid(d[0], 0.55, d[1] if unique.has(id) else Color.WHITE)
 		_hide_npc_weapons(px2["model"], id)
 		if not unique.has(id):
@@ -1858,7 +1864,7 @@ func _make_proxy(e: Node) -> Dictionary:
 				_hide_meshes(px3["model"], ["Spellbook", "Spellbook_open", "1H_Wand"])
 			else:
 				var bodies := ["res://assets/skel/Skeleton_Warrior.glb", "res://assets/chars/Barbarian.glb", "res://assets/chars/Knight.glb", "res://assets/skel/Skeleton_Rogue.glb"]
-				px3 = _humanoid(bodies[rk % bodies.size()], 1.05 + (0.2 if rk == 29 else 0.0), etint)
+				px3 = _humanoid(bodies[rk % bodies.size()], 1.05 + (0.2 if rk == Story.LAST else 0.0), etint)
 				if rk % bodies.size() == 0 or rk % bodies.size() == 3:
 					_attach(px3["model"], "res://assets/skel/Skeleton_Axe.gltf")
 			var rl := OmniLight3D.new()

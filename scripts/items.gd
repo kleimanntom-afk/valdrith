@@ -454,9 +454,9 @@ static func roll_loot(level: int, elite := false) -> String:
 	return id
 
 
-## Shop stock rises with the player's progress (every 4 unlocked regions = +1 tier).
+## Shop stock rises with the player's progress (every 8 unlocked regions = +1 tier).
 static func shop_stock(shop_id: String, regions_open: int) -> Array:
-	var bump := clampi(int((regions_open - 1) / 4), 0, 6)
+	var bump := clampi(int((regions_open - 1) / 8), 0, 6)
 	var out := []
 	for id in SHOPS.get(shop_id, []):
 		var sid: String = id
@@ -478,6 +478,12 @@ const SHOPS := {
 	# Tannfurt (forest): bows & leather
 	"elva": ["trank", "pfeile", "zuegel", "jagdbogen:1", "langbogen:2", "kompositbogen:2:falke", "nietenleder:2", "lederkappe:2", "lederhandschuhe:2:fuchs", "lederstiefel:2", "umhang:2:wind", "dolch:2:fuchs"],
 	# Westmark (far west): high-end
+	# v2.0 towns
+	"runa": ["trank", "pfeile", "frostpfeile", "kettenhemd:3", "schuppenpanzer:3", "visierhelm:3:baer", "panzerhandschuhe:3", "panzerstiefel:3:wehr", "umhang:3:baer", "kriegsaxt:3", "langbogen:3:frost"],
+	"kasimir": ["trank", "manatrank", "zauberstab:3", "kampfstab:3:flamme", "robe:3:eule", "kapuze:3", "amulett:3:flamme", "ring:3:eule", "ring_mana", "zauberstab:4:donner"],
+	"berta": ["trank", "manatrank", "giftpfeile", "pfeile", "lederwams:3", "nietenleder:3", "lederstiefel:3:wind", "lederhandschuhe:3:fuchs", "dolch:3:fuchs", "umhang:3:wind"],
+	"tarek": ["trank", "feuerpfeile", "langschwert:4", "zweihaender:4", "streitkolben:4", "kriegsaxt:4:glut", "armbrust:4", "plattenruestung:4", "turmschild:4", "eisenhelm:4", "panzerhandschuhe:4:wolf"],
+	"jorin": ["trank", "pfeile", "angel", "zuegel", "fackel", "kompositbogen:3:falke", "nietenleder:3", "lederkappe:3", "umhang:3:wind", "ring:3:fuchs", "amulett:3:baer"],
 	"reinhold": ["trank", "pfeile", "langschwert:3", "zweihaender:3", "armbrust:3", "plattenruestung:3", "visierhelm:3", "turmschild:3", "panzerstiefel:3", "amulett:3:eule", "ring:3:baer", "streitkolben:4:wolf"],
 }
 ## Prices for consumables / materials (buy price; selling gives 40%).

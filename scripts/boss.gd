@@ -307,7 +307,7 @@ func die() -> void:
 		main.spawn_pickup(Items.roll_loot(level + 1, true), 1, position + Vector2(-12, 0))
 		main.spawn_pickup(Items.roll_loot(level, true), 1, position + Vector2(0, 12))
 		main.spawn_pickup("essenz", 1 + level / 6, position + Vector2(0, -12))
-		_drop_legendary(0.5 if rift_k == 29 else 0.1 + 0.004 * level)
+		_drop_legendary(0.5 if rift_k == Story.LAST else 0.1 + 0.004 * level)
 		main.boss_defeated()
 		main.rift_closed(rift_k)
 		queue_free()

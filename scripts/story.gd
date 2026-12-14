@@ -25,47 +25,130 @@ const CHAPTERS := [
 		"Man nennt ihn heute den Schattenkönig. Seine Zitadelle steht dort, wo der Urriss klafft."]},
 ]
 
-## Rift guardian per region: [name, body ("boss"/"witch"), tint]
-const GUARDIANS := [
-	["Grauzahn, der Rissling", "boss", Color(0.85, 0.8, 1.0)],
-	["Vargrim, der Waldtyrann", "boss", Color(0.7, 1.0, 0.65)],
-	["Sirra, die Dornenweberin", "witch", Color(0.8, 1.1, 0.6)],
-	["Brakkus, der Moosriese", "boss", Color(0.6, 0.9, 0.55)],
-	["Die Nebelmutter", "witch", Color(0.7, 0.95, 0.9)],
-	["Morwen, die Sumpfhexe", "witch", Color(0.55, 0.8, 0.5)],
-	["Varek, der gefallene Hauptmann", "boss", Color(0.9, 0.85, 0.75)],
-	["Die Aschenwitwe", "witch", Color(0.6, 0.55, 0.6)],
-	["Gorrak, der Hügelbrecher", "boss", Color(1.0, 0.8, 0.6)],
-	["Ilsa, die Verlorene", "witch", Color(0.8, 0.8, 1.1)],
-	["Frostfang", "boss", Color(0.7, 0.9, 1.3)],
-	["Die Weiße Seherin", "witch", Color(0.9, 0.95, 1.3)],
-	["Thrym, der Eisriese", "boss", Color(0.6, 0.85, 1.3)],
-	["Magister Corvin, der Abtrünnige", "witch", Color(0.75, 0.6, 1.2)],
-	["Hroldar, Kultführer des Abgrunds", "boss", Color(0.6, 0.45, 0.8)],
-	["Die Krötenkönigin", "witch", Color(0.6, 1.0, 0.5)],
-	["Eldrion, der Erste Jäger", "boss", Color(1.0, 0.95, 0.7)],
-	["Nymara, die Erstgeborene", "witch", Color(1.1, 0.9, 1.2)],
-	["Kael, der Splitterwächter", "boss", Color(0.7, 0.9, 1.2)],
-	["Ossira, die Zeitweberin", "witch", Color(1.2, 1.1, 0.7)],
-	["Faolan, Hüter des Hains", "boss", Color(0.7, 1.1, 0.7)],
-	["Sethra, die Dünenwandlerin", "witch", Color(1.25, 1.0, 0.6)],
-	["Kommandant Ashkar", "boss", Color(1.1, 0.75, 0.55)],
-	["Lyria, die Lichtlose", "witch", Color(0.5, 0.45, 0.7)],
-	["Der Namenlose Ritter", "boss", Color(0.55, 0.55, 0.65)],
-	["Die Stimme Umbras", "witch", Color(0.5, 0.4, 0.8)],
-	["Glutherz, der Flammenfürst", "boss", Color(1.3, 0.7, 0.4)],
-	["Azhul, der Sonnenfresser", "boss", Color(1.3, 1.0, 0.5)],
-	["Ymira, die Sturmkönigin", "witch", Color(0.7, 0.9, 1.3)],
-	["Der Wächter der Leere", "boss", Color(0.45, 0.35, 0.75)],
-]
-
-## Extra requirements before a region's rift can be closed: flag -> hint
-const RIFT_REQ := {
-	4: [["boss_dead", "Besiege Morgrath in der Gruft von Morvenhall"], ["boss2_dead", "Besiege Ulgra im Versunkenen Tempel"]],
-	21: [["boss4_dead", "Besiege Zirra im Grab der Sandkönigin"]],
-	28: [["boss3_dead", "Besiege Kaldor im Frostthron"]],
-	29: [["boss5_dead", "Besiege den Schattenkönig in der Schattenzitadelle"]],
+## Rift guardians, picked per biome in region order: [name, body ("boss"/"witch"), tint]
+const GUARDIAN_POOLS := {
+	"meadow": [
+		["Grauzahn, der Rissling", "boss", Color(0.85, 0.8, 1.0)],
+		["Vargrim, der Waldtyrann", "boss", Color(0.7, 1.0, 0.65)],
+		["Sirra, die Dornenweberin", "witch", Color(0.8, 1.1, 0.6)],
+		["Brakkus, der Moosriese", "boss", Color(0.6, 0.9, 0.55)],
+		["Borkhild, die Rindenmutter", "witch", Color(0.85, 0.75, 0.55)],
+		["Varek, der gefallene Hauptmann", "boss", Color(0.9, 0.85, 0.75)],
+		["Melisande, die Blütenhexe", "witch", Color(1.2, 0.8, 1.0)],
+		["Ulfrik, der Wolfskönig", "boss", Color(0.75, 0.75, 0.8)],
+		["Die Aschenwitwe", "witch", Color(0.6, 0.55, 0.6)],
+		["Gorrak, der Hügelbrecher", "boss", Color(1.0, 0.8, 0.6)],
+		["Ilsa, die Verlorene", "witch", Color(0.8, 0.8, 1.1)],
+		["Tarrok, der Hügeltroll", "boss", Color(0.7, 0.85, 0.6)],
+		["Die Graue Äbtissin", "witch", Color(0.8, 0.8, 0.85)],
+		["Sir Aldric, der Eidbrecher", "boss", Color(0.95, 0.9, 1.1)],
+		["Wenna, die Krähenruferin", "witch", Color(0.5, 0.5, 0.6)],
+		["Raggar, der Keilerfürst", "boss", Color(0.9, 0.7, 0.55)],
+		["Magister Corvin, der Abtrünnige", "witch", Color(0.75, 0.6, 1.2)],
+		["Hroldar, Kultführer des Abgrunds", "boss", Color(0.6, 0.45, 0.8)],
+		["Die Flüsternde im Hain", "witch", Color(0.6, 1.0, 0.8)],
+		["Brom, der Steinmetz der Leere", "boss", Color(0.75, 0.7, 0.9)],
+		["Isolde, die Spiegelmagierin", "witch", Color(0.9, 1.0, 1.25)],
+		["Eldrion, der Erste Jäger", "boss", Color(1.0, 0.95, 0.7)],
+		["Nymara, die Erstgeborene", "witch", Color(1.1, 0.9, 1.2)],
+		["Durgan, der Erzschmied", "boss", Color(1.1, 0.8, 0.6)],
+		["Fenja, die Sturmjägerin", "witch", Color(0.75, 0.95, 1.2)],
+		["Kael, der Splitterwächter", "boss", Color(0.7, 0.9, 1.2)],
+		["Ossira, die Zeitweberin", "witch", Color(1.2, 1.1, 0.7)],
+		["Faolan, Hüter des Hains", "boss", Color(0.7, 1.1, 0.7)],
+		["Lyria, die Lichtlose", "witch", Color(0.5, 0.45, 0.7)],
+		["Kommandant Ashkar", "boss", Color(1.1, 0.75, 0.55)],
+		["Die Stimme Umbras", "witch", Color(0.5, 0.4, 0.8)],
+		["Der Namenlose Ritter", "boss", Color(0.55, 0.55, 0.65)],
+		["Orlok, der Grabwächter", "boss", Color(0.7, 0.7, 0.6)],
+		["Die Dornenkrone", "witch", Color(0.7, 1.0, 0.55)],
+		["Hagen Eisenfaust, der Verräter", "boss", Color(0.85, 0.85, 0.95)],
+		["Die Herrin der Lichtung", "witch", Color(1.1, 1.15, 0.8)],
+	],
+	"snow": [
+		["Frostfang", "boss", Color(0.7, 0.9, 1.3)],
+		["Die Weiße Seherin", "witch", Color(0.9, 0.95, 1.3)],
+		["Thrym, der Eisriese", "boss", Color(0.6, 0.85, 1.3)],
+		["Skadi, die Firnhexe", "witch", Color(0.8, 0.95, 1.25)],
+		["Jarnvald, der Eisherzog", "boss", Color(0.75, 0.8, 1.2)],
+		["Die Gletscherbraut", "witch", Color(0.85, 1.0, 1.3)],
+		["Hrimgar, der Frostwurm", "boss", Color(0.6, 0.95, 1.2)],
+		["Vintra, die Nordlichtweberin", "witch", Color(0.7, 1.2, 1.0)],
+		["Kalmar, der Schneeschlächter", "boss", Color(0.9, 0.9, 1.1)],
+		["Ymira, die Sturmkönigin", "witch", Color(0.7, 0.9, 1.3)],
+		["Bjarn, der Hagelfürst", "boss", Color(0.8, 0.85, 1.0)],
+		["Ysolde, die Eiszeitige", "witch", Color(0.95, 1.0, 1.35)],
+	],
+	"desert": [
+		["Sethra, die Dünenwandlerin", "witch", Color(1.25, 1.0, 0.6)],
+		["Zahir, der Dünenreiter", "boss", Color(1.2, 0.95, 0.65)],
+		["Khepra, die Skarabäenkönigin", "witch", Color(0.8, 1.1, 0.9)],
+		["Ashur, der Glutsteinwächter", "boss", Color(1.2, 0.7, 0.5)],
+		["Die Sandmutter", "witch", Color(1.2, 1.05, 0.75)],
+		["Glutherz, der Flammenfürst", "boss", Color(1.3, 0.7, 0.4)],
+		["Nefari, die Fata Morgana", "witch", Color(1.1, 0.9, 1.2)],
+		["Rashk, der Skorpionfürst", "boss", Color(1.0, 0.6, 0.45)],
+		["Die Salzkönigin", "witch", Color(1.25, 1.2, 1.15)],
+		["Azhul, der Sonnenfresser", "boss", Color(1.3, 1.0, 0.5)],
+		["Malika, die Aschenseherin", "witch", Color(0.8, 0.7, 0.7)],
+		["Oszar, der Sonnenschmied", "boss", Color(1.3, 0.9, 0.55)],
+	],
+	"moor": [
+		["Die Nebelmutter", "witch", Color(0.7, 0.95, 0.9)],
+		["Morwen, die Sumpfhexe", "witch", Color(0.55, 0.8, 0.5)],
+		["Ghul Barthel, der Moorwächter", "boss", Color(0.6, 0.75, 0.55)],
+		["Die Krötenkönigin", "witch", Color(0.6, 1.0, 0.5)],
+		["Grimmholt, der Ertrunkene", "boss", Color(0.55, 0.7, 0.75)],
+		["Die Irrlichtkönigin", "witch", Color(0.7, 1.2, 1.0)],
+	],
 }
+const FINAL_GUARDIAN := ["Der Wächter der Leere", "boss", Color(0.45, 0.35, 0.75)]
+
+## Index of the last region (Schattenlande, Urriss); set from data/regions.json.
+static var LAST := 59
+static var GUARDIANS: Array = []
+## Extra requirements before a region's rift can be closed: region -> [[flag, hint], ...]
+static var RIFT_REQ := {}
+const REQ_TEXT := {
+	"boss_dead": "Besiege Morgrath in der Gruft von Morvenhall",
+	"boss2_dead": "Besiege Ulgra im Versunkenen Tempel",
+	"boss4_dead": "Besiege Zirra im Grab der Sandkönigin",
+	"boss3_dead": "Besiege Kaldor im Frostthron",
+	"boss5_dead": "Besiege den Schattenkönig in der Schattenzitadelle",
+}
+
+
+## Builds guardians and rift requirements for the loaded region list.
+static func setup_regions(regions: Array, req: Dictionary) -> void:
+	LAST = regions.size() - 1
+	GUARDIANS = []
+	var used := {}
+	for k in regions.size():
+		if k == LAST:
+			GUARDIANS.append(FINAL_GUARDIAN)
+			continue
+		var b := str(regions[k]["biome"])
+		if not GUARDIAN_POOLS.has(b):
+			b = "meadow"
+		var pool: Array = GUARDIAN_POOLS[b]
+		var i: int = used.get(b, 0)
+		used[b] = i + 1
+		var g: Array = pool[i % pool.size()].duplicate()
+		if i >= pool.size():
+			g[0] = str(g[0]) + " der Wiedergekehrte"
+		GUARDIANS.append(g)
+	RIFT_REQ = {}
+	for f in req:
+		var rk := int(req[f])
+		if not RIFT_REQ.has(rk):
+			RIFT_REQ[rk] = []
+		RIFT_REQ[rk].append([str(f), REQ_TEXT.get(str(f), "Besiege den Wächter")])
+
+
+## Name of the flag set when the final rift (Urriss) is closed.
+static func final_flag() -> String:
+	return "rift_%d" % LAST
+
 
 const RIFT_LINES := [
 	"Der Riss schließt sich mit einem Donnerschlag. Die Luft wird still.",

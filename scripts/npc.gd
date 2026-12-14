@@ -23,9 +23,15 @@ const LOOKS := {
 	"omarin": {"h": Color("f0e8d8"), "u": Color("c89040"), "U": Color("8a5a20"), "r": Color("a02a2a"), "y": Color("e8c040"), "s": Color("a06a40")},
 	"elva": {"h": Color("c86a30"), "u": Color("3a6a3a"), "U": Color("2a4a2a"), "r": Color("6a4a2a"), "y": Color("8a5a2a")},
 	"reinhold": {"h": Color("5a5a5a"), "u": Color("a0a8b8"), "U": Color("6a7080"), "r": Color("8a2a2a"), "y": Color("d0c040")},
+	"runa": {"h": Color("e8e0d0"), "u": Color("8aa0b8"), "U": Color("4a5a70"), "r": Color("6a4a2a"), "y": Color("e8f0ff")},
+	"kasimir": {"h": Color("3a3a3a"), "u": Color("3a2a5a"), "U": Color("2a1a3a"), "r": Color("c0a040"), "y": Color("a080ff")},
+	"berta": {"h": Color("a0a0a0"), "u": Color("5a7a4a"), "U": Color("3a4a2a"), "r": Color("8a6a3a"), "y": Color("80c060")},
+	"tarek": {"h": Color("2a1a10"), "u": Color("8a3a20"), "U": Color("4a2010"), "r": Color("3a3a3a"), "y": Color("ff9040"), "s": Color("a06a40")},
+	"jorin": {"h": Color("c8a040"), "u": Color("6a5a3a"), "U": Color("3a3020"), "r": Color("2a6a8a"), "y": Color("e0c080")},
 	"smith": {"h": Color("3a2a1a"), "u": Color("6a6a76"), "U": Color("3a3a44"), "r": Color("8a5a2a"), "y": Color("3a3a44"), "s": Color("d8a070")},
 }
-const NAMES := {"hild": "Schmiedin Hild", "omarin": "Omarin der Händler", "elva": "Jägerin Elva", "reinhold": "Waffenmeister Reinhold", "merchant": "Krämerin Lotte", "hermit": "Einsiedler Corvin", "elder": "Ältester Bertolt", "mage": "Ysara die Weberin", "smith": "Schmied Hagen"}
+const NAMES := {"hild": "Schmiedin Hild", "omarin": "Omarin der Händler", "elva": "Jägerin Elva", "reinhold": "Waffenmeister Reinhold", "merchant": "Krämerin Lotte", "hermit": "Einsiedler Corvin", "elder": "Ältester Bertolt", "mage": "Ysara die Weberin", "smith": "Schmied Hagen",
+	"runa": "Pelzhändlerin Runa", "kasimir": "Runenschreiber Kasimir", "berta": "Kräuterfrau Berta", "tarek": "Glutschmied Tarek", "jorin": "Reisehändler Jorin"}
 
 
 func setup(id: String) -> void:
@@ -196,6 +202,31 @@ func dialog() -> Array:
 			return ["Westmark, das letzte Bollwerk. Ich bin Reinhold, Waffenmeister des Königs, der nicht mehr ist.",
 				"Der Schattenkönig hält den letzten Splitter. Seine Festung liegt irgendwo in den dunklen Landen.",
 				"Ohne Runen- oder Drachenstahl brauchst du gar nicht erst anzuklopfen. Sprich mich wieder an, um zu handeln."]
+		"runa":
+			f["runa_talk"] = true
+			return ["Willkommen in Frostheim! Ohne gutes Fell erfrierst du hier oben in einer Nacht.",
+				"Ich handle mit Pelzen, schwerem Eisen und Frostpfeilen. Die Eisriesen im Norden sind zäh, also rüste dich gut.",
+				"Sprich mich wieder an, um zu handeln."]
+		"kasimir":
+			f["kasimir_talk"] = true
+			return ["Rabenfels... die Raben hier oben flüstern Runen, wenn man genau hinhört. Ich bin Kasimir.",
+				"Ich schreibe Runen auf Stäbe und Roben. Der Arkane Zirkel kauft bei mir, und der Kult wüsste gern, wo ich wohne.",
+				"Sprich mich wieder an, um zu handeln."]
+		"berta":
+			f["berta_talk"] = true
+			return ["Na, du siehst blass aus, Kind. Ich bin Berta, die Kräuterfrau von Moorwacht.",
+				"Im Moor wächst alles, was heilt, und alles, was tötet. Meine Tränke und Giftpfeile sind die besten im Süden.",
+				"Sprich mich wieder an, um zu handeln."]
+		"tarek":
+			f["tarek_talk"] = true
+			return ["Spürst du die Hitze? Glutstein steht auf einem schlafenden Vulkan. Ich bin Tarek.",
+				"In meiner Esse brennt Feuer aus der Tiefe. Damit schmiede ich Klingen, die Stahl wie Butter schneiden.",
+				"Sprich mich wieder an, um zu handeln."]
+		"jorin":
+			f["jorin_talk"] = true
+			return ["Jorin, Reisehändler, zu Diensten! Ich war schon überall, wo der Riss noch nicht war.",
+				"Angeln, Zügel, Fackeln, feine Bögen und Leder für lange Wege. Lindenau ist mein Lieblingsplatz, mitten in der Welt.",
+				"Sprich mich wieder an, um zu handeln."]
 		"merchant":
 			f["merchant_talk"] = true
 			return ["Willkommen in Lottes Laden! Tränke, Pfeile, Lederzeug... und für die feinen Herrschaften ein Ring des Mondes.",

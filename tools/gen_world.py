@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generates the big world of Valdrith (512x512) plus procedural dungeons.
+"""Generates the big world of Valdrith (1024x1024) plus procedural dungeons.
 
 Output (in data/):
   world.bin     raw tile bytes (w*h), row-major
@@ -15,7 +15,8 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(__file__))
 import gen_maps  # noqa: E402
 
-W = H = 512
+W = H = 1024
+F = W / 512  # scale factor against the original 512 world
 SEED = 1337
 SOLID = set("TR~oxHrDWFM#cOLPtIKdqpyG%")
 rng = random.Random(SEED)
@@ -44,14 +45,14 @@ def value_noise(scale, octaves=5, persistence=0.5):
     return total / norm
 
 
-elev = value_noise(5)
-moist = value_noise(4)
-detail = value_noise(24, 3)
+elev = value_noise(5 * F)
+moist = value_noise(4 * F)
+detail = value_noise(24 * F, 3)
 yy, xx = np.mgrid[0:H, 0:W]
 dist = np.sqrt(((xx - W / 2) / (W / 2)) ** 2 + ((yy - H / 2) / (H / 2)) ** 2)
 elev = 0.62 * elev + 0.38 * (1 - np.clip(dist, 0, 1.2) ** 2.4) + 0.08 * (detail - 0.5)
-ridge = 1 - np.abs(2 * value_noise(5, 4) - 1)
-temp = 1 - yy / H + (value_noise(3, 3) - 0.5) * 0.18
+ridge = 1 - np.abs(2 * value_noise(5 * F, 4) - 1)
+temp = 1 - yy / H + (value_noise(3 * F, 3) - 0.5) * 0.18
 
 g = [['.'] * W for _ in range(H)]
 
@@ -123,7 +124,7 @@ def ground_for(x, y):
 # ------------------------------------------------------------------ Hollerbrunn + Nebelmoor stamp
 _, _, ow = gen_maps.overworld()
 _, _, mo = gen_maps.moor()
-SX, SY = 224, 200
+SX, SY = 480, 456
 clear(SX - 8, SY - 8, SX + 64 + 8, SY + 96 + 8, '.')
 npcs = []
 start = None
@@ -213,18 +214,34 @@ def build_town(cfg):
 
 
 TOWNS_CFG = [
-    {"name": "Eisenwacht", "x": 241, "y": 52, "ground": 'n', "tree": 'p',
+    {"name": "Eisenwacht", "x": 482, "y": 104, "ground": 'n', "tree": 'p',
      "houses": [(3, 2, 6), (19, 2, 7), (3, 13, 6), (20, 13, 6)], "bench": (9, 16),
      "npcs": [(22, 18, '6')], "deco": [(11, 3), (12, 5), (25, 8), (4, 8)]},
-    {"name": "Sandhafen", "x": 241, "y": 424, "ground": 'S', "tree": 'y',
+    {"name": "Sandhafen", "x": 482, "y": 848, "ground": 'S', "tree": 'y',
      "houses": [(3, 2, 7), (19, 2, 6), (3, 13, 6), (19, 13, 7)], "bench": (10, 17),
      "npcs": [(9, 9, '7')], "deco": [(12, 3), (26, 8), (4, 18), (25, 19)]},
-    {"name": "Tannfurt", "x": 420, "y": 236, "ground": '.', "tree": 'T',
+    {"name": "Tannfurt", "x": 830, "y": 470, "ground": '.', "tree": 'T',
      "houses": [(2, 2, 6), (18, 2, 6), (2, 13, 7), (19, 14, 6)], "bench": (24, 9),
      "npcs": [(7, 9, '8')], "deco": [(10, 4), (11, 6), (26, 18), (10, 18), (25, 3)]},
-    {"name": "Westmark", "x": 92, "y": 246, "ground": '.', "tree": 'T',
+    {"name": "Westmark", "x": 170, "y": 492, "ground": '.', "tree": 'T',
      "houses": [(3, 2, 7), (19, 2, 7), (3, 13, 7), (19, 13, 7)], "bench": (11, 9),
      "npcs": [(20, 9, '9')], "deco": [(12, 4), (26, 18), (12, 18)]},
+    # v2.0: five more towns for the bigger world
+    {"name": "Frostheim", "x": 760, "y": 150, "ground": 'n', "tree": 'p',
+     "houses": [(3, 2, 6), (19, 2, 6), (3, 13, 7), (19, 13, 6)], "bench": (10, 17),
+     "npcs": [(22, 9, 'a')], "deco": [(12, 3), (26, 8), (4, 9)]},
+    {"name": "Rabenfels", "x": 210, "y": 200, "ground": '.', "tree": 'T',
+     "houses": [(2, 2, 7), (19, 2, 6), (3, 13, 6), (19, 13, 7)], "bench": (24, 9),
+     "npcs": [(8, 9, 'b')], "deco": [(11, 4), (26, 18), (11, 18)]},
+    {"name": "Moorwacht", "x": 220, "y": 770, "ground": ',', "tree": 'T',
+     "houses": [(3, 2, 6), (19, 2, 7), (3, 13, 7), (20, 13, 6)], "bench": (11, 9),
+     "npcs": [(21, 9, 'c')], "deco": [(12, 4), (25, 18)]},
+    {"name": "Glutstein", "x": 780, "y": 830, "ground": 'S', "tree": 'y',
+     "houses": [(3, 2, 7), (19, 2, 6), (3, 13, 6), (19, 13, 7)], "bench": (10, 17),
+     "npcs": [(9, 9, 'd')], "deco": [(12, 3), (26, 8), (25, 19)]},
+    {"name": "Lindenau", "x": 640, "y": 650, "ground": '.', "tree": 'T',
+     "houses": [(2, 2, 6), (18, 2, 6), (2, 13, 7), (19, 14, 6)], "bench": (24, 9),
+     "npcs": [(7, 9, 'e')], "deco": [(10, 4), (26, 18), (10, 18)]},
 ]
 towns = [{"name": "Hollerbrunn", "x": SX + 8, "y": SY + 24, "w": 19, "h": 19, "stone": None, "gates": {}}]
 for cfg in TOWNS_CFG:
@@ -248,7 +265,7 @@ def carve(a, b, width=2, trail=False):
     x, y = a
     bx, by = b
     steps = 0
-    while (x, y) != (bx, by) and steps < 4000:
+    while (x, y) != (bx, by) and steps < 8000:
         steps += 1
         dx, dy = bx - x, by - y
         if dx and (not dy or rng.random() < abs(dx) / (abs(dx) + abs(dy)) + rng.uniform(-0.15, 0.15)):
@@ -275,12 +292,18 @@ carve(hb["N"], T["Eisenwacht"]["gates"]["S"])
 carve(hb["W"], T["Westmark"]["gates"]["E"])
 carve(hb["E"], T["Tannfurt"]["gates"]["W"])
 carve(hb["MS"], T["Sandhafen"]["gates"]["N"])
-carve(hb["MW"], (150, 330))
-carve((150, 330), T["Westmark"]["gates"]["S"])
-carve(T["Eisenwacht"]["gates"]["E"], T["Tannfurt"]["gates"]["N"])
-carve(T["Tannfurt"]["gates"]["S"], T["Sandhafen"]["gates"]["E"])
-carve(T["Westmark"]["gates"]["N"], T["Eisenwacht"]["gates"]["W"])
-carve(T["Sandhafen"]["gates"]["W"], (150, 330))
+carve(hb["MW"], (300, 660))
+carve((300, 660), T["Westmark"]["gates"]["S"])
+carve(T["Eisenwacht"]["gates"]["E"], T["Frostheim"]["gates"]["W"])
+carve(T["Frostheim"]["gates"]["S"], T["Tannfurt"]["gates"]["N"])
+carve(T["Tannfurt"]["gates"]["S"], T["Lindenau"]["gates"]["E"])
+carve(T["Lindenau"]["gates"]["S"], T["Glutstein"]["gates"]["N"])
+carve(T["Glutstein"]["gates"]["W"], T["Sandhafen"]["gates"]["E"])
+carve(T["Lindenau"]["gates"]["W"], hb["MS"])
+carve(T["Westmark"]["gates"]["N"], T["Rabenfels"]["gates"]["S"])
+carve(T["Rabenfels"]["gates"]["E"], T["Eisenwacht"]["gates"]["W"])
+carve(T["Sandhafen"]["gates"]["W"], T["Moorwacht"]["gates"]["E"])
+carve(T["Moorwacht"]["gates"]["N"], (300, 660))
 
 
 # ------------------------------------------------------------------ reachability
@@ -321,10 +344,10 @@ for (x, y) in cands:
         continue
     if all((x - ex) ** 2 + (y - ey) ** 2 > 48 ** 2 for ex, ey in entrances_pos):
         entrances_pos.append((x, y))
-    if len(entrances_pos) >= 16:
+    if len(entrances_pos) >= 34:
         break
 # not enough mountains? add caves in rock outcrops
-while len(entrances_pos) < 14:
+while len(entrances_pos) < 32:
     x, y = rng.randrange(30, W - 30), rng.randrange(30, H - 30)
     if g[y][x] in ".nS," and not near_town(x, y, 18) and all((x - ex) ** 2 + (y - ey) ** 2 > 40 ** 2 for ex, ey in entrances_pos):
         clear(x - 1, y - 2, x + 1, y, 'M')
@@ -340,8 +363,8 @@ for (x, y) in entrances_pos:
         continue
     # nearest reachable tile
     best, bd = None, 1e9
-    ys, xs = np.nonzero(reach[max(0, y - 80):y + 80, max(0, x - 80):x + 80])
-    for py, px in zip(ys + max(0, y - 80), xs + max(0, x - 80)):
+    ys, xs = np.nonzero(reach[max(0, y - 160):y + 160, max(0, x - 160):x + 160])
+    for py, px in zip(ys + max(0, y - 160), xs + max(0, x - 160)):
         d = (px - x) ** 2 + (py - y) ** 2
         if d < bd:
             bd, best = d, (px, py)
@@ -370,7 +393,10 @@ THEMES = {
 }
 NAMES = ["Dunkelklamm", "Rabenschlund", "Wispernde Tiefe", "Graufels", "Schattengrund", "Hohlstein",
          "Kaltes Loch", "Aschengrund", "Knochenschacht", "Nebelgang", "Wurzelkluft", "Stillgrab",
-         "Eulenhöhle", "Silbergrube", "Blutmoos", "Felsenmaul"]
+         "Eulenhöhle", "Silbergrube", "Blutmoos", "Felsenmaul",
+         "Krähenkluft", "Bernsteingrotte", "Sturmloch", "Mondbruch", "Kesselschlund", "Wolfsrachen",
+         "Glimmerstollen", "Moderkeller", "Dornengang", "Hallende Tiefe", "Salzstollen", "Bleiche Gruft",
+         "Ahnenhöhle", "Spiegelgrotte", "Funkenschacht", "Eisige Kehle", "Uhrwerkstollen", "Natternbau"]
 MARK = {"slime": 'e', "wolf": 'w', "skeleton": 'k', "bat": 'v', "toad": 'f', "wisp": 'i'}
 
 
@@ -411,13 +437,13 @@ entrances = dict(special_entrances)
 order = sorted(entrances_pos, key=lambda p: p[1])
 north = order[0]
 south = order[-1]
-east = max(entrances_pos, key=lambda p: p[0] - abs(p[1] - 256) * 0.5)
+east = max(entrances_pos, key=lambda p: p[0] - abs(p[1] - H / 2) * 0.5)
 for i, (x, y) in enumerate(entrances_pos):
     did = "dg_%d" % i
     b = biome(x, y + 1)
     theme, label, enemies = THEMES[b]
     dist_ = ((x - start[0]) ** 2 + (y - start[1]) ** 2) ** 0.5
-    level = int(min(6, 1 + dist_ / 55))
+    level = int(min(6, 1 + dist_ / (55 * F)))
     boss = ""
     if (x, y) == north:
         boss, level, theme, enemies = "kaldor", max(level, 4), "ice", THEMES["snow"][2]
@@ -489,7 +515,7 @@ os.makedirs(out, exist_ok=True)
 with open(os.path.join(out, "world.bin"), "wb") as f:
     f.write(bytes(ord(c) for row in g for c in row))
 with open(os.path.join(out, "world.json"), "w", encoding="utf-8") as f:
-    json.dump({"w": W, "h": H, "start": start, "npcs": npcs,
+    json.dump({"w": W, "h": H, "start": start, "npcs": npcs, "valley": [SX - 2, SY - 2, 68, 100],
                "towns": [{k: v for k, v in t.items() if k != "gates"} for t in towns],
                "entrances": entrances, "dungeons": dungeons}, f, ensure_ascii=False)
 COL = {'.': (74, 154, 60), 'T': (40, 100, 40), '~': (58, 112, 200), 's': (224, 204, 144), 'M': (122, 106, 90),

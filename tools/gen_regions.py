@@ -1,15 +1,17 @@
-"""Splits the generated world into ~30 progression regions.
+"""Splits the generated world into 60 progression regions (v2.0: 1024x1024 world).
 Walkable tiles are grown from k-means seeds (geodesic BFS) so every region is
 reachable on foot; regions are then ordered into a chain starting at Hollerbrunn.
 Writes data/regions.bin (byte per tile = progression index) and data/regions.json."""
 import json, math, random
 from collections import deque
 
-N = 30
+import numpy as np
+N = 60
+DATA = __import__("sys").argv[1] if len(__import__("sys").argv) > 1 else "data"
 SOLID = set("TR~oxHrDWFM#cOLPtIKdqpyG&$")
-d = json.load(open("data/world.json"))
+d = json.load(open(DATA + "/world.json"))
 w, h = d["w"], d["h"]
-grid = open("data/world.bin", "rb").read()
+grid = open(DATA + "/world.bin", "rb").read()
 walk = bytearray(w * h)
 for i, c in enumerate(grid):
     walk[i] = 0 if chr(c) in SOLID else 1
@@ -32,18 +34,22 @@ pts = [(i % w, i // w) for i in range(w * h) if comp[i]]
 print("walkable main component", len(pts))
 
 # k-means on walkable tiles (subsampled)
-sample = rnd.sample(pts, 12000)
-cent = rnd.sample(sample, N)
-for it in range(25):
-    acc = [[0, 0, 0] for _ in range(N)]
-    for (x, y) in sample:
-        bi = min(range(N), key=lambda k: (x-cent[k][0])**2 + (y-cent[k][1])**2)
-        a = acc[bi]; a[0] += x; a[1] += y; a[2] += 1
-    cent = [(a[0]/a[2], a[1]/a[2]) if a[2] else cent[k] for k, a in enumerate(acc)]
+sample = rnd.sample(pts, 40000)
+S = np.array(sample, dtype=float)
+C = np.array(rnd.sample(sample, N), dtype=float)
+for it in range(40):
+    dd2 = ((S[:, None, :] - C[None, :, :]) ** 2).sum(-1)
+    lab = dd2.argmin(1)
+    for k in range(N):
+        m = S[lab == k]
+        if len(m):
+            C[k] = m.mean(0)
+cent = [tuple(c) for c in C]
 # snap centroids to nearest walkable tile
 seeds = []
 for cx, cy in cent:
-    seeds.append(min(sample, key=lambda p: (p[0]-cx)**2 + (p[1]-cy)**2))
+    j = int(((S - np.array([cx, cy])) ** 2).sum(1).argmin())
+    seeds.append(sample[j])
 
 # geodesic multi-source BFS
 reg = [255] * (w * h)
@@ -91,8 +97,9 @@ while len(order) < N:
         nxt = min(front, key=lambda b: cdist(b, last))
     order.append(nxt); done.add(nxt)
 # story: the Schattenzitadelle (dg_7) must be the very last region
-ex, ey = 442, 342
-fin = reg[ey*w+ex]
+boss_ent = {v["boss"]: k for k, v in ((kk, d["dungeons"].get(vv["map"], {})) for kk, vv in d["entrances"].items()) if v.get("boss")}
+ex, ey = map(int, boss_ent["schatten"].split(","))
+fin = reg[(ey+1)*w+ex]
 if order[-1] != fin:
     order.remove(fin); order.append(fin)
 rank = {r: k for k, r in enumerate(order)}
@@ -106,13 +113,16 @@ for i, c in enumerate(grid):
     if b:
         BIOME.setdefault(r, {}); BIOME[r][b] = BIOME[r].get(b, 0) + 1
 NAMES = {
-    "meadow": ["Hollerbrunner Tal", "Kornfeldauen", "Ginsterhöhen", "Lerchenweide", "Sonnhang", "Windmühlenland", "Weidenbruch", "Hirtenmark", "Silberbachtal", "Heidekamm", "Rabenfeld", "Steinkreuzflur", "Apfelauen", "Distelmark", "Kupferhügel"],
-    "forest": ["Grünhain", "Moosgrund", "Eichenwacht", "Dämmerforst", "Farnschlucht", "Hirschwald", "Wurzeltiefe", "Nebelhain", "Harzwald", "Altbaumhain", "Wolfsforst", "Eulenholz", "Dornenhag", "Bärenklamm", "Schwarztann"],
-    "snow": ["Frostmark", "Weißgrat", "Eiszahnpass", "Raureifebene", "Gletscherzunge", "Sturmfirn", "Schneewehen", "Kristallklamm"],
-    "desert": ["Goldwüste", "Dünenmeer", "Glutsenke", "Sonnenschlund", "Aschesand", "Skorpionsgrat", "Salzpfanne", "Fata-Morgana-Ebene"],
-    "moor": ["Nebelmoor", "Schattenmoor", "Krötengrund", "Faulwasser", "Irrlichtmoor", "Totenbruch", "Schilfwüste", "Modergrund"],
+    "meadow": ["Hollerbrunner Tal", "Kornfeldauen", "Ginsterhöhen", "Lerchenweide", "Sonnhang", "Windmühlenland", "Weidenbruch", "Hirtenmark", "Silberbachtal", "Heidekamm", "Rabenfeld", "Steinkreuzflur", "Apfelauen", "Distelmark", "Kupferhügel",
+               "Mohnwiesen", "Brunnenau", "Schäferhöhe", "Glockenfeld", "Wiesengrund", "Kleehang", "Hügelland", "Goldähren", "Lindenweite", "Sternbachaue"],
+    "forest": ["Grünhain", "Moosgrund", "Eichenwacht", "Dämmerforst", "Farnschlucht", "Hirschwald", "Wurzeltiefe", "Nebelhain", "Harzwald", "Altbaumhain", "Wolfsforst", "Eulenholz", "Dornenhag", "Bärenklamm", "Schwarztann",
+               "Buchenrund", "Flüsterwald", "Hexenholz", "Kiefernkamm", "Rotwildforst", "Efeuschlucht", "Uralthain", "Pilzwald", "Fuchsbau", "Mooswacht"],
+    "snow": ["Frostmark", "Weißgrat", "Eiszahnpass", "Raureifebene", "Gletscherzunge", "Sturmfirn", "Schneewehen", "Kristallklamm", "Nordwacht", "Eisspiegel", "Firnhang", "Polarsteig", "Weißdorntal", "Hagelfeld"],
+    "desert": ["Goldwüste", "Dünenmeer", "Glutsenke", "Sonnenschlund", "Aschesand", "Skorpionsgrat", "Salzpfanne", "Fata-Morgana-Ebene", "Kupferdünen", "Brennende Ebene", "Oasenrand", "Staubtal", "Sandsteinbögen", "Sonnenfeuer"],
+    "moor": ["Nebelmoor", "Schattenmoor", "Krötengrund", "Faulwasser", "Irrlichtmoor", "Totenbruch", "Schilfwüste", "Modergrund", "Sumpfauge", "Graunebel", "Brackwasser", "Unkenteich", "Fahlmoor", "Wisperried"],
 }
 NAMES["green"] = [n for pair in zip(NAMES["meadow"], NAMES["forest"]) for n in pair]
+NAMES["green"].remove("Hollerbrunner Tal")
 used = {k: 0 for k in NAMES}
 regions = []
 tiles = {}
@@ -130,6 +140,9 @@ for k in range(N):
     pool = "green" if biome in ("meadow", "forest") else biome
     nm = NAMES[pool][used[pool] % len(NAMES[pool])]
     used[pool] += 1
+    if k == 0:
+        used[pool] -= 1
+        nm, biome = "Hollerbrunner Tal", "meadow"
     if k == N - 1:
         nm, biome = "Schattenlande", "shadow"
     # entry border = walkable tiles touching an earlier region
@@ -161,8 +174,8 @@ for k in range(N):
             if t["x"]-6 <= x <= t["x"]+t["w"]+6 and t["y"]-6 <= y <= t["y"]+t["h"]+6:
                 return False
         for e in d["entrances"]:
-            ex, ey = map(int, e.split(","))
-            if abs(ex-x) + abs(ey-y) < 8:
+            ex2, ey2 = map(int, e.split(","))
+            if abs(ex2-x) + abs(ey2-y) < 8:
                 return False
         return True
     cands = sorted((v, i) for i, v in dd.items() if open_ok(i))
@@ -170,10 +183,29 @@ for k in range(N):
         cands = sorted((v, i) for i, v in dd.items())
     v, ri = cands[int(len(cands) * 0.9)]
     cx = sum(i % w for i in ts) / len(ts); cy = sum(i // w for i in ts) / len(ts)
-    regions.append({"name": nm, "biome": biome, "level": k + 1, "rift": [ri % w, ri // w],
+    regions.append({"name": nm, "biome": biome, "level": 1 + k // 2, "rift": [ri % w, ri // w],
                     "center": [round(cx), round(cy)], "size": len(ts), "town": towns.get(k, "")})
-json.dump({"regions": regions}, open("data/regions.json", "w"), ensure_ascii=False, indent=1)
-open("data/regions.bin", "wb").write(out)
+# story requirements: a boss must be beaten before the rift with this index closes
+# (scaled from the original 30-region layout, never before the region holding the dungeon)
+want = {"boss_dead": round(4 / 29 * (N - 1)), "boss2_dead": round(4 / 29 * (N - 1)), "zirra": round(21 / 29 * (N - 1)),
+        "kaldor": round(28 / 29 * (N - 1)), "schatten": N - 1}
+flag = {"zirra": "boss4_dead", "kaldor": "boss3_dead", "schatten": "boss5_dead"}
+req = {}
+for key, v in d["entrances"].items():
+    x, y = map(int, key.split(","))
+    r_here = out[(y+1)*w+x] if comp[(y+1)*w+x] else out[y*w+x]
+    m = v["map"]
+    if m == "dungeon":
+        req["boss_dead"] = max(want["boss_dead"], r_here)
+    elif m == "temple":
+        req["boss2_dead"] = max(want["boss2_dead"], r_here)
+    else:
+        b = d["dungeons"].get(m, {}).get("boss", "")
+        if b in flag:
+            req[flag[b]] = max(want[b], r_here)
+json.dump({"regions": regions, "req": req}, open(DATA + "/regions.json", "w"), ensure_ascii=False, indent=1)
+open(DATA + "/regions.bin", "wb").write(out)
+print("req", req)
 for k, r in enumerate(regions):
     print(k, r["name"], r["biome"], r["size"], r["rift"], r["town"])
 for k, v in d["entrances"].items():

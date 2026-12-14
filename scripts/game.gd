@@ -188,7 +188,13 @@ const RECIPES := [
 	{"id": "amulett:2:eule", "name": "Mithril-Amulett der Eule", "skill": "schmieden", "cost": {"erz": 8, "essenz": 3}, "min": 55.0},
 	{"id": "umhang:2:wind", "name": "Mithril-Umhang des Windes", "skill": "handwerk", "cost": {"felle": 12, "essenz": 3}, "min": 60.0},
 ]
-const SAVE_PATH := "user://valdrith_save6.json"
+const SAVE_PATH := "user://valdrith_save7.json"
+## v1.x save (30-region world); carried over into the big v2.0 world on first start
+const OLD_SAVE_PATH := "user://valdrith_save6.json"
+## world version stored in every save: 2 = 1024x1024 world with 60 regions
+const WORLD_VERSION := 2
+## set when an old save was just carried over (main shows a short note)
+var migrated := false
 
 var skills := {}
 ## true while a game controller is the last used input (menus then get keyboard/pad focus)
@@ -200,6 +206,8 @@ var mana := 20.0
 var weapon_bonus := 0
 var equip := {}
 var explored := PackedByteArray()
+## fog-of-war grid on the world map: EXP_N x EXP_N cells of 8x8 tiles
+const EXP_N := 128
 
 var _sfx := {}
 var _sfx_players: Array[AudioStreamPlayer] = []
@@ -402,7 +410,7 @@ func reset_state() -> void:
 	skills["bogen"] = 2.0
 	equip = {"waffe": "kurzschwert", "bogen": "kurzbogen"}
 	explored = PackedByteArray()
-	explored.resize(4096)
+	explored.resize(EXP_N * EXP_N)
 	inv = {"gold": 0, "holz": 0, "kraeuter": 0, "erz": 0, "pfeile": 15, "trank": 2, "schluessel": 0, "splitter": 0, "pilze": 0, "felle": 0,
 		"essenz": 0, "eisenpfeile": 0, "feuerpfeile": 0, "frostpfeile": 0, "giftpfeile": 0,
 		"frostkristall": 0, "sonnenstaub": 0, "giftdruese": 0, "rissglas": 0, "spinnenseide": 0, "golemkern": 0, "chitin": 0,
@@ -625,7 +633,7 @@ static func level_power(lvl: int) -> float:
 func skill_cap() -> float:
 	if ng() > 0:
 		return 100.0
-	return minf(100.0, 14.0 + 3.0 * float(flags.get("regions_open", 1)))
+	return minf(100.0, 14.0 + 1.5 * float(flags.get("regions_open", 1)))
 
 
 ## Weltenherz-Modus (New Game+): cycle number, level bonus and legendary luck.
@@ -931,7 +939,7 @@ func _craft(id: String) -> String:
 
 # ------------------------------------------------------------------ save
 func save_data() -> Dictionary:
-	return {"skills": skills, "inv": inv, "flags": flags, "weapon_bonus": weapon_bonus, "hp": hp, "equip": equip, "explored": Marshalls.raw_to_base64(explored)}
+	return {"skills": skills, "inv": inv, "flags": flags, "weapon_bonus": weapon_bonus, "hp": hp, "equip": equip, "explored": Marshalls.raw_to_base64(explored), "wv": WORLD_VERSION}
 
 
 func save_game() -> void:
@@ -997,15 +1005,51 @@ static func save_summary(data: Dictionary) -> String:
 	return "%d Gebiete, %d Gold, beste Fähigkeit %d%s" % [int(fl.get("regions_open", 1)), int(data.get("inv", {}).get("gold", 0)), roundi(best), (", Weltenherz-Modus %d" % int(fl.get("ng", 0))) if int(fl.get("ng", 0)) > 0 else ""]
 
 
+## Old saves keep the hero (skills, gear, gold, titles, pet, house...) but the world starts over.
+static func migrate_world(data: Dictionary) -> Dictionary:
+	if int(data.get("wv", 1)) >= WORLD_VERSION:
+		return data
+	var fl: Dictionary = data.get("flags", {}).duplicate()
+	for k in fl.keys():
+		var ks := str(k)
+		for pre in ["rift_", "q_", "wq_", "boss", "chest_", "door_open", "tavern_meal_", "abgrund_", "found_", "town_", "return_",
+				"regions_open", "urriss", "sea_captain", "moorstiefel", "quest", "shrine_seen_", "home_offer", "boat_offer"]:
+			if ks.begins_with(pre):
+				fl.erase(k)
+				break
+	fl["regions_open"] = 1
+	# Corvin's boots and Ysara's fire spell are hero knowledge: keep them
+	if data.get("flags", {}).get("moorstiefel", false):
+		fl["moorstiefel"] = true
+	if data.get("flags", {}).get("quest_arrow", null) != null:
+		fl["quest_arrow"] = data["flags"]["quest_arrow"]
+	fl["migrated_v2"] = true
+	var inv0: Dictionary = data.get("inv", {}).duplicate()
+	for k in ["splitter", "schluessel", "seekarte"]:
+		inv0.erase(k)
+	var out := data.duplicate()
+	out["flags"] = fl
+	out["inv"] = inv0
+	out.erase("explored")
+	out["wv"] = WORLD_VERSION
+	return out
+
+
 func load_game() -> bool:
+	var path := SAVE_PATH
 	if not FileAccess.file_exists(SAVE_PATH):
-		return false
-	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+		if not FileAccess.file_exists(OLD_SAVE_PATH):
+			return false
+		path = OLD_SAVE_PATH
+	var f := FileAccess.open(path, FileAccess.READ)
 	if f == null:
 		return false
 	var data = JSON.parse_string(f.get_as_text())
 	if typeof(data) != TYPE_DICTIONARY:
 		return false
+	if int(data.get("wv", 1)) < WORLD_VERSION:
+		data = migrate_world(data)
+		migrated = true
 	for k in data.get("skills", {}):
 		skills[k] = float(data["skills"][k])
 	for k in data.get("inv", {}):
@@ -1014,7 +1058,7 @@ func load_game() -> bool:
 	weapon_bonus = int(data.get("weapon_bonus", 0))
 	if data.has("explored"):
 		var ex := Marshalls.base64_to_raw(str(data["explored"]))
-		if ex.size() == 4096:
+		if ex.size() == EXP_N * EXP_N:
 			explored = ex
 	var eq = data.get("equip", null)
 	if typeof(eq) == TYPE_DICTIONARY:

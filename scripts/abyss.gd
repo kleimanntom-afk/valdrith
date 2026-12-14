@@ -95,7 +95,7 @@ static func seals() -> int:
 
 
 static func unlocked() -> bool:
-	return Game.flags.get("rift_29", false)
+	return Game.flags.get(Story.final_flag(), false)
 
 
 static func done() -> bool:

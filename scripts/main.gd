@@ -108,6 +108,14 @@ void fragment() {
 	load_map("world", "start")
 	hud.show_title()
 	Game.play_music("title")
+	if Game.migrated:
+		Game.migrated = false
+		hud.show_dialog("Valdrith 2.0 – Eine neue, größere Welt", [
+			"Aetheria ist gewachsen: Die Welt ist jetzt viermal so groß, mit 60 Gebieten, 10 Städten und über 30 Dungeons.",
+			"Dein Held kommt mit: Fähigkeiten, Ausrüstung, Gold, Titel, Erfolge, Begleiter, Reittier, Haus und Truhe bleiben dir.",
+			"Die Welt selbst beginnt von vorn: Alle Risse sind wieder offen, die Splitter verstreut. Neue Städte, neue Händler und neue Gegner warten.",
+			"Ziel: " + current_goal()])
+		Game.save_game()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--test=") and ResourceLoader.exists("res://tests/%s.gd" % a.substr(7)):
 			add_child(load("res://tests/%s.gd" % a.substr(7)).new())
@@ -122,7 +130,8 @@ const THEME_TINT := {
 	"ice": Color(0.75, 0.88, 1.0), "sand": Color(1.0, 0.88, 0.7), "house": Color(1.0, 0.9, 0.78),
 }
 const NPC_IDS := {"1": "smith", "2": "mage", "3": "elder", "4": "hermit", "5": "merchant",
-	"6": "hild", "7": "omarin", "8": "elva", "9": "reinhold"}
+	"6": "hild", "7": "omarin", "8": "elva", "9": "reinhold",
+	"a": "runa", "b": "kasimir", "c": "berta", "d": "tarek", "e": "jorin"}
 
 var wdata: Dictionary = {}
 var world_bytes := PackedByteArray()
@@ -149,7 +158,9 @@ func _load_world_data() -> void:
 	world_bytes = FileAccess.get_file_as_bytes("res://data/world.bin")
 	region_bytes = FileAccess.get_file_as_bytes("res://data/regions.bin")
 	var rf := FileAccess.open("res://data/regions.json", FileAccess.READ)
-	regions = JSON.parse_string(rf.get_as_text())["regions"]
+	var rj: Dictionary = JSON.parse_string(rf.get_as_text())
+	regions = rj["regions"]
+	Story.setup_regions(regions, rj.get("req", {}))
 	# dungeons per region (for quests and dungeon levels)
 	var dung := {}
 	for key in wdata["entrances"]:
@@ -429,9 +440,9 @@ func current_goal() -> String:
 		if Abyss.seals() < 3:
 			return "Brich die Siegel der drei Kultführer (%d/3)" % Abyss.seals()
 		return "Stell dich Xal'Vereth in der Kammer des Abgrunds"
-	if Game.flags.get("rift_29", false) and not Abyss.done():
+	if Game.flags.get(Story.final_flag(), false) and not Abyss.done():
 		return "Kapitel VII: Betritt die Abgrundpforte am Urriss (Stufe %d)" % (region_level(regions.size() - 1) + 3)
-	if Game.flags.get("rift_29", false):
+	if Game.flags.get(Story.final_flag(), false):
 		return "Das Weltenherz ist geheilt und der Abgrund besiegt. Aetheria gehört dir."
 	if Game.flags.get("rift_%d" % k, false):
 		k = mini(k + 1, regions.size() - 1)
@@ -463,7 +474,7 @@ func goal_tile() -> Vector2i:
 	if escort != null and is_instance_valid(escort) and escort.following:
 		var et: Vector2i = escort_dest(escort.region_k)["tile"]
 		return et
-	if Game.flags.get("rift_29", false):
+	if Game.flags.get(Story.final_flag(), false):
 		return abyss_portal_tile() if not Abyss.done() else none
 	var k := regions_open() - 1
 	if Game.flags.get("rift_%d" % k, false):
@@ -480,7 +491,7 @@ func goal_tile() -> Vector2i:
 
 
 func chapter_of(k: int) -> int:
-	return clampi(k / 5, 0, Story.CHAPTERS.size() - 1)
+	return clampi(k * Story.CHAPTERS.size() / maxi(1, regions.size()), 0, Story.CHAPTERS.size() - 1)
 
 
 func _check_rift(delta: float) -> void:
@@ -547,6 +558,7 @@ func rift_closed(k: int) -> void:
 	if k == 0:
 		lines.append("Wo der Riss war, flackert nun ein violettes Tor in die Tiefe: der Endlose Riss. Stell dich davor und drück Aktion, wenn du dich hineinwagst.")
 	if k == regions.size() - 1:
+		Game.flags["urriss"] = true
 		Game.play_music("victory")
 		hud.show_dialog("Das Weltenherz", ["Die fünf Splitter steigen aus deiner Tasche auf und verschmelzen über dem Urriss.",
 			"Das Weltenherz schlägt wieder. Sein Licht flutet die Schattenlande, und der Urriss schließt sich für immer.",
@@ -564,7 +576,7 @@ func rift_closed(k: int) -> void:
 	view.refresh_progress()
 	_spawn_wanderers()
 	lines.append("Der Weg nach %s ist frei. Die Gegner dort sind stärker (Stufe %d), aber auch die Beute wird besser." % [regions[nk]["name"], region_level(nk)])
-	if nk % 5 == 0:
+	if chapter_of(nk) != chapter_of(k):
 		var ch: Dictionary = Story.CHAPTERS[chapter_of(nk)]
 		lines.append(ch["title"])
 		lines.append_array(ch["lines"])
@@ -1674,10 +1686,10 @@ func _wanderer_tick(delta: float) -> void:
 					return
 			if Time.get_ticks_msec() - _bounty_req_t > 8000:
 				_bounty_req_t = Time.get_ticks_msec()
-				Net.request_spawn(str(q["target"]), bp, region_level(k) + 2, "riss" if k >= 10 else "", true, k, str(q["boss_name"]))
+				Net.request_spawn(str(q["target"]), bp, region_level(k) + 2, "riss" if k >= 20 else "", true, k, str(q["boss_name"]))
 			return
 		if bp.distance_to(player.position) < 26.0 * T:
-			var e := spawn_enemy(str(q["target"]), bp, region_level(k) + 2, "riss" if k >= 10 else "")
+			var e := spawn_enemy(str(q["target"]), bp, region_level(k) + 2, "riss" if k >= 20 else "")
 			e.make_elite()
 			e.max_hp *= 2.2
 			e.hp = e.max_hp
@@ -1989,9 +2001,9 @@ func _discover(delta: float) -> void:
 	var t := world.tile_at(player.position)
 	for dy in range(-2, 3):
 		for dx in range(-2, 3):
-			var cx := clampi(t.x / 8 + dx, 0, 63)
-			var cy := clampi(t.y / 8 + dy, 0, 63)
-			Game.explored[cy * 64 + cx] = 1
+			var cx := clampi(t.x / 8 + dx, 0, Game.EXP_N - 1)
+			var cy := clampi(t.y / 8 + dy, 0, Game.EXP_N - 1)
+			Game.explored[cy * Game.EXP_N + cx] = 1
 	var town := in_town(t, 8)
 	_update_music_context(t, town)
 	if town != "" and not Game.flags.get("town_" + town, false):
@@ -2038,9 +2050,9 @@ func map_texture() -> ImageTexture:
 					var c0 := img.get_pixel(x, y).lerp(Color(0.18, 0.08, 0.28), 0.65)
 					img.fill_rect(Rect2i(x, y, 2, 2), c0)
 	var ex := Game.explored
-	for cy in 64:
-		for cx in 64:
-			if ex[cy * 64 + cx] == 0:
+	for cy in Game.EXP_N:
+		for cx in Game.EXP_N:
+			if ex[cy * Game.EXP_N + cx] == 0:
 				img.fill_rect(Rect2i(cx * 8, cy * 8, 8, 8), Color("0a0a12"))
 	for key in wdata["entrances"]:
 		var parts := str(key).split(",")
