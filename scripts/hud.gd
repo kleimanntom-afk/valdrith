@@ -112,6 +112,8 @@ func _input(event: InputEvent) -> void:
 			if menu:
 				_build_menu()
 		if event.pressed:
+			if pad_rebind != "" and _pad_rebind(event.button_index):
+				return
 			_on_pad(event.button_index)
 		return
 	if event is InputEventJoypadMotion:
@@ -124,13 +126,27 @@ func _input(event: InputEvent) -> void:
 		if ax == JOY_AXIS_TRIGGER_LEFT or ax == JOY_AXIS_TRIGGER_RIGHT:
 			var down := v > 0.6
 			if down and not _trig.get(ax, false):
-				_on_pad(100 + ax)
+				if pad_rebind == "" or not _pad_rebind(Game.PAD_TRIG + ax):
+					_on_pad(Game.PAD_TRIG + ax)
 			_trig[ax] = v > 0.3 if _trig.get(ax, false) else down
 		return
 	if event is InputEventScreenTouch or event is InputEventMouseButton:
 		if Game.pad and event.pressed:
 			Game.pad = false
 	if event is InputEventKey and event.pressed and not event.echo:
+		if rebind != "":
+			var kc: int = event.physical_keycode
+			if kc != KEY_ESCAPE:
+				Game.bind_key(rebind, rebind_i, kc)
+				menu_msg = "%s liegt jetzt auf %s." % [Game.KEY_ACTIONS[rebind][0], Game.key_name(kc)]
+			else:
+				menu_msg = ""
+			rebind = ""
+			get_viewport().set_input_as_handled()
+			_build_menu()
+			return
+		if typing():
+			return
 		_on_key(event.physical_keycode)
 		return
 	if event is InputEventScreenTouch:
@@ -173,44 +189,36 @@ func _input(event: InputEvent) -> void:
 				joy_vec = Vector2.ZERO
 
 
+var rebind := ""
+var rebind_i := 0
+
+
+## true while a text field has focus (names, room codes): keys then belong to the text.
+func typing() -> bool:
+	var fo := get_viewport().gui_get_focus_owner()
+	return fo is LineEdit or fo is TextEdit
+
+
 func _on_key(k: int) -> void:
 	if title:
 		title = false
 		get_tree().paused = false
 		return
+	var act := Game.action_for_key(k)
 	if dialog_active():
-		if k in [KEY_E, KEY_SPACE, KEY_ENTER, KEY_J]:
+		if k == KEY_ENTER or act in ["attack", "interact"]:
 			_advance_dialog()
 		return
 	if menu != null:
-		if k in [KEY_TAB, KEY_M, KEY_ESCAPE]:
+		if k == KEY_ESCAPE or act == "menu":
 			close_menu()
 		return
-	match k:
-		KEY_J, KEY_SPACE:
-			_press("attack")
-		KEY_K:
-			_press("shoot")
-		KEY_L:
-			_press("cast")
-		KEY_E:
-			_press("interact")
-		KEY_Q:
-			_press("potion")
-		KEY_T:
-			_press("mount")
-		KEY_SHIFT, KEY_C:
-			_press("dodge")
-		KEY_R:
-			_press("swap_arrow")
-		KEY_I:
-			_press("special")
-		KEY_O:
-			_press("swap_special")
-		KEY_F:
-			_press("swap_spell")
-		KEY_TAB, KEY_M, KEY_ESCAPE:
-			_press("menu")
+	if k == KEY_ESCAPE:
+		_press("menu")
+		return
+	if act in ["up", "down", "left", "right", ""]:
+		return
+	_press(act)
 
 
 ## Game controller (Xbox layout): A Schwert, X Bogen, Y Zauber, B Aktion, LB Heiltrank, RB Spezial,
@@ -242,32 +250,32 @@ func _on_pad(b: int) -> void:
 				close_menu()
 				get_viewport().set_input_as_handled()
 		return
-	match b:
-		JOY_BUTTON_A:
-			_press("attack")
-		JOY_BUTTON_X:
-			_press("shoot")
-		JOY_BUTTON_Y:
-			_press("cast")
-		JOY_BUTTON_B:
-			_press("interact")
-		JOY_BUTTON_LEFT_SHOULDER:
-			_press("potion")
-		JOY_BUTTON_RIGHT_SHOULDER:
-			_press("special")
-		JOY_BUTTON_LEFT_STICK:
-			_press("mount")
-		JOY_BUTTON_RIGHT_STICK:
-			_press("swap_special")
-		100 + JOY_AXIS_TRIGGER_LEFT:
-			_press("dodge")
-		100 + JOY_AXIS_TRIGGER_RIGHT:
-			_press("swap_arrow")
-		JOY_BUTTON_START:
-			_press("menu")
-		JOY_BUTTON_BACK:
-			_press("swap_spell")
+	if b == JOY_BUTTON_START:
+		_press("menu")
+	elif not b in [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT]:
+		var act := Game.pad_action(b)
+		if act != "":
+			_press(act)
 	get_viewport().set_input_as_handled()
+
+
+var pad_rebind := ""
+
+
+## Next controller button after choosing an action in the options goes onto that action.
+func _pad_rebind(b: int) -> bool:
+	if b in [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT]:
+		return false
+	var act := pad_rebind
+	pad_rebind = ""
+	if b == JOY_BUTTON_START:
+		menu_msg = ""
+	else:
+		Game.bind_pad(act, b)
+		menu_msg = "%s liegt jetzt auf %s." % [Game.KEY_ACTIONS[act][0], Game.pad_name(b)]
+	get_viewport().set_input_as_handled()
+	_build_menu()
+	return true
 
 
 func _press(id: String) -> void:
@@ -740,6 +748,8 @@ func _build_menu() -> void:
 		tab_list.append(["event", "Fest"])
 	if menu_tab == "arena":
 		tab_list.append(["arena", "Arena"])
+	if menu_tab == "keys":
+		tab_list.append(["keys", "Steuerung"])
 	if menu_tab == "players" or (Net.active and not Net.peers.is_empty()):
 		tab_list.append(["players", "Spieler"])
 	if menu_tab == "tavern" or not main.pvp_invite_in.is_empty() or not main.pvp.is_empty():
@@ -804,6 +814,8 @@ func _build_menu() -> void:
 			_tab_event(body)
 		"arena":
 			_tab_arena(body)
+		"keys":
+			_tab_keys(body)
 		"players":
 			_tab_players(body)
 	if menu_msg != "":
@@ -1097,33 +1109,95 @@ func _tab_options(body: Control) -> void:
 	var info := Ui.label("Das Spiel speichert außerdem automatisch beim Betreten neuer Orte, beim Schließen des Menüs und beim Beenden.", 8, Ui.TEXT_DIM)
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD
 	right.add_child(info)
+	right.add_child(_button("Steuerung anpassen (Tastatur & Controller)", func():
+		menu_tab = "keys"
+		menu_msg = ""
+		_build_menu()))
 	var qa := _button(("☑" if Game.flags.get("quest_arrow", true) else "☐") + " Questpfeil anzeigen", func():
 		Game.flags["quest_arrow"] = not Game.flags.get("quest_arrow", true)
 		_build_menu())
 	qa.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	right.add_child(qa)
 	_transfer_section(right)
-	right.add_child(Control.new())
-	right.add_child(Ui.label("Steuerung (PC)", 9, Ui.GOLD))
-	for line in ["WASD / Pfeile: Laufen", "J / Leertaste: Schwert", "K: Bogen · R: Pfeilart", "L: Zauber · F: Zauber wechseln",
-			"I: Spezialattacke · O: Spezial wechseln",
-			"E: Aktion (auch Zähmen) · Q: Heiltrank", "Shift / C: Ausweichrolle", "T: Reiten · Tab / M / Esc: Menü"]:
-		right.add_child(Ui.label(line, 8, Ui.TEXT))
-	right.add_child(Ui.label("Controller (Xbox-Belegung)", 9, Ui.GOLD))
-	for line in ["Linker Stick / Steuerkreuz: Laufen", "A: Schwert · X: Bogen · Y: Zauber", "B: Aktion · LB: Heiltrank · RB: Spezial",
-			"LT: Ausweichen · RT: Pfeilart", "L3: Reiten · R3: Spezial wechseln", "Start: Menü · Back: Zauber wechseln",
-			"Im Menü: LB/RB Reiter, A wählen, B zurück"]:
-		right.add_child(Ui.label(line, 8, Ui.TEXT))
 	_wrap_labels(right)
 
 
-func _wrap_labels(n: Node) -> void:
+func _wrap_labels(n: Node, clip := true) -> void:
 	for c in n.get_children():
 		if c is Label:
 			(c as Label).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		elif c is Button:
+		elif c is Button and clip:
 			(c as Button).clip_text = true
-		_wrap_labels(c)
+		_wrap_labels(c, clip)
+
+
+func _tab_keys(body: Control) -> void:
+	var kcol := _column(body, "Tastatur (PC)")
+	var kh := Ui.label("Tippe auf eine Taste und drücke dann die neue. Esc bricht ab, ✕ entfernt die Belegung.", 7, Ui.TEXT_DIM)
+	kcol.add_child(kh)
+	for a in Game.KEY_ACTIONS:
+		var act: String = a
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 2)
+		var nl := Ui.label(str(Game.KEY_ACTIONS[act][0]), 8, Ui.TEXT)
+		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(nl)
+		var ks: Array = Game.keys_of(act)
+		for i in 2:
+			var si: int = i
+			var txt := "…" if (rebind == act and rebind_i == si) else (Game.key_name(int(ks[si])) if si < ks.size() else "–")
+			var kb := _button(txt, func():
+				rebind = act
+				rebind_i = mini(si, Game.keys_of(act).size())
+				menu_msg = "Drücke die neue Taste für „%s“ (Esc = abbrechen)." % Game.KEY_ACTIONS[act][0]
+				_build_menu())
+			kb.custom_minimum_size = Vector2(50, 0)
+			kb.add_theme_font_size_override("font_size", 8)
+			if rebind == act and rebind_i == si:
+				kb.add_theme_color_override("font_color", Ui.GOLD)
+			row.add_child(kb)
+		var xb := _button("✕", func():
+			if Game.keys_of(act).size() > 0:
+				Game.unbind_key(act, Game.keys_of(act).size() - 1)
+			_build_menu())
+		xb.add_theme_font_size_override("font_size", 8)
+		xb.custom_minimum_size = Vector2(16, 0)
+		row.add_child(xb)
+		kcol.add_child(row)
+	kcol.add_child(_button("Standardbelegung", func():
+		Game.default_keys()
+		Game.save_settings()
+		rebind = ""
+		menu_msg = "Tastenbelegung zurückgesetzt."
+		_build_menu()))
+	var pcol := _column(body, "Controller (Xbox)")
+	pcol.add_child(Ui.label("Fest: Linker Stick / Steuerkreuz = Laufen, Start = Menü. Im Menü: LB/RB Reiter, A wählen, B zurück. Wähle eine Aktion und drücke dann die neue Controller-Taste (Start = abbrechen).", 7, Ui.TEXT_DIM))
+	for a in Game.PAD_ACTIONS:
+		var pa: String = a
+		var prow := HBoxContainer.new()
+		var pl := Ui.label(str(Game.KEY_ACTIONS[pa][0]), 8, Ui.TEXT)
+		pl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		prow.add_child(pl)
+		var waiting := pad_rebind == pa
+		var pb := _button("…" if waiting else Game.pad_name(int(Game.pad_keys.get(pa, -1))), func():
+			pad_rebind = pa
+			rebind = ""
+			menu_msg = "Drücke die neue Controller-Taste für „%s“ (Start = abbrechen)." % Game.KEY_ACTIONS[pa][0]
+			_build_menu())
+		pb.custom_minimum_size = Vector2(48, 0)
+		pb.add_theme_font_size_override("font_size", 8)
+		if waiting:
+			pb.add_theme_color_override("font_color", Ui.GOLD)
+		prow.add_child(pb)
+		pcol.add_child(prow)
+	pcol.add_child(_button("Standard-Controllerbelegung", func():
+		Game.pad_keys = Game.PAD_ACTIONS.duplicate()
+		Game.save_settings()
+		pad_rebind = ""
+		menu_msg = "Controller-Belegung zurückgesetzt."
+		_build_menu()))
+	_wrap_labels(kcol, false)
+	_wrap_labels(pcol, false)
 
 
 var pending_import := {}

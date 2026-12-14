@@ -231,8 +231,114 @@ const VOLUME_BUSES := {"Master": "Gesamt", "Music": "Musik", "Combat": "Kampf", 
 const COMBAT_SFX := ["swing", "hit", "arrow", "fireball", "explode", "hurt", "roar", "enemy_die"]
 var volumes := {"Master": 1.0, "Music": 0.8, "Combat": 0.9, "Ui": 0.8}
 
+## PC key bindings: action -> [name, default physical keys]. Esc always opens/closes the menu.
+const KEY_ACTIONS := {
+	"up": ["Hoch", [KEY_W, KEY_UP]], "down": ["Runter", [KEY_S, KEY_DOWN]],
+	"left": ["Links", [KEY_A, KEY_LEFT]], "right": ["Rechts", [KEY_D, KEY_RIGHT]],
+	"attack": ["Schwert", [KEY_J, KEY_SPACE]], "shoot": ["Bogen", [KEY_K]], "swap_arrow": ["Pfeilart wechseln", [KEY_R]],
+	"cast": ["Zauber", [KEY_L]], "swap_spell": ["Zauber wechseln", [KEY_F]],
+	"special": ["Spezialattacke", [KEY_I]], "swap_special": ["Spezial wechseln", [KEY_O]],
+	"dodge": ["Ausweichrolle", [KEY_SHIFT, KEY_C]], "interact": ["Aktion", [KEY_E]], "potion": ["Heiltrank", [KEY_Q]],
+	"mount": ["Reiten", [KEY_T]], "menu": ["Menü", [KEY_TAB, KEY_M]],
+}
+var keys := {}
+## Controller bindings: action -> button (JOY_BUTTON_*, triggers as 100 + axis). Moving (stick/d-pad)
+## and Start (menu) are fixed.
+const PAD_TRIG := 100
+const PAD_ACTIONS := {
+	"attack": JOY_BUTTON_A, "shoot": JOY_BUTTON_X, "cast": JOY_BUTTON_Y, "interact": JOY_BUTTON_B,
+	"potion": JOY_BUTTON_LEFT_SHOULDER, "special": JOY_BUTTON_RIGHT_SHOULDER, "dodge": PAD_TRIG + JOY_AXIS_TRIGGER_LEFT,
+	"swap_arrow": PAD_TRIG + JOY_AXIS_TRIGGER_RIGHT, "mount": JOY_BUTTON_LEFT_STICK, "swap_special": JOY_BUTTON_RIGHT_STICK,
+	"swap_spell": JOY_BUTTON_BACK,
+}
+var pad_keys := {}
+
+
+func pad_action(b: int) -> String:
+	for a in pad_keys:
+		if int(pad_keys[a]) == b:
+			return a
+	return ""
+
+
+func bind_pad(action: String, b: int) -> void:
+	for a in pad_keys:
+		if int(pad_keys[a]) == b:
+			pad_keys[a] = -1
+	pad_keys[action] = b
+	save_settings()
+
+
+static func pad_name(b: int) -> String:
+	var n := {JOY_BUTTON_A: "A", JOY_BUTTON_B: "B", JOY_BUTTON_X: "X", JOY_BUTTON_Y: "Y", JOY_BUTTON_LEFT_SHOULDER: "LB",
+		JOY_BUTTON_RIGHT_SHOULDER: "RB", PAD_TRIG + JOY_AXIS_TRIGGER_LEFT: "LT", PAD_TRIG + JOY_AXIS_TRIGGER_RIGHT: "RT",
+		JOY_BUTTON_LEFT_STICK: "L3", JOY_BUTTON_RIGHT_STICK: "R3", JOY_BUTTON_BACK: "Back", JOY_BUTTON_GUIDE: "Guide",
+		JOY_BUTTON_MISC1: "Teilen", JOY_BUTTON_PADDLE1: "P1", JOY_BUTTON_PADDLE2: "P2", JOY_BUTTON_PADDLE3: "P3", JOY_BUTTON_PADDLE4: "P4"}
+	return n.get(b, "–" if b < 0 else "Taste %d" % b)
+
+
+func default_keys() -> void:
+	pad_keys = PAD_ACTIONS.duplicate()
+	keys = {}
+	for a in KEY_ACTIONS:
+		keys[a] = (KEY_ACTIONS[a][1] as Array).duplicate()
+
+
+func keys_of(action: String) -> Array:
+	return keys.get(action, [])
+
+
+func key_down(action: String) -> bool:
+	for k in keys_of(action):
+		if Input.is_physical_key_pressed(int(k)):
+			return true
+	return false
+
+
+func action_for_key(k: int) -> String:
+	for a in keys:
+		if (keys[a] as Array).has(k):
+			return a
+	return ""
+
+
+## Puts key k on slot i of an action; the key is removed from every other action.
+func bind_key(action: String, i: int, k: int) -> void:
+	for a in keys:
+		(keys[a] as Array).erase(k)
+	var arr: Array = keys[action]
+	if i < arr.size():
+		arr[i] = k
+	else:
+		arr.append(k)
+	save_settings()
+
+
+func unbind_key(action: String, i: int) -> void:
+	var arr: Array = keys[action]
+	if i < arr.size():
+		arr.remove_at(i)
+	save_settings()
+
+
+static func key_name(k: int) -> String:
+	var de := {KEY_SPACE: "Leertaste", KEY_SHIFT: "Umschalt", KEY_CTRL: "Strg", KEY_ALT: "Alt", KEY_TAB: "Tab", KEY_ENTER: "Enter",
+		KEY_UP: "↑", KEY_DOWN: "↓", KEY_LEFT: "←", KEY_RIGHT: "→", KEY_BACKSPACE: "Rücktaste", KEY_CAPSLOCK: "Feststell",
+		KEY_DELETE: "Entf", KEY_INSERT: "Einfg", KEY_HOME: "Pos1", KEY_END: "Ende", KEY_PAGEUP: "Bild↑", KEY_PAGEDOWN: "Bild↓"}
+	if de.has(k):
+		return de[k]
+	var s := OS.get_keycode_string(k)
+	return s if s != "" else "?"
+
+
+func save_settings() -> void:
+	var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify({"volumes": volumes, "keys": keys, "pad": pad_keys}))
+
 
 func _setup_buses() -> void:
+	default_keys()
 	for b in ["Music", "Combat", "Ui"]:
 		if AudioServer.get_bus_index(b) == -1:
 			AudioServer.add_bus()
@@ -245,6 +351,12 @@ func _setup_buses() -> void:
 			for k in d.get("volumes", {}):
 				if volumes.has(k):
 					volumes[k] = clampf(float(d["volumes"][k]), 0.0, 1.0)
+			for a in d.get("pad", {}):
+				if pad_keys.has(a):
+					pad_keys[a] = int(d["pad"][a])
+			for a in d.get("keys", {}):
+				if keys.has(a) and typeof(d["keys"][a]) == TYPE_ARRAY:
+					keys[a] = (d["keys"][a] as Array).map(func(x): return int(x))
 	for k in volumes:
 		set_volume(k, volumes[k], false)
 
@@ -256,9 +368,7 @@ func set_volume(bus: String, v: float, store := true) -> void:
 		AudioServer.set_bus_volume_db(i, linear_to_db(maxf(v, 0.0001)))
 		AudioServer.set_bus_mute(i, v <= 0.001)
 	if store:
-		var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
-		if f:
-			f.store_string(JSON.stringify({"volumes": volumes}))
+		save_settings()
 
 
 func _ready() -> void:

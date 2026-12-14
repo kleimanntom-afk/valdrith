@@ -127,3 +127,50 @@ func controller() -> void:
 	main.player.dodge()
 	print("dodge during cd ignored: ", main.player.dodge_t <= 0.0)
 	god = true
+	await rebinding()
+
+func key(k: int) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = k
+	e.keycode = k
+	e.pressed = true
+	Input.parse_input_event(e)
+	await wait(0.1)
+	var e2 := InputEventKey.new()
+	e2.physical_keycode = k
+	e2.keycode = k
+	e2.pressed = false
+	Input.parse_input_event(e2)
+	await wait(0.1)
+
+func rebinding() -> void:
+	await wait(1.0)
+	hud.open_menu("options")
+	await wait(0.2)
+	hud.menu_tab = "keys"
+	hud._build_menu()
+	await wait(0.2)
+	hud.rebind = "attack"
+	hud.rebind_i = 0
+	await key(KEY_X)
+	print("attack keys ", Game.keys_of("attack").map(func(k): return Game.key_name(k)), " msg ", hud.menu_msg)
+	hud.rebind = "dodge"
+	hud.rebind_i = 0
+	await key(KEY_X)
+	print("X moved to dodge: attack ", Game.keys_of("attack").map(func(k): return Game.key_name(k)), " dodge ", Game.keys_of("dodge").map(func(k): return Game.key_name(k)))
+	hud.pad_rebind = "dodge"
+	await pad(JOY_BUTTON_Y)
+	print("pad dodge ", Game.pad_name(Game.pad_keys["dodge"]), " cast ", Game.pad_name(Game.pad_keys["cast"]))
+	await shot("k01_keys")
+	hud.close_menu()
+	await wait(0.3)
+	await pad(JOY_BUTTON_Y)
+	print("Y -> dodge cd ", snappedf(main.player.dodge_cd, 0.01))
+	await wait(1.0)
+	await key(KEY_X)
+	print("X -> dodge cd ", snappedf(main.player.dodge_cd, 0.01))
+	var txt := FileAccess.get_file_as_string(Game.SETTINGS_PATH)
+	print("settings saved keys ", txt.contains("\"keys\""), " pad ", txt.contains("\"pad\""))
+	Game.default_keys()
+	Game.save_settings()
+	print("reset attack ", Game.keys_of("attack").map(func(k): return Game.key_name(k)), " pad cast ", Game.pad_name(Game.pad_keys["cast"]))

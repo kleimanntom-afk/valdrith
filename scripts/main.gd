@@ -2160,14 +2160,15 @@ func count_enemies() -> int:
 func get_move_input() -> Vector2:
 	var v := hud.joy_vec
 	var k := Vector2.ZERO
-	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT):
-		k.x -= 1
-	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT):
-		k.x += 1
-	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP):
-		k.y -= 1
-	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN):
-		k.y += 1
+	if not hud.typing():
+		if Game.key_down("left"):
+			k.x -= 1
+		if Game.key_down("right"):
+			k.x += 1
+		if Game.key_down("up"):
+			k.y -= 1
+		if Game.key_down("down"):
+			k.y += 1
 	if k != Vector2.ZERO:
 		v = k.normalized()
 	# game controller: left stick or d-pad
