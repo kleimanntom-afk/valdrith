@@ -52,7 +52,7 @@ func go() -> void:
 	await shot("co_host_view")
 	print("HOST enemies after: ", main.count_enemies())
 	# go into a house, client should follow
-	main.load_map("haus-236-229", "stairs")
+	main.load_map("haus-492-485", "stairs")
 	await wait(2.0)
 	print("HOST in house, peer map: ", Net.peers.values()[0]["map"] if not Net.peers.is_empty() else "-")
 	await shot("co_host_house")

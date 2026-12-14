@@ -19,7 +19,7 @@ static func guardian_set(k: int, witch: bool) -> Array:
 	return out
 
 
-static func _alive(b: Node) -> bool:
+static func _alive(b: Variant) -> bool:
 	return is_instance_valid(b) and b.is_inside_tree() and not b.is_queued_for_deletion() and b.hp > 0.0
 
 

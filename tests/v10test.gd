@@ -62,12 +62,12 @@ func run10() -> void:
 	await wait(0.8)
 	print("left to ", main.map_name, " best ", Game.flags.get("tower_best"), " board ", main.board())
 	# NG+
-	Game.flags["rift_29"] = true
+	Game.flags[Story.final_flag()] = true
 	print("can ng ", main.can_start_ng())
 	main.start_ng()
 	await wait(0.8)
 	await skip_dialog()
-	print("ng ", Game.ng(), " regions_open ", Game.flags["regions_open"], " region lvl0 ", main.region_level(0), " rift_0 ", Game.flags.get("rift_0", false), " goal ", main.current_goal())
+	print("ng ", Game.ng(), " regions_open ", Game.flags.get("regions_open", 1), " region lvl0 ", main.region_level(0), " rift_0 ", Game.flags.get("rift_0", false), " goal ", main.current_goal())
 	var seen := {}
 	for i in 400:
 		var it := Items.roll_loot(main.region_level(0) + 10, true)

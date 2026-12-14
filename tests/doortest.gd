@@ -12,7 +12,7 @@ func go() -> void:
 	await wait(0.5)
 	await skip_dialog()
 	Game.flags["home_offer"] = true
-	Game.flags["regions_open"] = 30
+	Game.flags["regions_open"] = 60
 	main.update_locks()
 	var ok := 0
 	var tot := 0

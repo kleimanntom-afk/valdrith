@@ -3,8 +3,8 @@ extends Node
 
 var main: Node
 var hud: Node
-const OX := 224
-const OY := 200
+const OX := 480
+const OY := 456
 
 
 func shot(n: String) -> void:

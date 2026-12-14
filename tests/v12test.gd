@@ -32,7 +32,7 @@ func run12() -> void:
 	await tap(Vector2(240, 135))
 	await wait(0.5)
 	await skip_dialog()
-	Game.flags["regions_open"] = 30
+	Game.flags["regions_open"] = 60
 	main.view.refresh_progress()
 	var args := OS.get_cmdline_user_args()
 	if not args.has("--only7") and not args.has("--onlysea"):
@@ -149,7 +149,7 @@ func shrines() -> void:
 
 func chapter7() -> void:
 	god = true
-	Game.flags["rift_29"] = true
+	Game.flags[Story.final_flag()] = true
 	Game.hp = 99999
 	main.player.invuln = 2.0
 	main.view.refresh_progress()

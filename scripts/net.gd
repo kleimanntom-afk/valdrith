@@ -366,7 +366,9 @@ func _on_connected() -> void:
 		_ws.close()
 		_ws = null
 	_set_status("Verbunden! Warte auf den Gastgeber...")
-	rpc_id(1, "h_hello", my_name, Game.equip.duplicate())
+	var eq := Game.equip.duplicate()
+	eq["_wv"] = Game.WORLD_VERSION
+	rpc_id(1, "h_hello", my_name, eq)
 
 
 func _on_failed() -> void:
@@ -387,6 +389,12 @@ func h_hello(nm: String, eq: Dictionary) -> void:
 		return
 	var id := multiplayer.get_remote_sender_id()
 	nm = nm.substr(0, 16)
+	if int(eq.get("_wv", 1)) != Game.WORLD_VERSION:
+		# an older game version has a different world: send it away
+		rpc_id(id, "c_refused", "Andere Spielversion. Beide brauchen Valdrith 2.0.")
+		Game.toast.emit("%s hat eine andere Spielversion." % nm, Color("ffb080"))
+		return
+	eq.erase("_wv")
 	peers[id] = {"name": nm, "map": "", "x": 0.0, "y": 0.0, "fx": 0.0, "fy": 1.0, "swing": 0.0, "hp": 1.0, "equip": eq}
 	Game.toast.emit("%s ist deinem Spiel beigetreten!" % nm, Color("a0ffa0"))
 	status = "Du bist Gastgeber. Mitspieler: %d" % peers.size()
@@ -400,6 +408,13 @@ func h_hello(nm: String, eq: Dictionary) -> void:
 		if pid != id:
 			rpc_id(pid, "r_joined", id, nm, eq)
 	changed.emit()
+
+
+@rpc("authority", "reliable")
+func c_refused(msg: String) -> void:
+	leave_game()
+	_set_status(msg)
+	Game.toast.emit(msg, Color("ff8070"))
 
 
 @rpc("authority", "reliable")
