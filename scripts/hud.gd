@@ -341,7 +341,10 @@ func _draw_minimap() -> void:
 				for y in h:
 					for x in w:
 						var c: String = main.world.get_c(x, y)
-						_mini_src.set_pixel(x, y, Color(0.08, 0.07, 0.1) if c in ["#", "t"] else Color(0.42, 0.4, 0.38))
+						if main.map_theme == "sea":
+							_mini_src.set_pixel(x, y, Color(0.12, 0.25, 0.45) if c == "~" else (Color(0.75, 0.68, 0.45) if c == "s" else (Color(0.4, 0.3, 0.2) if c == "b" else Color(0.3, 0.45, 0.22))))
+						else:
+							_mini_src.set_pixel(x, y, Color(0.08, 0.07, 0.1) if c in ["#", "t"] else Color(0.42, 0.4, 0.38))
 		var img := Image.create(span, span, false, Image.FORMAT_RGB8)
 		img.fill(Color(0.03, 0.03, 0.05))
 		img.blit_rect(_mini_src, Rect2i(pt.x - span / 2, pt.y - span / 2, span, span), Vector2i.ZERO)
@@ -1360,7 +1363,7 @@ func _tab_gear(body: Control) -> void:
 	keys.sort_custom(func(x, y): return Items.def(x).get("rarity", 0) * 10 + Items.def(x).get("tier", 0) > Items.def(y).get("rarity", 0) * 10 + Items.def(y).get("tier", 0))
 	for k in ["trank", "trank_klein", "manatrank", "kraft", "schutz", "fackel", "pfeile", "eisenpfeile", "feuerpfeile", "frostpfeile", "giftpfeile", "holz", "erz", "felle", "kraeuter", "pilze",
 			"spinnenseide", "giftdruese", "frostkristall", "golemkern", "chitin", "sonnenstaub", "essenz", "rissglas", "schluessel",
-			"zuegel", "angel", "forelle", "aal", "eisfisch", "goldkarpfen", "schattenfisch", "riesenhecht",
+			"zuegel", "boot", "seekarte", "perle", "angel", "forelle", "aal", "eisfisch", "goldkarpfen", "schattenfisch", "riesenhecht",
 			"bratfisch", "aaleintopf", "eissuppe", "karpfen_gewuerzt", "schattenmahl", "festmahl"]:
 		if int(Game.inv.get(k, 0)) > 0:
 			keys.append(k)

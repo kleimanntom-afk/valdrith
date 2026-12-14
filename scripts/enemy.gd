@@ -13,6 +13,8 @@ const TYPES := {
 	"scorpion": {"hp": 22.0, "speed": 50.0, "dmg": 7.0, "aggro": 120.0, "sprite": "slime", "gold": 5, "herb": 0.0, "name": "Glutskorpion"},
 	"bear": {"hp": 38.0, "speed": 48.0, "dmg": 9.0, "aggro": 110.0, "sprite": "wolf", "gold": 4, "herb": 0.0, "name": "Grizzly"},
 	"shade": {"hp": 16.0, "speed": 44.0, "dmg": 6.0, "aggro": 160.0, "sprite": "", "gold": 4, "herb": 0.0, "name": "Schemen"},
+	"pirate": {"hp": 26.0, "speed": 52.0, "dmg": 8.0, "aggro": 130.0, "sprite": "skeleton", "gold": 9, "herb": 0.0, "name": "Pirat"},
+	"schiff": {"hp": 70.0, "speed": 34.0, "dmg": 9.0, "aggro": 170.0, "sprite": "", "gold": 18, "herb": 0.0, "name": "Piratenschiff"},
 }
 
 ## Region loot: material each monster family drops (needed for higher crafting tiers).
@@ -67,6 +69,9 @@ func setup(k: String, lvl := 1, var_name := "") -> void:
 	if cfg["sprite"] != "":
 		tex = Art.sprite(cfg["sprite"])
 	radius = 5.0
+	if k == "schiff":
+		naval = true
+		radius = 9.0
 	state_t = randf() * 1.5
 	add_to_group("enemies")
 
@@ -140,6 +145,22 @@ func _process(delta: float) -> void:
 			if kind == "spider" and d < 90.0 and d > 30.0 and throw_cd <= 0.0:
 				throw_cd = randf_range(2.5, 4.0)
 				main.spawn_projectile("poison", position, to_p.normalized() * 100.0, cfg["dmg"] * 0.7, "enemy", "")
+			if kind == "pirate" and d < 110.0 and d > 30.0 and throw_cd <= 0.0:
+				throw_cd = randf_range(2.4, 3.6)
+				main.spawn_projectile("kugel", position, to_p.normalized() * 150.0, cfg["dmg"] * 0.8, "enemy", "")
+				Game.play_sfx("explode", 0.4)
+			if kind == "schiff":
+				# ships keep their distance and fire broadsides
+				if d < 70.0:
+					dir = -to_p.normalized()
+				elif d < aggro:
+					dir = to_p.normalized().rotated(PI / 2.5)
+				if d < 150.0 and throw_cd <= 0.0:
+					throw_cd = randf_range(2.6, 3.8)
+					for sa in [-0.25, 0.0, 0.25]:
+						main.spawn_projectile("kugel", position, to_p.normalized().rotated(sa) * 120.0, cfg["dmg"] * 0.8, "enemy", "")
+					main.fx.burst(position, Color("e0e0e0"), 8)
+					Game.play_sfx("explode", 0.3)
 			if kind == "skeleton" and d < 120.0 and d > 34.0 and throw_cd <= 0.0:
 				throw_cd = randf_range(2.2, 3.4)
 				main.spawn_projectile("bone", position, to_p.normalized() * 110.0, cfg["dmg"] * 0.7, "enemy", "")
@@ -193,6 +214,12 @@ func die() -> void:
 		main.spawn_pickup("kraeuter", 1, position + Vector2(4, 0))
 	if randf() < 0.08:
 		main.spawn_pickup("trank", 1, position + Vector2(-4, 0))
+	if kind == "schiff":
+		main.spawn_pickup("holz", 3, position + Vector2(-4, 4))
+		if randf() < 0.35:
+			main.spawn_pickup("perle", 1, position + Vector2(4, -4))
+	if kind == "pirate" and randf() < 0.12:
+		main.spawn_pickup("perle", 1, position + Vector2(4, -4))
 	if MATERIAL.has(kind) and randf() < float(MATERIAL[kind][1]) * (2.0 if elite else 1.0):
 		main.spawn_pickup(MATERIAL[kind][0], 2 if kind == "bear" else 1, position + Vector2(-3, 3))
 	if kind == "golem" and randf() < 0.5:

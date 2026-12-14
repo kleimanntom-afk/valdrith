@@ -29,6 +29,19 @@ func set_mounted(on: bool) -> void:
 		Game.toast.emit("Du steigst auf deinen Reitwolf.", Color("d0e0ff"))
 
 
+var sailing := false
+
+
+func set_sailing(on: bool) -> void:
+	sailing = on
+	naval = on
+	if on and mounted:
+		set_mounted(false)
+	Game.mount_mult = (1.45 + Game.skills["tierkunde"] / 1000.0) if on else 1.0
+	main.fx.puff(position + Vector2(0, 4))
+	Game.play_sfx("select", 0.0)
+
+
 func _ready() -> void:
 	radius = 5.0
 	tex_down = Art.sprite("hero_down")

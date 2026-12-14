@@ -16,6 +16,7 @@ const VARIANTS := {
 	"kaldor": {"name": "Kaldor, der Frostwächter", "hp": 480.0, "tint": Color(0.65, 0.85, 1.3), "flag": "boss3_dead", "drop": "frostklinge", "gold": 120},
 	"zirra": {"name": "Zirra, die Sandseherin", "hp": 560.0, "tint": Color(1.25, 1.0, 0.65), "flag": "boss4_dead", "drop": "sonnenamulett", "gold": 150},
 	"schatten": {"name": "Der Schattenkönig", "hp": 800.0, "tint": Color(0.55, 0.45, 0.8), "flag": "boss5_dead", "drop": "schattenplatte", "gold": 250},
+	"see": {"name": "Nhyra, die Tiefenmutter", "hp": 800.0, "tint": Color(0.5, 0.95, 0.9), "flag": "boss_see_dead", "drop": "", "gold": 600},
 	"abgrund": {"name": "Xal'Vereth, der Hungernde Abgrund", "hp": 900.0, "tint": Color(0.45, 0.22, 0.5), "flag": "boss7_dead", "drop": "", "gold": 900},
 }
 var variant := ""
@@ -27,7 +28,7 @@ var rift_k := -1
 var attacks: Array = []
 var phase_sets: Array = []
 var minion := "skeleton" if true else "wisp"
-const HP_FACTOR := {"kaldor": 1.0, "zirra": 1.0, "schatten": 1.9, "abgrund": 2.6, "": 0.8}
+const HP_FACTOR := {"kaldor": 1.0, "zirra": 1.0, "schatten": 1.9, "abgrund": 2.6, "see": 1.8, "": 0.8}
 
 
 ## Scales a dungeon boss to the area level.
@@ -79,6 +80,13 @@ func set_variant(v: String) -> void:
 			phase_sets = [["charge", "spiral", "bone_ring"], ["meteor", "leap", "summon", "spiral"],
 				["meteor", "spiral", "frost_nova", "leap", "ground_slam", "charge"]]
 			attacks = phase_sets[0]
+		"see":
+			naval = true
+			set_meta("bullet", "wasser")
+			set_meta("fxcol", Color(0.3, 0.75, 1.0))
+			phase_sets = [["tentacles", "bone_ring", "tide"], ["whirl", "tentacles", "geysers", "tide"],
+				["geysers", "whirl", "tentacles", "spiral", "tide", "geysers"]]
+			attacks = phase_sets[0]
 		"abgrund":
 			minion = "shade"
 			set_meta("bullet", "void")
@@ -93,7 +101,7 @@ func _ready() -> void:
 	if has_meta("hp_override"):
 		max_hp = get_meta("hp_override")
 	hp = max_hp
-	radius = 10.0 if variant != "abgrund" else 13.0
+	radius = 10.0 if variant not in ["abgrund", "see"] else 13.0
 	draw_scale = 2.0
 	tex = Art.sprite("boss")
 	add_to_group("enemies")
@@ -281,6 +289,15 @@ func die() -> void:
 		_drop_legendary(0.5 if rift_k == 29 else 0.1 + 0.004 * level)
 		main.boss_defeated()
 		main.rift_closed(rift_k)
+		queue_free()
+		return
+	if variant == "see":
+		main.spawn_pickup("gold", 600 + 30 * level, position + Vector2(14, 0))
+		main.spawn_pickup(Items.roll_loot(level + 2, true), 1, position + Vector2(-14, 0))
+		main.spawn_pickup("essenz", 5, position + Vector2(0, -14))
+		_drop_legendary(0.5)
+		main.boss_defeated()
+		main.sea_boss_down()
 		queue_free()
 		return
 	if variant == "abgrund":

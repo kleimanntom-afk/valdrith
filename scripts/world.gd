@@ -114,6 +114,26 @@ func blocked(p: Vector2, r: float) -> bool:
 	return false
 
 
+## Projectiles fly over water.
+func blocks_shot(p: Vector2) -> bool:
+	for pt in [p + Vector2(-1, -0.6), p + Vector2(1, 1)]:
+		var t := tile_at(pt)
+		if code(t.x, t.y) != 126 and is_solid(t.x, t.y):
+			return true
+	return false
+
+
+## Ships: every corner must be open water.
+func blocked_naval(p: Vector2, r: float) -> bool:
+	for pt in [p + Vector2(-r, -r * 0.6), p + Vector2(r, -r * 0.6), p + Vector2(-r, r), p + Vector2(r, r)]:
+		var t := tile_at(pt)
+		if t.x < 0 or t.y < 0 or t.x >= w or t.y >= h or code(t.x, t.y) != 126:
+			return true
+		if not region.is_empty() and locked[region[t.y * w + t.x]] == 1:
+			return true
+	return false
+
+
 func pixel_size() -> Vector2:
 	return Vector2(w * T, h * T)
 

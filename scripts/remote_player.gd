@@ -10,6 +10,7 @@ var swing_t := 0.0
 var target := Vector2.ZERO
 var hp_ratio := 1.0
 var mounted := false
+var sailing := false
 
 
 func _ready() -> void:

@@ -12,6 +12,8 @@ var tex: Texture2D
 var flip := false
 var bob := 0.0
 var draw_scale := 1.0
+## moves on open water only (ships, sea monster, hero while sailing)
+var naval := false
 var shadow := true
 ## status effects (frost slow, burn/poison damage over time)
 var slow_t := 0.0
@@ -48,13 +50,13 @@ func move(v: Vector2) -> bool:
 		v *= 0.45
 	if v.x != 0.0:
 		var np := position + Vector2(v.x, 0)
-		if not main.world.blocked(np, radius):
+		if not (main.world.blocked_naval(np, radius) if naval else main.world.blocked(np, radius)):
 			position = np
 		else:
 			hit = true
 	if v.y != 0.0:
 		var np2 := position + Vector2(0, v.y)
-		if not main.world.blocked(np2, radius):
+		if not (main.world.blocked_naval(np2, radius) if naval else main.world.blocked(np2, radius)):
 			position = np2
 		else:
 			hit = true

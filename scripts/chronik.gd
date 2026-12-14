@@ -35,6 +35,8 @@ const ACH := [
 	["fuerst", "Fürstenfall", "Besiege 10 Rissfürsten.", "riftlords", 10, "Fürstentöter", 3000],
 	["segen1", "Erwählt", "Erhalte den Segen eines Gottes.", "blessings", 1, "Erwählter", 500],
 	["segen6", "Liebling der Götter", "Erhalte alle sechs Göttersegen.", "blessings", 6, "Götterliebling", 4000],
+	["seefahrer", "Seebär", "Stich 10-mal mit deinem Boot in See.", "voyages", 10, "Seebär", 600],
+	["tiefe", "Herr der Tiefe", "Besiege Nhyra, die Tiefenmutter.", "seaboss", 1, "Bezwinger der Tiefe", 3000],
 	["abgrund", "Bezwinger des Abgrunds", "Besiege Xal'Vereth in Kapitel VII.", "abyss", 1, "Abgrundbezwinger", 5000],
 	["bestie", "Gelehrter der Bestien", "Trage 16 Monsterarten ins Bestiarium ein.", "@bestiary", 16, "Gelehrter der Bestien", 1200],
 ]
@@ -52,6 +54,8 @@ const LORE := {
 	"scorpion": "Wüstenjäger mit hartem Chitin. Zähmbar.",
 	"bear": "Mächtige Bären der Wildnis. Schwer zu zähmen.",
 	"shade": "Schatten aus den Rissen. Werfen dunkle Kugeln.",
+	"pirate": "Gesetzlose des Splittermeers. Feuern Pistolen auf kurze Distanz.",
+	"schiff": "Schwarze Segel. Halten Abstand und feuern Breitseiten.",
 	"frost": "Eiswesen des hohen Nordens.",
 	"sand": "Sandgeister der Wüste.",
 	"riss": "Kreaturen, die direkt aus den Rissen kriechen.",

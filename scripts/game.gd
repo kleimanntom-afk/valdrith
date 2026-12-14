@@ -20,7 +20,7 @@ const ITEM_NAMES := {
 	"spinnenseide": "Spinnenseide", "golemkern": "Golemkern", "chitin": "Chitinplatte",
 	"trank_klein": "Kleine Heiltränke", "manatrank": "Manatränke", "kraft": "Stärketränke", "schutz": "Schutztränke", "fackel": "Fackeln",
 	"zuegel": "Reitwolf-Zügel", "angel": "Angel", "forelle": "Forelle", "aal": "Moor-Aal", "eisfisch": "Eisfisch", "goldkarpfen": "Goldkarpfen",
-	"schattenfisch": "Schattenfisch", "riesenhecht": "Riesenhecht",
+	"schattenfisch": "Schattenfisch", "riesenhecht": "Riesenhecht", "boot": "Segelboot", "seekarte": "Salzherz' Seekarte", "perle": "Meeresperle",
 	"bratfisch": "Gebratene Forelle", "aaleintopf": "Aal-Eintopf", "eissuppe": "Eisfisch-Suppe",
 	"karpfen_gewuerzt": "Gewürzter Goldkarpfen", "schattenmahl": "Schattenfisch-Ragout", "festmahl": "Hecht-Festmahl",
 }

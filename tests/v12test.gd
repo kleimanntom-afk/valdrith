@@ -34,9 +34,12 @@ func run12() -> void:
 	await skip_dialog()
 	Game.flags["regions_open"] = 30
 	main.view.refresh_progress()
-	if not OS.get_cmdline_user_args().has("--only7"):
+	var args := OS.get_cmdline_user_args()
+	if not args.has("--only7") and not args.has("--onlysea"):
 		await shrines()
-	await chapter7()
+	if not args.has("--onlysea"):
+		await chapter7()
+	await seafaring()
 	print("V12 DONE")
 	get_tree().quit()
 
@@ -216,3 +219,116 @@ func chapter7() -> void:
 	await wait(0.8)
 	await skip_dialog()
 	print("back on ", main.map_name)
+
+func seafaring() -> void:
+	god = true
+	if main.map_name != "world":
+		main.load_map("world", "start")
+		await wait(0.5)
+	Game.inv["gold"] = 5000
+	print("dock open ", main.sea_dock_open(), " dock ", main.sea_dock_tile(), " sandhafen ", main.sandhafen_stone())
+	var dt: Vector2i = main.sea_dock_tile()
+	tp(dt.x, dt.y, Vector2.DOWN)
+	await wait(0.8)
+	await shot("m01_dock")
+	main.do_interact()
+	await wait(0.2)
+	await skip_dialog()
+	main.do_interact()
+	await wait(0.2)
+	await skip_dialog()
+	print("boat ", Game.inv.get("boot", 0), " gold ", Game.inv["gold"])
+	main.do_interact()
+	await wait(0.8)
+	await skip_dialog()
+	print("map ", main.map_name, " lvl ", main.map_level, " enemies ", main.count_enemies(), " goal ", main.current_goal())
+	await shot("m02_harbor")
+	# walk to the boat and board
+	main.player.position = main.boat_pos + Vector2(-20, 0)
+	await wait(0.3)
+	main.do_interact()
+	await wait(0.4)
+	print("sailing ", main.player.sailing, " naval ", main.player.naval, " speed ", Game.move_speed())
+	await shot("m03_sailing")
+	# sail east a bit with input simulation: move directly
+	var start: Vector2 = main.player.position
+	for i in 30:
+		main.player.move(Vector2(3, 0))
+		await get_tree().process_frame
+	print("moved on water ", main.player.position.x - start.x)
+	# ships
+	var ships := 0
+	for e in main.get_enemies():
+		if e.kind == "schiff":
+			ships += 1
+	print("ships ", ships)
+	var sh: Node2D = null
+	for e in main.get_enemies():
+		if e.kind == "schiff":
+			sh = e
+			break
+	if sh:
+		main.player.position = sh.position + Vector2(-60, 10)
+		await wait(1.5)
+		await shot("m04_pirate_ship")
+	# land on the pirate island
+	var isl: Vector2i = Sea.ISLANDS[1][0]
+	var r: int = Sea.ISLANDS[1][1]
+	main.player.position = Vector2((isl.x - r - 1) * 16 + 8, isl.y * 16 + 8)
+	main.player.facing = Vector2.RIGHT
+	await wait(0.3)
+	var near_water := false
+	for i in 6:
+		var tt: Vector2i = main.world.tile_at(main.player.position)
+		if main.world.get_c(tt.x, tt.y) == "~":
+			near_water = true
+			break
+		main.player.position.x -= 16
+	main.do_interact()
+	await wait(0.4)
+	print("landed ", not main.player.sailing, " tile ", main.world.get_c(main.world.tile_at(main.player.position).x, main.world.tile_at(main.player.position).y))
+	await shot("m05_island")
+	# captain
+	var cap: Node2D = null
+	for e in main.get_enemies():
+		if e.has_meta("sea_captain"):
+			cap = e
+	print("captain ", cap.display_name if cap else "none")
+	if cap:
+		main.player.position = cap.position + Vector2(0, 40)
+		main.player.set_sailing(false)
+		await wait(0.8)
+		await shot("m06_captain")
+		cap.take_hit(9999999.0, Vector2.ZERO)
+		await wait(0.4)
+		await skip_dialog()
+	print("captain down ", Sea.captain_down(), " karte ", Game.inv.get("seekarte", 0), " boss ", main.boss.display_name if main.boss else "none", " goal ", main.current_goal())
+	if main.boss:
+		var b: Node = main.boss
+		main.player.position = b.position + Vector2(-70, 0)
+		main.player.set_sailing(true)
+		for i in 12:
+			await wait(0.35)
+			await skip_dialog()
+		await shot("m07_nhyra")
+		b.take_hit(b.max_hp * 0.4, Vector2.ZERO)
+		await wait(0.3)
+		await skip_dialog()
+		b.take_hit(b.max_hp * 0.3, Vector2.ZERO)
+		for i in 10:
+			await wait(0.35)
+			await skip_dialog()
+		await shot("m08_nhyra_p3")
+		if is_instance_valid(b):
+			b.take_hit(9999999.0, Vector2.ZERO)
+		await wait(0.5)
+		await skip_dialog()
+		await skip_dialog()
+	print("boss_see_dead ", Sea.boss_down(), " ach tiefe ", Chronik.done("tiefe"), " perlen ", Game.inv.get("perle", 0))
+	# back home
+	main.player.set_sailing(false)
+	var hb: Vector2i = Sea.HARBOR
+	main.player.position = Vector2(hb.x * 16 + 8, hb.y * 16 + 8)
+	main.do_interact()
+	await wait(0.8)
+	print("back on ", main.map_name, " at ", main.world.tile_at(main.player.position))

@@ -32,7 +32,7 @@ func _process(delta: float) -> void:
 	if life <= 0.0:
 		queue_free()
 		return
-	if main.world.blocked(position, 1.0):
+	if main.world.blocks_shot(position):
 		_impact()
 		return
 	if team == "player":

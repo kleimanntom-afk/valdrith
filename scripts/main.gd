@@ -419,6 +419,12 @@ func rift_ready(k: int) -> bool:
 func current_goal() -> String:
 	var n := regions_open()
 	var k := n - 1
+	if map_name == Sea.NAME:
+		if not Sea.captain_down():
+			return "Besiege %s in der Salzherz-Feste (Nordosten)" % Sea.CAPTAIN
+		if not Sea.boss_down():
+			return "Segle zum Strudel im Südosten und stell dich %s" % Sea.BOSS_NAME
+		return "Das Splittermeer gehört dir. Plündere die Inseln!"
 	if map_name == Abyss.NAME and not Abyss.done():
 		if Abyss.seals() < 3:
 			return "Brich die Siegel der drei Kultführer (%d/3)" % Abyss.seals()
@@ -537,6 +543,8 @@ func on_enemy_killed(e: Node) -> void:
 		Chronik.record_kill(e.kind, e.elite)
 		if e.variant != "" and Chronik.LORE.has(e.variant):
 			Chronik.record_kill(e.variant, false, false)
+	if e.has_meta("sea_captain"):
+		_sea_captain_down()
 	if e.has_meta("abgrund_lt"):
 		_abyss_seal_broken(int(e.get_meta("abgrund_lt")))
 	if map_name != "world":
@@ -616,6 +624,8 @@ func map_title(n: String) -> String:
 			return "Versunkener Tempel"
 		"abgrund":
 			return "Die Abgrundtiefe"
+		"meer":
+			return "Das Splittermeer"
 	if n.begins_with("haus-"):
 		return house_info(n)["title"]
 	if n.begins_with("riss-"):
@@ -676,6 +686,11 @@ func load_map(n: String, spawn: String) -> void:
 				text = _house_text(n)
 				map_theme = "house"
 				map_level = 3
+			"meer":
+				text = Sea.gen()
+				map_theme = "sea"
+				map_level = sea_level()
+				dungeon_enemies = Sea.ENEMIES.duplicate()
 			"abgrund":
 				text = Abyss.gen()
 				map_theme = "rift"
@@ -694,12 +709,12 @@ func load_map(n: String, spawn: String) -> void:
 				map_level = int(dd["level"])
 				dungeon_enemies = dd["enemies"]
 		# dungeon level follows the region of its entrance
-		if Game.flags.has("return_x") and not n.begins_with("riss-") and not n.begins_with("haus-") and n != "abgrund":
+		if Game.flags.has("return_x") and not n.begins_with("riss-") and not n.begins_with("haus-") and n != "abgrund" and n != "meer":
 			map_level = region_level(region_of_tile(int(Game.flags["return_x"]), int(Game.flags["return_y"]) - 1)) + 1
 		world.region = PackedByteArray()
 		markers = world.load_text(text, "_")
 		base_tint = THEME_TINT.get(map_theme, Color.WHITE)
-		Game.play_music("town" if map_theme == "house" else "music_dungeon")
+		Game.play_music("town" if map_theme == "house" else ("music_overworld" if map_theme == "sea" else "music_dungeon"))
 	for l in lights.get_children():
 		l.queue_free()
 	if n != "world":
@@ -730,6 +745,10 @@ func load_map(n: String, spawn: String) -> void:
 		_spawn_resident(n)
 	if n == Abyss.NAME and not Net.client():
 		_spawn_abyss_lieutenants()
+	if n == Sea.NAME:
+		boat_pos = Vector2((Sea.BOAT_START.x + 0.5) * T, (Sea.BOAT_START.y + 0.5) * T)
+		if not Net.client():
+			_spawn_sea()
 	puzzles = []
 	if n.begins_with("dg_"):
 		_build_puzzles(n)
@@ -740,6 +759,7 @@ func load_map(n: String, spawn: String) -> void:
 	_update_light(0.0)
 	player = Player.new()
 	player.main = self
+	Game.mount_mult = 1.0
 	var start := Vector2.ZERO
 	for m in markers:
 		var pos := Vector2(m["x"] * T + T / 2.0, m["y"] * T + T / 2.0)
@@ -824,6 +844,8 @@ func _spawn_boss(n: String, pos: Vector2) -> void:
 		b.setup_tower(RiftTower.parse(n)[0], map_level)
 		entities.add_child(b)
 		boss = b
+		return
+	if n == Sea.NAME:
 		return
 	if n == Abyss.NAME:
 		if Abyss.done():
@@ -2273,6 +2295,9 @@ func toggle_mount() -> void:
 	if int(Game.inv.get("zuegel", 0)) <= 0:
 		Game.toast.emit("Du hast kein Reittier. Zügel gibt es bei Händlern.", Color(0.9, 0.8, 0.7))
 		return
+	if player.sailing:
+		Game.toast.emit("Auf dem Boot kannst du nicht reiten.", Color(0.9, 0.8, 0.7))
+		return
 	if not player.mounted and map_name != "world":
 		Game.toast.emit("Hier drinnen kannst du nicht reiten.", Color(0.9, 0.8, 0.7))
 		return
@@ -2393,6 +2418,11 @@ func do_interact() -> void:
 		return
 	if map_name == "world" and taming.is_empty() and _try_tame():
 		return
+	if map_name == Sea.NAME and sea_interact():
+		return
+	if map_name == "world" and sea_dock_open() and Vector2(world.tile_at(player.position)).distance_to(Vector2(sea_dock_tile())) < 2.6:
+		dock_interact()
+		return
 	var sg := shrine_near()
 	if sg != "":
 		shrine_interact(sg)
@@ -2418,7 +2448,14 @@ func do_interact() -> void:
 				if c == "K":
 					Game.add_item("schluessel", 1)
 					Game.add_item("pfeile", 10)
-				elif map_name.begins_with("dg_"):
+				elif map_name == Sea.NAME:
+					Game.add_item("gold", 30 * map_level + randi() % 60)
+					if randf() < 0.5:
+						Game.add_item("perle", 1 + randi() % 2)
+					if randf() < 0.4:
+						spawn_pickup(Items.roll_gem(map_level), 1, player.position + player.facing * 10.0 + Vector2(-6, 0))
+					spawn_pickup(Items.roll_loot(map_level + 1, true), 1, player.position + player.facing * 10.0)
+				elif map_name.begins_with("dg_") or map_name == Abyss.NAME:
 					if randf() < 0.35:
 						spawn_pickup(Items.roll_gem(map_level), 1, player.position + player.facing * 10.0 + Vector2(-6, 0))
 					Game.add_item("trank", 1)
@@ -2539,6 +2576,8 @@ func boss_intro(b: Entity) -> void:
 		hud.show_dialog("Kaldor", ["Kälte... Stille... und dann kommst DU.", "Der Splitter hält mein Eis am Leben. Du wirst hier erfrieren wie alle vor dir!"])
 	elif bv == "zirra":
 		hud.show_dialog("Zirra", ["Ich habe dich kommen sehen, Wanderer. Im Sand, in den Sternen.", "Und ich sah auch dein Ende. Hier. Heute."])
+	elif bv == "see":
+		hud.show_dialog("Nhyra", ["Das Meer gehört MIR. Jedes Schiff, jeder Seemann, jeder Tropfen.", "Salzherz fütterte mich mit Gefangenen. Heute fütterst DU mich."])
 	elif bv == "abgrund":
 		hud.show_dialog("Xal'Vereth", ["Endlich. Der kleine Held, der mein Werkzeug zerbrach.",
 			"Der Schattenkönig, der Kult, die Risse – alles war nur Hunger. MEIN Hunger.", "Komm näher. Ich verschlinge Welten. Du bist nur ein Bissen."])
@@ -2555,6 +2594,12 @@ func boss_intro(b: Entity) -> void:
 func boss_phase(b: Node, ph: int) -> void:
 	Game.play_sfx("roar", 0.0)
 	shake(8.0)
+	if b.variant == "see":
+		hud.show_dialog("Nhyra", ["Die Flut steigt!"] if ph == 2 else ["Ich ziehe dich hinab in die Tiefe, wo das Licht stirbt!"])
+		if ph == 3:
+			Game.play_music("final")
+			b.dmg_mult *= 1.2
+		return
 	if b.variant == "abgrund":
 		if ph == 2:
 			hud.show_dialog("Xal'Vereth", ["Du schmeckst nach Licht. Wie widerlich.", "Dann eben Dunkelheit. Nur ein Kreis wird dich noch schützen."])
@@ -2634,6 +2679,193 @@ func start_ng() -> void:
 # ------------------------------------------------------------------ the endless rift
 func tower_level(floor_n: int) -> int:
 	return region_level(regions_open() - 1) + 1 + floor_n
+
+
+# ------------------------------------------------------------------ seafaring
+var boat_pos := Vector2.ZERO
+var _dock_tile := Vector2i(-1, -1)
+
+
+func sandhafen_stone() -> Vector2i:
+	for town in wdata["towns"]:
+		if town["name"] == "Sandhafen":
+			return Vector2i(int(town["stone"][0]), int(town["stone"][1]))
+	return Vector2i(-1, -1)
+
+
+## Land tile at the shore next to Sandhafen where the harbor master waits.
+func sea_dock_tile() -> Vector2i:
+	if _dock_tile.x >= 0:
+		return _dock_tile
+	var st := sandhafen_stone()
+	if map_name != "world" or st.x < 0:
+		return Vector2i(-1, -1)
+	var best := Vector2i(-1, -1)
+	var bd := 9999.0
+	for y in range(st.y - 30, st.y + 31):
+		for x in range(st.x - 30, st.x + 31):
+			if world.code(x, y) != 126:
+				continue
+			var land := false
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var c2 := world.get_c(x + d.x, y + d.y)
+				if not world.is_solid(x + d.x, y + d.y) and c2 != "~":
+					land = true
+			if not land:
+				continue
+			var dd := Vector2(x - st.x, y - st.y).length()
+			if dd < bd:
+				bd = dd
+				best = Vector2i(x, y)
+	if best.x < 0:
+		_dock_tile = _walkable_near(st + Vector2i(5, 3), world.region_at(st.x, st.y), 2)
+		return _dock_tile
+	for d in [Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1)]:
+		var t: Vector2i = best + d
+		if not world.is_solid(t.x, t.y) and world.get_c(t.x, t.y) != "~":
+			_dock_tile = t
+			return t
+	_dock_tile = best
+	return best
+
+
+func sea_dock_open() -> bool:
+	var st := sandhafen_stone()
+	return st.x >= 0 and world.region_at(st.x, st.y) < regions_open()
+
+
+func sea_level() -> int:
+	return region_level(maxi(0, regions_open() - 1)) + 2
+
+
+func dock_interact() -> void:
+	if Sea.has_boat():
+		enter_sea()
+		return
+	if not Game.flags.get("boat_offer", false):
+		Game.flags["boat_offer"] = true
+		hud.show_dialog("Hafenmeisterin Jorna", ["Willkommen am Hafen von Sandhafen! Draußen liegt das Splittermeer: Inseln, Schätze – und Piraten.",
+			"Kapitän Drakkon Salzherz und seine Bande plündern jedes Schiff. Und tief im Meer schläft etwas Uraltes.",
+			"Ein eigenes Segelboot kostet %d Gold. Drück erneut Aktion hier am Steg, um es zu kaufen." % Sea.BOAT_PRICE])
+		return
+	if int(Game.inv["gold"]) < Sea.BOAT_PRICE:
+		Game.toast.emit("Ein Segelboot kostet %d Gold. Du hast %d." % [Sea.BOAT_PRICE, int(Game.inv["gold"])], Color("ffb080"))
+		return
+	Game.inv["gold"] -= Sea.BOAT_PRICE
+	Game.add_item("boot", 1)
+	Game.play_sfx("victory", 0.0)
+	hud.show_dialog("Hafenmeisterin Jorna", ["Sie gehört dir! Pass gut auf sie auf.",
+		"Am Steg steigst du mit Aktion ein. Auf dem Wasser fährst du schneller. An einer Küste steigst du mit Aktion wieder aus.",
+		"Drück noch einmal Aktion am Steg, um in See zu stechen."])
+	Game.save_game()
+
+
+func enter_sea() -> void:
+	if Net.client():
+		Game.toast.emit("Im Koop sticht der Gastgeber mit der Gruppe in See.", Color("c0d0ff"))
+		return
+	if player.mounted:
+		player.set_mounted(false)
+	var dt := sea_dock_tile()
+	Game.flags["return_x"] = dt.x
+	Game.flags["return_y"] = dt.y
+	Game.play_sfx("door")
+	load_map(Sea.NAME, "stairs")
+	if not Game.flags.get("sea_seen", false):
+		Game.flags["sea_seen"] = true
+		hud.show_dialog("Das Splittermeer", ["Salzwind, Möwen, endloses Blau. Am Ende des Stegs wartet dein Boot.",
+			"Geh über den Steg und drück Aktion am Boot, um einzusteigen. Mit Aktion an einer Küste gehst du an Land.",
+			"Im Nordosten liegt die Salzherz-Feste der Piraten. Ihr Kapitän soll eine Karte zu einem Ungeheuer besitzen."])
+
+
+func _spawn_sea() -> void:
+	for st in Sea.SHIPS:
+		var e := spawn_enemy("schiff", Vector2((st.x + 0.5) * T, (st.y + 0.5) * T), map_level)
+		e.naval = true
+	if not Sea.captain_down():
+		var t: Vector2i = Sea.CAPTAIN_TILE
+		var c := spawn_enemy("pirate", Vector2((t.x + 0.5) * T, (t.y + 0.5) * T), map_level + 2)
+		c.make_elite()
+		c.max_hp *= 5.0
+		c.hp = c.max_hp
+		c.display_name = Sea.CAPTAIN
+		c.set_meta("sea_captain", true)
+	elif not Sea.boss_down():
+		_spawn_sea_boss()
+
+
+func _spawn_sea_boss() -> void:
+	var b := Boss.new()
+	b.main = self
+	b.position = Vector2((Sea.LAIR.x + 0.5) * T, (Sea.LAIR.y + 0.5) * T)
+	b.set_variant("see")
+	b.apply_level(map_level + 2)
+	entities.add_child(b)
+	boss = b
+
+
+func _sea_captain_down() -> void:
+	Game.flags["sea_captain"] = true
+	Game.add_item("seekarte", 1)
+	Chronik.count("pirates_boss")
+	Factions.add("liga", 60)
+	Game.play_sfx("victory", 0.0)
+	hud.show_dialog(Sea.CAPTAIN, ["„Arrgh... Die Karte... nimm sie... aber SIE wird dich holen...“",
+		"Du findest Salzherz' Seekarte. Ein Strudel im Südosten ist rot umkreist: „Hier schläft die Tiefenmutter.“",
+		"Die Händlerliga wird von deinem Sieg hören. Segle zum Strudel, wenn du bereit bist."])
+	if not Net.client():
+		_spawn_sea_boss()
+	Game.save_game()
+
+
+func sea_boss_down() -> void:
+	Game.flags["boss_see_dead"] = true
+	Chronik.count("seaboss")
+	Factions.add("liga", 100)
+	Game.add_item("perle", 5)
+	hud.show_dialog("Die Tiefenmutter", ["Nhyra sinkt mit einem letzten Schrei in die Tiefe. Das Meer wird still und klar.",
+		"Die Händlerliga kann wieder frei segeln. Die Piraten verlieren ihre Furcht – und ihre Beute.",
+		"Das Splittermeer bleibt offen für dich: Schiffe, Inseln und Schätze erneuern sich bei jedem Besuch."])
+	Game.save_game()
+
+
+## Board, land or leave. Returns true if the action was used.
+func sea_interact() -> bool:
+	var pt := world.tile_at(player.position)
+	if player.sailing:
+		for dist in [14.0, 22.0, 30.0, 9.0]:
+			var lp: Vector2 = player.position + player.facing * dist
+			var lt := world.tile_at(lp)
+			var lc := world.get_c(lt.x, lt.y)
+			if lc != "~" and not world.is_solid(lt.x, lt.y) and not world.blocked(lp, player.radius):
+				boat_pos = player.position
+				player.set_sailing(false)
+				player.position = lp
+				Game.toast.emit("Du gehst an Land. Dein Boot wartet hier.", Color("c0e0ff"))
+				return true
+		# try every direction
+		for d in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT, Vector2.UP * 2.0, Vector2.DOWN * 2.0, Vector2.LEFT * 2.0, Vector2.RIGHT * 2.0]:
+			var lp2: Vector2 = player.position + d * 16.0
+			var lt2 := world.tile_at(lp2)
+			if world.get_c(lt2.x, lt2.y) != "~" and not world.blocked(lp2, player.radius):
+				boat_pos = player.position
+				player.set_sailing(false)
+				player.position = lp2
+				Game.toast.emit("Du gehst an Land. Dein Boot wartet hier.", Color("c0e0ff"))
+				return true
+		Game.toast.emit("Hier ist keine Küste zum Anlegen.", Color(0.9, 0.8, 0.7))
+		return true
+	if player.position.distance_to(boat_pos) < 2.4 * T:
+		player.set_sailing(true)
+		player.position = boat_pos
+		Chronik.count("voyages")
+		Game.toast.emit("Leinen los! Aktion an einer Küste: an Land gehen.", Color("c0e0ff"))
+		return true
+	if Vector2(pt).distance_to(Vector2(Sea.HARBOR)) < 2.6:
+		Game.play_sfx("door")
+		load_map("world", "return")
+		return true
+	return false
 
 
 # ------------------------------------------------------------------ chapter VII: the abyss

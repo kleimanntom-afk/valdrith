@@ -785,6 +785,10 @@ func _tile_props(x: int, y: int, groups: Dictionary) -> void:
 					_add(groups, "bones", Transform3D(b, base + jitter))
 		return
 	match c:
+		"c":
+			_add(groups, "chest", Transform3D(Basis(), base))
+		"O":
+			_add(groups, "chest", Transform3D(Basis(Vector3.RIGHT, 0.0), base + Vector3(0, -0.12, 0)))
 		"T":
 			var k := "tree_a" if hs % 3 == 0 else ("tree_b" if hs % 3 == 1 else "trees")
 			_add(groups, k, Transform3D(b, base + jitter))
@@ -844,7 +848,8 @@ func _tile_props(x: int, y: int, groups: Dictionary) -> void:
 # ------------------------------------------------------------------ map load
 func on_map_loaded() -> void:
 	world = main.world
-	indoor = main.map_name != "world"
+	indoor = main.map_name != "world" and main.map_theme != "sea"
+	_parked_boat = null
 	theme = main.map_theme
 	for c in chunk_root.get_children():
 		c.queue_free()
@@ -1111,8 +1116,30 @@ func refresh_progress() -> void:
 	for c in progress_root.get_children():
 		c.queue_free()
 	rift_rings.clear()
-	if indoor or main.regions.is_empty():
+	if indoor or main.regions.is_empty() or main.map_name != "world":
 		return
+	if main.sea_dock_open():
+		var dt: Vector2i = main.sea_dock_tile()
+		var wt := dt
+		for d in [Vector2i(0, 1), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, -1)]:
+			if world.get_c(dt.x + d.x, dt.y + d.y) == "~":
+				wt = dt + d
+				break
+		var db := _ship_node(Color(0.92, 0.88, 0.78), false)
+		db.position = Vector3(wt.x + 0.5, -0.42, wt.y + 0.5)
+		db.rotation.y = 0.6
+		progress_root.add_child(db)
+		var sign := _std(Color(0.45, 0.32, 0.2))
+		var post := MeshInstance3D.new()
+		var pbm := BoxMesh.new()
+		pbm.size = Vector3(0.12, 1.2, 0.12)
+		post.mesh = pbm
+		post.material_override = sign
+		post.position = Vector3(dt.x + 0.5, tile_h(dt.x, dt.y) + 0.6, dt.y + 0.5)
+		progress_root.add_child(post)
+		var flag := _inst("res://assets/props/flag_yellow.gltf")
+		flag.position = Vector3(dt.x + 0.5, tile_h(dt.x, dt.y), dt.y + 0.5)
+		progress_root.add_child(flag)
 	var w: int = world.w
 	var h: int = world.h
 	var rb: PackedByteArray = main.region_bytes
@@ -1831,6 +1858,8 @@ func _make_proxy(e: Node) -> Dictionary:
 		elif v == "schatten":
 			px3 = _humanoid("res://assets/skel/Skeleton_Warrior.glb", 1.55, Color(0.5, 0.4, 0.75))
 			_attach(px3["model"], "res://assets/skel/Skeleton_Axe.gltf")
+		elif v == "see":
+			return _sea_serpent()
 		elif v == "abgrund":
 			px3 = _humanoid("res://assets/skel/Skeleton_Mage.glb", 1.75, Color(1.15, 0.75, 1.05))
 			_attach(px3["model"], "res://assets/skel/Skeleton_Staff.gltf")
@@ -1861,6 +1890,16 @@ func _make_proxy(e: Node) -> Dictionary:
 	if e is Enemy:
 		var k: String = e.kind
 		var tint: Color = e.tint
+		if k == "pirate":
+			var ppx := _humanoid(["res://assets/chars/Rogue.glb", "res://assets/chars/Barbarian.glb"][e.get_instance_id() % 2], 0.5, tint * Color(1.0, 0.75, 0.7))
+			_attach(ppx["model"], "res://assets/weapons/sword_1handed.gltf")
+			return ppx
+		if k == "schiff":
+			var spx := {"node": Node3D.new(), "body": Node3D.new(), "ap": null, "anim": "", "oneshot": 0.0, "human": false, "parts": {}}
+			spx["node"].add_child(spx["body"])
+			spx["body"].add_child(_ship_node(Color(0.12, 0.1, 0.12), true))
+			spx["body"].scale = Vector3.ONE * 1.3
+			return spx
 		if k == "skeleton":
 			var pick: String = ["res://assets/skel/Skeleton_Minion.glb", "res://assets/skel/Skeleton_Warrior.glb", "res://assets/skel/Skeleton_Rogue.glb"][e.get_instance_id() % 3]
 			var px4 := _humanoid(pick, 0.5, tint)
@@ -1934,7 +1973,7 @@ func _projectile_proxy(kind: String) -> Dictionary:
 			b.scale = Vector3.ONE * 1.2
 			body.add_child(b)
 		_:
-			var col: Color = {"fireball": Color(1.0, 0.5, 0.15), "poison": Color(0.5, 1.0, 0.3), "orb": Color(0.5, 0.9, 1.0), "ice": Color(0.7, 0.95, 1.0), "void": Color(0.9, 0.15, 0.35)}.get(kind, Color.WHITE)
+			var col: Color = {"fireball": Color(1.0, 0.5, 0.15), "poison": Color(0.5, 1.0, 0.3), "orb": Color(0.5, 0.9, 1.0), "ice": Color(0.7, 0.95, 1.0), "void": Color(0.9, 0.15, 0.35), "kugel": Color(0.12, 0.12, 0.14), "wasser": Color(0.3, 0.75, 1.0)}.get(kind, Color.WHITE)
 			var m := MeshInstance3D.new()
 			var sm := SphereMesh.new()
 			sm.radius = 0.14 if kind == "fireball" else 0.1
@@ -2300,6 +2339,8 @@ func _update_proxy(px: Dictionary, e: Node, delta: float) -> void:
 	px["oneshot"] = maxf(0.0, px["oneshot"] - delta)
 	var pos := w3(e.position)
 	n.position = pos
+	if e is Entity and e.naval:
+		n.position.y = maxf(pos.y, -0.45) + sin(t * 2.0 + e.position.x * 0.05) * 0.04
 	if e is Projectile:
 		var v: Vector2 = e.vel
 		n.position.y += 0.7
@@ -2344,6 +2385,7 @@ func _update_proxy(px: Dictionary, e: Node, delta: float) -> void:
 			var geq: Dictionary = Game.equip if e is Player else e.equip
 			_update_player_gear(px, geq)
 			_update_mount(px, bool(e.get("mounted")), spd, t)
+			_update_boat(px, bool(e.get("sailing")))
 			if e.swing_t > px.get("swing", 0.0) + 0.01:
 				var wb := Items.base_of(str(geq.get("waffe", "")))
 				var atk := "2H_Melee_Attack_Slice" if wb in ["zweihaender", "kriegsaxt"] else ("1H_Melee_Attack_Slice_Diagonal" if randf() < 0.5 else "1H_Melee_Attack_Slice_Horizontal")
@@ -2372,6 +2414,14 @@ func _update_proxy(px: Dictionary, e: Node, delta: float) -> void:
 	var body: Node3D = px["body"]
 	body.scale = Vector3.ONE * scale_k * (1.45 if px.get("bear", false) else 1.0)
 	var bob: float = e.bob if e is Entity else 0.0
+	if px.get("serpent", false):
+		var hd: Node3D = px["parts"]["head"]
+		hd.rotation.x = sin(t * 1.7) * 0.15
+		body.rotation.z = sin(t * 0.9) * 0.08
+		for i in 3:
+			var cl: Node3D = px["parts"]["coil%d" % i]
+			cl.position.y = -0.1 + sin(t * 2.0 + i * 1.2) * 0.15
+		return
 	match e.kind if e is Enemy else "":
 		"slime", "toad":
 			body.position.y = -bob * PX * 1.2
@@ -2405,6 +2455,185 @@ func _update_proxy(px: Dictionary, e: Node, delta: float) -> void:
 				var leg: Node3D = px["parts"]["leg%d" % i]
 				leg.rotation.x = sw * (1.0 if i in [0, 3] else -1.0)
 			body.position.y = absf(sin(t * 14.0)) * 0.04 if spd > 8.0 else 0.0
+
+
+var _parked_boat: Node3D
+
+
+## Nhyra, the sea mother: a huge serpent whose coils break the surface.
+func _sea_serpent() -> Dictionary:
+	var root := Node3D.new()
+	var body := Node3D.new()
+	root.add_child(body)
+	var skin := _std(Color(0.12, 0.42, 0.45))
+	var belly := _std(Color(0.55, 0.75, 0.6))
+	var px := {"node": root, "body": body, "ap": null, "anim": "", "oneshot": 0.0, "human": false, "parts": {}, "serpent": true}
+	for i in 3:
+		var coil := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.55 - i * 0.08
+		tm.outer_radius = 0.95 - i * 0.1
+		coil.mesh = tm
+		coil.material_override = skin
+		coil.rotation.z = PI / 2
+		coil.position = Vector3(0, -0.1, -1.0 - i * 1.3)
+		body.add_child(coil)
+		px["parts"]["coil%d" % i] = coil
+	var neck := MeshInstance3D.new()
+	var nm := CylinderMesh.new()
+	nm.top_radius = 0.35
+	nm.bottom_radius = 0.55
+	nm.height = 2.2
+	neck.mesh = nm
+	neck.material_override = skin
+	neck.position = Vector3(0, 1.0, 0)
+	neck.rotation.x = 0.25
+	body.add_child(neck)
+	var throat := MeshInstance3D.new()
+	var thm := CylinderMesh.new()
+	thm.top_radius = 0.28
+	thm.bottom_radius = 0.42
+	thm.height = 2.0
+	throat.mesh = thm
+	throat.material_override = belly
+	throat.position = Vector3(0, 0.95, 0.12)
+	throat.rotation.x = 0.25
+	body.add_child(throat)
+	var head := Node3D.new()
+	head.position = Vector3(0, 2.2, 0.35)
+	body.add_child(head)
+	px["parts"]["head"] = head
+	var skull := MeshInstance3D.new()
+	var hm := SphereMesh.new()
+	hm.radius = 0.5
+	hm.height = 0.8
+	skull.mesh = hm
+	skull.material_override = skin
+	skull.scale = Vector3(1.0, 0.8, 1.4)
+	head.add_child(skull)
+	var jaw := MeshInstance3D.new()
+	var jm := PrismMesh.new()
+	jm.size = Vector3(0.7, 0.3, 0.8)
+	jaw.mesh = jm
+	jaw.material_override = belly
+	jaw.rotation.x = PI
+	jaw.position = Vector3(0, -0.2, 0.45)
+	head.add_child(jaw)
+	for sx in [-0.5, 0.5]:
+		var fin := MeshInstance3D.new()
+		var fm := PrismMesh.new()
+		fm.size = Vector3(0.1, 0.7, 0.6)
+		fin.mesh = fm
+		fin.material_override = _std(Color(0.2, 0.6, 0.6), 0.6)
+		fin.position = Vector3(sx, 0.35, -0.1)
+		fin.rotation.z = -sx * 0.8
+		head.add_child(fin)
+		var eye := MeshInstance3D.new()
+		var em := SphereMesh.new()
+		em.radius = 0.08
+		em.height = 0.16
+		eye.mesh = em
+		eye.material_override = _std(Color(1.0, 0.85, 0.2), 6.0)
+		eye.position = Vector3(sx * 0.6, 0.1, 0.45)
+		head.add_child(eye)
+	var gl := OmniLight3D.new()
+	gl.light_color = Color(0.4, 0.9, 1.0)
+	gl.light_energy = 3.0
+	gl.omni_range = 8.0
+	gl.position.y = 2.5
+	root.add_child(gl)
+	return px
+
+
+## A small sailing ship built from primitives (no ship models in the asset kits).
+func _ship_node(sail_col: Color, pirate: bool) -> Node3D:
+	var root := Node3D.new()
+	var wood := _std(Color(0.42, 0.28, 0.17) if not pirate else Color(0.2, 0.15, 0.12))
+	var hull := MeshInstance3D.new()
+	var hm := PrismMesh.new()
+	hm.size = Vector3(1.1, 0.5, 2.2)
+	hull.mesh = hm
+	hull.material_override = wood
+	hull.rotation.x = PI
+	hull.position.y = 0.25
+	root.add_child(hull)
+	var deck := MeshInstance3D.new()
+	var dm := BoxMesh.new()
+	dm.size = Vector3(0.95, 0.12, 1.9)
+	deck.mesh = dm
+	deck.material_override = _std(Color(0.55, 0.4, 0.25) if not pirate else Color(0.3, 0.22, 0.16))
+	deck.position.y = 0.48
+	root.add_child(deck)
+	var bow := MeshInstance3D.new()
+	var bm := PrismMesh.new()
+	bm.size = Vector3(0.95, 0.5, 0.6)
+	bow.mesh = bm
+	bow.material_override = wood
+	bow.rotation.x = PI / 2
+	bow.position = Vector3(0, 0.42, 1.2)
+	root.add_child(bow)
+	var mast := MeshInstance3D.new()
+	var mm := CylinderMesh.new()
+	mm.top_radius = 0.04
+	mm.bottom_radius = 0.06
+	mm.height = 2.0 if pirate else 1.6
+	mast.mesh = mm
+	mast.material_override = wood
+	mast.position = Vector3(0, 0.5 + mm.height / 2.0, 0.1)
+	root.add_child(mast)
+	var sail := MeshInstance3D.new()
+	var sm := BoxMesh.new()
+	sm.size = Vector3(1.1 if pirate else 0.9, 1.0 if pirate else 0.8, 0.03)
+	sail.mesh = sm
+	sail.material_override = _std(sail_col)
+	sail.position = Vector3(0, 1.35 if pirate else 1.2, 0.05)
+	root.add_child(sail)
+	if pirate:
+		var fl := _inst("res://assets/props/flag_red.gltf")
+		fl.position = Vector3(0, 2.4, 0.1)
+		fl.scale = Vector3.ONE * 0.6
+		root.add_child(fl)
+		for sx in [-0.5, 0.5]:
+			var cn := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.07
+			cm.bottom_radius = 0.09
+			cm.height = 0.4
+			cn.mesh = cm
+			cn.material_override = _std(Color(0.1, 0.1, 0.11))
+			cn.rotation.z = PI / 2
+			cn.position = Vector3(sx, 0.55, -0.2)
+			root.add_child(cn)
+	return root
+
+
+## The hero's boat: under the hero while sailing, parked at the shore otherwise (sea map only).
+func _update_boat(px: Dictionary, on: bool) -> void:
+	var has: bool = px.has("boat")
+	if on and not has:
+		var bt := _ship_node(Color(0.92, 0.88, 0.78), false)
+		bt.position.y = -0.1
+		px["node"].add_child(bt)
+		px["boat"] = bt
+	elif not on and has:
+		px["boat"].queue_free()
+		px.erase("boat")
+	var model: Node3D = px["model"]
+	if on:
+		model.position.y = 0.4
+	elif not px.has("mount"):
+		model.position.y = 0.0
+	if main.map_name != Sea.NAME or main.player == null:
+		return
+	if not on and main.player.sailing == false:
+		if _parked_boat == null or not is_instance_valid(_parked_boat):
+			_parked_boat = _ship_node(Color(0.92, 0.88, 0.78), false)
+			static_root.add_child(_parked_boat)
+		_parked_boat.visible = true
+		var bp: Vector2 = main.boat_pos
+		_parked_boat.position = Vector3(bp.x * PX, -0.42 + sin(Time.get_ticks_msec() * 0.002) * 0.04, bp.y * PX)
+	elif _parked_boat and is_instance_valid(_parked_boat):
+		_parked_boat.visible = false
 
 
 ## Riding wolf under the hero: a big dark wolf, the hero sits higher.

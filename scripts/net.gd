@@ -481,7 +481,7 @@ func _process(delta: float) -> void:
 	_state_t -= delta
 	if _state_t <= 0.0:
 		_state_t = 0.066
-		var st := [main.map_name, pl.position.x, pl.position.y, pl.facing.x, pl.facing.y, pl.swing_t, Game.hp / maxf(1.0, Game.max_hp()), pl.mounted]
+		var st := [main.map_name, pl.position.x, pl.position.y, pl.facing.x, pl.facing.y, pl.swing_t, Game.hp / maxf(1.0, Game.max_hp()), pl.mounted, pl.sailing]
 		if is_host:
 			rpc("r_state", 1, st)
 		else:
@@ -546,6 +546,7 @@ func _apply_state(id: int, st: Array) -> void:
 	p["swing"] = st[5]
 	p["hp"] = st[6]
 	p["mounted"] = bool(st[7]) if st.size() > 7 else false
+	p["sailing"] = bool(st[8]) if st.size() > 8 else false
 	if id == 1:
 		host_pos = Vector2(st[1], st[2])
 		if _follow_snap and str(st[0]) == main.map_name:
@@ -605,6 +606,7 @@ func _sync_remote_nodes() -> void:
 			node.swing_t = float(p["swing"])
 			node.hp_ratio = float(p["hp"])
 			node.mounted = bool(p.get("mounted", false))
+			node.sailing = bool(p.get("sailing", false))
 			node.equip = p.get("equip", {})
 			node.pname = str(p.get("name", "?"))
 

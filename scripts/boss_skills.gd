@@ -53,14 +53,24 @@ static func run(b: Node, name: String) -> float:
 		"clones":
 			_clones(b)
 			return 1.0
+		"whirl":
+			_void_pull(b)
+			return 1.6
+		"tide":
+			_tide(b)
+			return 1.4
+		"geysers":
+			_geysers(b)
+			return 1.3
 	return 0.6
 
 
 ## Xal'Vereth: drags the hero in, then bursts.
 static func _void_pull(b: Node) -> void:
 	var main: Node = b.main
-	main.fx.ring(b.position, 60.0, Color("ff3060"), 30)
-	main.fx.mark(b.position, 34.0, 1.2, Color(0.9, 0.1, 0.3))
+	var col: Color = b.get_meta("fxcol", Color(0.9, 0.1, 0.3))
+	main.fx.ring(b.position, 60.0, col.lightened(0.2), 30)
+	main.fx.mark(b.position, 34.0, 1.2, col)
 	Game.play_sfx("roar", 0.1)
 	for i in 14:
 		if not _alive(b):
@@ -76,7 +86,7 @@ static func _void_pull(b: Node) -> void:
 		return
 	Game.play_sfx("explode", 0.0)
 	main.shake(5.0)
-	main.fx.burst(b.position, Color("ff3060"), 30)
+	main.fx.burst(b.position, col.lightened(0.2), 30)
 	main.area_hit(b.position, 34.0, 14.0 * b.dmg_mult)
 
 
@@ -91,7 +101,7 @@ static func _tentacles(b: Node) -> void:
 		for s in range(1, 7):
 			var p: Vector2 = b.position + Vector2.from_angle(a) * (18.0 + s * 20.0)
 			spots.append([p, s])
-			main.fx.mark(p, 11.0, 0.8 + s * 0.08, Color(0.75, 0.1, 0.35))
+			main.fx.mark(p, 11.0, 0.8 + s * 0.08, b.get_meta("fxcol", Color(0.75, 0.1, 0.35)))
 	Game.play_sfx("roar", 0.25)
 	await b.get_tree().create_timer(0.8).timeout
 	for s in range(1, 7):
@@ -99,12 +109,63 @@ static func _tentacles(b: Node) -> void:
 			return
 		for sp in spots:
 			if int(sp[1]) == s:
-				main.fx.burst(sp[0], Color("c02050"), 6)
+				main.fx.burst(sp[0], b.get_meta("fxcol", Color("c02050")), 6)
 				main.area_hit(sp[0], 12.0, 9.0 * b.dmg_mult)
 		Game.play_sfx("hit", 0.3)
 		if not _alive(b):
 			return
 		await b.get_tree().create_timer(0.08).timeout
+
+
+## Nhyra: a wall of water rolls across the arena, with one gap.
+static func _tide(b: Node) -> void:
+	var main: Node = b.main
+	var target: Vector2 = main.boss_target(b.position).position
+	var dir: Vector2 = (target - b.position).normalized()
+	var side := dir.orthogonal()
+	var gap := randi_range(-2, 2)
+	var spots := []
+	for row in range(1, 6):
+		for k in range(-4, 5):
+			if k == gap or k == gap + 1:
+				continue
+			var p: Vector2 = b.position + dir * (row * 26.0) + side * (k * 18.0)
+			spots.append([p, row])
+			main.fx.mark(p, 10.0, 0.7 + row * 0.12, Color(0.3, 0.7, 1.0))
+	Game.toast.emit("Eine Flutwelle! Such die Lücke!", Color("a0e0ff"))
+	await b.get_tree().create_timer(0.7).timeout
+	for row in range(1, 6):
+		if not _alive(b):
+			return
+		for sp in spots:
+			if int(sp[1]) == row:
+				main.fx.burst(sp[0], Color("a0e0ff"), 4)
+				main.area_hit(sp[0], 11.0, 10.0 * b.dmg_mult)
+		Game.play_sfx("hit", 0.4)
+		if not _alive(b):
+			return
+		await b.get_tree().create_timer(0.12).timeout
+
+
+## Nhyra: water geysers burst under the hero.
+static func _geysers(b: Node) -> void:
+	var main: Node = b.main
+	var spots := []
+	for i in (5 if b.phase < 3 else 8):
+		var p: Vector2 = main.boss_target(b.position).position + (Vector2.ZERO if i == 0 else Vector2.from_angle(randf() * TAU) * randf_range(16.0, 56.0))
+		spots.append(p)
+		main.fx.mark(p, 16.0, 0.9, Color(0.3, 0.75, 1.0))
+	Game.play_sfx("fireball", 0.4)
+	await b.get_tree().create_timer(0.9).timeout
+	for p in spots:
+		if not _alive(b):
+			return
+		main.fx.burst(p, Color("c0f0ff"), 16)
+		main.area_hit(p, 18.0, 10.0 * b.dmg_mult)
+		Game.play_sfx("explode", 0.3)
+		if not _alive(b):
+			return
+		await b.get_tree().create_timer(0.07).timeout
 
 
 ## Xal'Vereth: darkness everywhere except one circle of light.
