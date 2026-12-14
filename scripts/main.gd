@@ -445,6 +445,40 @@ func current_goal() -> String:
 	return "Schließe den Riss in %s (Stufe %d)" % [regions[k]["name"], region_level(k)]
 
 
+const REQ_DUNGEON := {"boss_dead": "Gruft von Morvenhall", "boss2_dead": "Versunkener Tempel", "boss4_dead": "Grab der Sandkönigin",
+	"boss3_dead": "Frostthron", "boss5_dead": "Schattenzitadelle"}
+
+
+## Tile the quest arrow points to (-1, -1 = nothing to show on this map).
+func goal_tile() -> Vector2i:
+	var none := Vector2i(-1, -1)
+	if map_name == Sea.NAME:
+		if not Sea.captain_down():
+			return Sea.CAPTAIN_TILE
+		if not Sea.boss_down():
+			return Sea.LAIR
+		return none
+	if map_name != "world" or regions.is_empty():
+		return none
+	if escort != null and is_instance_valid(escort) and escort.following:
+		var et: Vector2i = escort_dest(escort.region_k)["tile"]
+		return et
+	if Game.flags.get("rift_29", false):
+		return abyss_portal_tile() if not Abyss.done() else none
+	var k := regions_open() - 1
+	if Game.flags.get("rift_%d" % k, false):
+		k = mini(k + 1, regions.size() - 1)
+	for req in Story.RIFT_REQ.get(k, []):
+		if not Game.flags.get(req[0], false):
+			var dn: String = REQ_DUNGEON.get(req[0], "")
+			for key in wdata["entrances"]:
+				if str(wdata["entrances"][key]["name"]) == dn:
+					var xy: PackedStringArray = str(key).split(",")
+					return Vector2i(int(xy[0]), int(xy[1]))
+	var rp: Array = regions[k]["rift"]
+	return Vector2i(int(rp[0]), int(rp[1]))
+
+
 func chapter_of(k: int) -> int:
 	return clampi(k / 5, 0, Story.CHAPTERS.size() - 1)
 
@@ -2136,6 +2170,16 @@ func get_move_input() -> Vector2:
 		k.y += 1
 	if k != Vector2.ZERO:
 		v = k.normalized()
+	# game controller: left stick or d-pad
+	for dev in Input.get_connected_joypads():
+		var j := Vector2(Input.get_joy_axis(dev, JOY_AXIS_LEFT_X), Input.get_joy_axis(dev, JOY_AXIS_LEFT_Y))
+		if Input.is_joy_button_pressed(dev, JOY_BUTTON_DPAD_LEFT): j.x = -1.0
+		if Input.is_joy_button_pressed(dev, JOY_BUTTON_DPAD_RIGHT): j.x = 1.0
+		if Input.is_joy_button_pressed(dev, JOY_BUTTON_DPAD_UP): j.y = -1.0
+		if Input.is_joy_button_pressed(dev, JOY_BUTTON_DPAD_DOWN): j.y = 1.0
+		if j.length() > 0.22:
+			v = j.limit_length(1.0)
+			break
 	return v
 
 
@@ -2841,7 +2885,7 @@ func _duel_tick(delta: float) -> void:
 
 
 func _duel_hit(pid: int, d: float) -> void:
-	if not duel_with(pid):
+	if not duel_with(pid) or player.dodge_t > 0.0:
 		return
 	Game.hp -= d
 	player.flash = 0.15
@@ -2872,6 +2916,55 @@ func trade_answer(accept: bool) -> void:
 	if accept:
 		trade_price = int(ti["price"])
 	Net.send_game(int(ti["peer"]), {"t": "trade_ok" if accept else "trade_no"})
+
+
+# ------------------------------------------------------------------ save transfer over a co-op connection
+var save_in := {}
+var _save_parts := {}
+const SAVE_CHUNK := 12000
+
+
+func send_save(pid: int) -> void:
+	Game.save_game()
+	var code := Game.export_code()
+	var n := ceili(float(code.length()) / SAVE_CHUNK)
+	for i in n:
+		Net.send_game(pid, {"t": "save_part", "i": i, "n": n, "d": code.substr(i * SAVE_CHUNK, SAVE_CHUNK)})
+
+
+func _on_save_part(pid: int, msg: Dictionary) -> void:
+	if not _save_parts.has(pid):
+		_save_parts[pid] = {}
+	var parts: Dictionary = _save_parts[pid]
+	parts[int(msg["i"])] = str(msg["d"])
+	var n := int(msg["n"])
+	if parts.size() < n:
+		return
+	var code := ""
+	for i in n:
+		code += str(parts.get(i, ""))
+	_save_parts.erase(pid)
+	var d := Game.decode_code(code)
+	if d.is_empty():
+		Game.toast.emit("Der empfangene Spielstand ist beschädigt.", Color("ff9070"))
+		return
+	save_in = {"peer": pid, "data": d}
+	Game.toast.emit("%s hat dir einen Spielstand geschickt. Menü → Spieler." % Net.peer_name(pid), Color("ffe080"))
+
+
+## Replaces the game with a transferred save and restarts in the world.
+func apply_transfer(d: Dictionary) -> void:
+	if Net.active:
+		Net.leave_game()
+	if not Game.import_save(d):
+		hud.menu_msg = "Der Spielstand konnte nicht geladen werden."
+		return
+	_market_pos = Vector2.ZERO
+	_arena_pos = Vector2.ZERO
+	hud.close_menu()
+	load_map("world", "start")
+	hud.banner("Spielstand übernommen")
+	Game.play_sfx("chest", 0.0)
 
 
 func on_trade_msg(pid: int, msg: Dictionary) -> void:
@@ -3205,6 +3298,8 @@ func on_game_msg(pid: int, msg: Dictionary) -> void:
 				hud.banner("Duell gewonnen!")
 		"trade", "trade_no", "trade_ok", "trade_give", "trade_pay":
 			on_trade_msg(pid, msg)
+		"save_part":
+			_on_save_part(pid, msg)
 		"invite":
 			pvp_invite_in = {"peer": pid, "g": msg["g"], "stake": int(msg["stake"]), "seed": int(msg["seed"])}
 			Game.toast.emit("%s fordert dich zu %s heraus (Einsatz %d Gold). Menü → Taverne." % [Net.peer_name(pid), "Knochenwürfeln" if msg["g"] == "dice" else "Runenkarten", int(msg["stake"])], Color("ffe080"))

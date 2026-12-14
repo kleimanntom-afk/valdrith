@@ -12,6 +12,10 @@ var tex_up: Texture2D
 var tex_side: Texture2D
 var special_cd := {}
 var dash_t := 0.0
+## dodge roll: short burst of movement, invulnerable while rolling
+var dodge_t := 0.0
+var dodge_cd := 0.0
+var dodge_dir := Vector2.DOWN
 var dash_dir := Vector2.ZERO
 var dash_hit: Array = []
 var mounted := false
@@ -79,6 +83,15 @@ func _process(delta: float) -> void:
 	attack_cd = maxf(0.0, attack_cd - delta)
 	for k in special_cd.keys():
 		special_cd[k] = maxf(0.0, float(special_cd[k]) - delta)
+	dodge_cd = maxf(0.0, dodge_cd - delta)
+	if dodge_t > 0.0:
+		dodge_t -= delta
+		move(dodge_dir * 250.0 * delta)
+		invuln = maxf(invuln, 0.08)
+		if int(dodge_t * 40.0) % 3 == 0:
+			main.fx.puff(position + Vector2(0, 4))
+		queue_redraw()
+		return
 	if dash_t > 0.0:
 		dash_t -= delta
 		move(dash_dir * 260.0 * delta)
@@ -311,6 +324,23 @@ func drink() -> void:
 	Game.play_sfx("pickup")
 	main.fx.text(position + Vector2(0, -16), "+%d" % roundi(heal), Color("60ff80"))
 	main.fx.burst(position, Color("60ff80"), 10)
+
+
+func dodge() -> void:
+	if dodge_cd > 0.0 or dodge_t > 0.0 or dash_t > 0.0 or sailing or Game.hp <= 0.0:
+		return
+	var inp: Vector2 = main.get_move_input()
+	dodge_dir = inp.normalized() if inp.length() > 0.15 else facing.normalized()
+	if dodge_dir == Vector2.ZERO:
+		dodge_dir = Vector2.DOWN
+	facing = dodge_dir
+	dodge_t = 0.26
+	dodge_cd = 0.85 if not Mastery.on("parieren") else 0.6
+	swing_t = 0.0
+	knock = Vector2.ZERO
+	Game.play_sfx("arrow", 0.0)
+	main.view.on_action("dodge")
+	Chronik.count("dodges")
 
 
 func take_damage(d: float, dir: Vector2) -> void:

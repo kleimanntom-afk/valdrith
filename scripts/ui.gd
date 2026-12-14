@@ -62,7 +62,13 @@ static func theme() -> Theme:
 	th.set_stylebox("hover", "Button", h)
 	th.set_stylebox("pressed", "Button", p)
 	th.set_stylebox("disabled", "Button", d)
-	th.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	var fb := StyleBoxFlat.new()
+	fb.draw_center = false
+	fb.border_color = Color(1.0, 0.85, 0.45)
+	fb.set_border_width_all(1)
+	fb.set_corner_radius_all(3)
+	fb.set_expand_margin_all(1.0)
+	th.set_stylebox("focus", "Button", fb)
 	th.set_color("font_color", "Button", TEXT)
 	th.set_color("font_hover_color", "Button", Color("fff4d8"))
 	th.set_color("font_pressed_color", "Button", GOLD)
@@ -263,7 +269,7 @@ class Slot:
 		slot_kind = kind
 		count = n
 		custom_minimum_size = Vector2(sz, sz)
-		focus_mode = Control.FOCUS_NONE
+		focus_mode = Control.FOCUS_ALL if Game.pad else Control.FOCUS_NONE
 		flat = true
 		mouse_filter = Control.MOUSE_FILTER_STOP
 		if id != "":

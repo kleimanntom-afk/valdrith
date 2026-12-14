@@ -115,6 +115,8 @@ func go() -> void:
 		g4 += 1
 		await wait(0.1)
 	print("CLIENT trade erz ", Game.inv["erz"], " gold ", Game.inv["gold"], " trades ", Chronik.cnt("trades"))
-	await wait(1.0)
+	Game.inv["gold"] = 777
+	main.send_save(1)
+	await wait(2.0)
 	print("CLIENT DONE")
 	get_tree().quit()

@@ -2833,6 +2833,8 @@ func _action_on(e: Node, a: String) -> void:
 			_play(proxies[id], "2H_Melee_Attack_Spin", true, 1.8)
 		"dash":
 			_play(proxies[id], "Dodge_Forward", true, 1.6)
+		"dodge":
+			_play(proxies[id], "Dodge_Forward", true, 2.2)
 		"heavy":
 			_play(proxies[id], "2H_Melee_Attack_Chop", true, 1.4)
 		"hurt":

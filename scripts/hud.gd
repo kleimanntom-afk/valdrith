@@ -52,6 +52,7 @@ func _layout() -> void:
 		{"id": "swap_arrow", "label": "Pfeil", "pos": Vector2(W - 132, H - 22), "r": 10.0, "col": Color("3a6a3a")},
 		{"id": "special", "label": "Spezial", "pos": Vector2(W - 148, H - 64), "r": 15.0, "col": Color("b08020")},
 		{"id": "swap_special", "label": "", "pos": Vector2(W - 168, H - 90), "r": 9.0, "col": Color("806020")},
+		{"id": "dodge", "label": "Rolle", "pos": Vector2(W - 196, H - 36), "r": 14.0, "col": Color("4a7a9a")},
 		{"id": "swap_spell", "label": "Zauber", "pos": Vector2(W - 64, H - 124), "r": 10.0, "col": Color("5a3a8a")},
 	]
 
@@ -101,7 +102,34 @@ func _release_all() -> void:
 
 
 # ------------------------------------------------------------------ input
+var _trig := {}
+
+
 func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton:
+		if not Game.pad:
+			Game.pad = true
+			if menu:
+				_build_menu()
+		if event.pressed:
+			_on_pad(event.button_index)
+		return
+	if event is InputEventJoypadMotion:
+		var ax: int = event.axis
+		var v: float = event.axis_value
+		if absf(v) > 0.5 and not Game.pad:
+			Game.pad = true
+			if menu:
+				_build_menu()
+		if ax == JOY_AXIS_TRIGGER_LEFT or ax == JOY_AXIS_TRIGGER_RIGHT:
+			var down := v > 0.6
+			if down and not _trig.get(ax, false):
+				_on_pad(100 + ax)
+			_trig[ax] = v > 0.3 if _trig.get(ax, false) else down
+		return
+	if event is InputEventScreenTouch or event is InputEventMouseButton:
+		if Game.pad and event.pressed:
+			Game.pad = false
 	if event is InputEventKey and event.pressed and not event.echo:
 		_on_key(event.physical_keycode)
 		return
@@ -171,6 +199,8 @@ func _on_key(k: int) -> void:
 			_press("potion")
 		KEY_T:
 			_press("mount")
+		KEY_SHIFT, KEY_C:
+			_press("dodge")
 		KEY_R:
 			_press("swap_arrow")
 		KEY_I:
@@ -181,6 +211,63 @@ func _on_key(k: int) -> void:
 			_press("swap_spell")
 		KEY_TAB, KEY_M, KEY_ESCAPE:
 			_press("menu")
+
+
+## Game controller (Xbox layout): A Schwert, X Bogen, Y Zauber, B Aktion, LB Heiltrank, RB Spezial,
+## LT Ausweichen, RT Pfeilart, L3 Reiten, R3 Spezial wechseln, Start Menü, Back Zauber wechseln.
+func _on_pad(b: int) -> void:
+	if title:
+		title = false
+		get_tree().paused = false
+		Game.play_sfx("select", 0.0)
+		get_viewport().set_input_as_handled()
+		return
+	if dialog_active():
+		if b in [JOY_BUTTON_A, JOY_BUTTON_B, JOY_BUTTON_X]:
+			_advance_dialog()
+		get_viewport().set_input_as_handled()
+		return
+	if menu != null:
+		match b:
+			JOY_BUTTON_LEFT_SHOULDER, 100 + JOY_AXIS_TRIGGER_LEFT:
+				_menu_tab_step(-1)
+				get_viewport().set_input_as_handled()
+			JOY_BUTTON_RIGHT_SHOULDER, 100 + JOY_AXIS_TRIGGER_RIGHT:
+				_menu_tab_step(1)
+				get_viewport().set_input_as_handled()
+			JOY_BUTTON_B, JOY_BUTTON_START:
+				close_menu()
+				get_viewport().set_input_as_handled()
+			JOY_BUTTON_BACK:
+				close_menu()
+				get_viewport().set_input_as_handled()
+		return
+	match b:
+		JOY_BUTTON_A:
+			_press("attack")
+		JOY_BUTTON_X:
+			_press("shoot")
+		JOY_BUTTON_Y:
+			_press("cast")
+		JOY_BUTTON_B:
+			_press("interact")
+		JOY_BUTTON_LEFT_SHOULDER:
+			_press("potion")
+		JOY_BUTTON_RIGHT_SHOULDER:
+			_press("special")
+		JOY_BUTTON_LEFT_STICK:
+			_press("mount")
+		JOY_BUTTON_RIGHT_STICK:
+			_press("swap_special")
+		100 + JOY_AXIS_TRIGGER_LEFT:
+			_press("dodge")
+		100 + JOY_AXIS_TRIGGER_RIGHT:
+			_press("swap_arrow")
+		JOY_BUTTON_START:
+			_press("menu")
+		JOY_BUTTON_BACK:
+			_press("swap_spell")
+	get_viewport().set_input_as_handled()
 
 
 func _press(id: String) -> void:
@@ -197,6 +284,9 @@ func _press(id: String) -> void:
 			main.do_potion()
 		"mount":
 			main.toggle_mount()
+		"dodge":
+			if main.player:
+				main.player.dodge()
 		"menu":
 			open_menu("char")
 		"special":
@@ -472,6 +562,12 @@ func _icon(id: String, p: Vector2, s: float) -> void:
 		"special":
 			draw_colored_polygon(PackedVector2Array([p + Vector2(0, -s), p + Vector2(s * 0.3, -s * 0.3), p + Vector2(s, 0), p + Vector2(s * 0.3, s * 0.3),
 				p + Vector2(0, s), p + Vector2(-s * 0.3, s * 0.3), p + Vector2(-s, 0), p + Vector2(-s * 0.3, -s * 0.3)]), Color("ffe080"))
+		"dodge":
+			draw_arc(p + Vector2(0, s * 0.15), s * 0.7, PI * 1.1, TAU + PI * 0.15, 16, w, 1.6, true)
+			var tip2 := p + Vector2(s * 0.62, s * 0.5)
+			draw_colored_polygon(PackedVector2Array([tip2 + Vector2(-3, -1), tip2 + Vector2(2.5, -2.5), tip2 + Vector2(1, 3)]), w)
+			if main.player and main.player.dodge_cd > 0.0:
+				draw_arc(p, s * 1.25, -PI / 2, -PI / 2 + TAU * (1.0 - main.player.dodge_cd / 0.85), 20, Color(1, 1, 1, 0.5), 1.5, true)
 		"swap_arrow", "swap_spell", "swap_special":
 			draw_arc(p, s * 0.8, 0.3, TAU - 0.6, 20, w, 1.4, true)
 			var tip := p + Vector2.from_angle(0.3) * s * 0.8
@@ -580,7 +676,28 @@ var confirm_ng := false
 var menu_sel_slot := ""
 
 
+var _menu_body: Control = null
+var _tab_ids: Array = []
+
+
+func _focusables(n: Node, out: Array) -> void:
+	for c in n.get_children():
+		if c is Control and not (c as Control).visible:
+			continue
+		if c is BaseButton or c is Range:
+			var ctl: Control = c
+			if ctl.focus_mode != Control.FOCUS_NONE and not (c is BaseButton and (c as BaseButton).disabled):
+				out.append(ctl)
+		_focusables(c, out)
+
+
 func _build_menu() -> void:
+	var keep_focus := -1
+	if menu and Game.pad and _menu_body and is_instance_valid(_menu_body):
+		var old: Array = []
+		_focusables(_menu_body, old)
+		var fo := get_viewport().gui_get_focus_owner()
+		keep_focus = old.find(fo)
 	if menu:
 		menu.queue_free()
 	var s := get_viewport_rect().size
@@ -627,6 +744,7 @@ func _build_menu() -> void:
 		tab_list.append(["players", "Spieler"])
 	if menu_tab == "tavern" or not main.pvp_invite_in.is_empty() or not main.pvp.is_empty():
 		tab_list.append(["tavern", "Taverne"])
+	_tab_ids = tab_list.map(func(t): return t[0])
 	if tab_list.size() <= 7:
 		var ttl := Ui.label("VALDRITH", 11, Ui.GOLD, true)
 		ttl.custom_minimum_size = Vector2(62, 0)
@@ -692,6 +810,31 @@ func _build_menu() -> void:
 		var ml := Ui.label(menu_msg, 9, Color("b8f0a0"))
 		ml.autowrap_mode = TextServer.AUTOWRAP_WORD
 		root.add_child(ml)
+	_menu_body = body
+	if Game.pad:
+		_focus_body.call_deferred(keep_focus)
+
+
+func _focus_body(idx: int) -> void:
+	if menu == null or _menu_body == null or not is_instance_valid(_menu_body):
+		return
+	var list: Array = []
+	_focusables(_menu_body, list)
+	if list.is_empty():
+		return
+	var c: Control = list[clampi(idx, 0, list.size() - 1)]
+	c.grab_focus()
+
+
+## Shoulder buttons in the menu: previous / next tab.
+func _menu_tab_step(d: int) -> void:
+	if _tab_ids.is_empty():
+		return
+	var i := _tab_ids.find(menu_tab)
+	menu_tab = str(_tab_ids[posmod(i + d, _tab_ids.size())])
+	menu_msg = ""
+	Game.play_sfx("select", 0.0)
+	_build_menu()
 
 
 func _card(parent: Control, title_text: String, min_w := 0.0, expand := true) -> VBoxContainer:
@@ -718,6 +861,7 @@ func _column(parent: Control, title_text: String, scroll := true, min_w := 0.0) 
 		var sc := ScrollContainer.new()
 		sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		sc.follow_focus = true
 		sc.mouse_filter = Control.MOUSE_FILTER_PASS
 		outer.add_child(sc)
 		sc.add_child(col)
@@ -927,7 +1071,7 @@ func _tab_options(body: Control) -> void:
 		sl.max_value = 1.0
 		sl.step = 0.05
 		sl.value = Game.volumes[bus]
-		sl.custom_minimum_size = Vector2(150, 14)
+		sl.custom_minimum_size = Vector2(100, 14)
 		sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		var pct := Ui.label("%d%%" % roundi(Game.volumes[bus] * 100.0), 9, Ui.GOLD)
@@ -944,7 +1088,7 @@ func _tab_options(body: Control) -> void:
 		row.add_child(pct)
 		left.add_child(row)
 	_coop_section(left)
-	var right := _column(body, "Spiel", false, 170)
+	var right := _column(body, "Spiel", true, 170)
 	right.add_child(_button("Spiel speichern", func():
 		Game.save_game()
 		Game.play_sfx("chest", 0.0)
@@ -953,12 +1097,96 @@ func _tab_options(body: Control) -> void:
 	var info := Ui.label("Das Spiel speichert außerdem automatisch beim Betreten neuer Orte, beim Schließen des Menüs und beim Beenden.", 8, Ui.TEXT_DIM)
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD
 	right.add_child(info)
+	var qa := _button(("☑" if Game.flags.get("quest_arrow", true) else "☐") + " Questpfeil anzeigen", func():
+		Game.flags["quest_arrow"] = not Game.flags.get("quest_arrow", true)
+		_build_menu())
+	qa.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	right.add_child(qa)
+	_transfer_section(right)
 	right.add_child(Control.new())
 	right.add_child(Ui.label("Steuerung (PC)", 9, Ui.GOLD))
 	for line in ["WASD / Pfeile: Laufen", "J / Leertaste: Schwert", "K: Bogen · R: Pfeilart", "L: Zauber · F: Zauber wechseln",
 			"I: Spezialattacke · O: Spezial wechseln",
-			"E: Aktion (auch Zähmen) · Q: Heiltrank", "T: Reiten · Tab / M / Esc: Menü"]:
+			"E: Aktion (auch Zähmen) · Q: Heiltrank", "Shift / C: Ausweichrolle", "T: Reiten · Tab / M / Esc: Menü"]:
 		right.add_child(Ui.label(line, 8, Ui.TEXT))
+	right.add_child(Ui.label("Controller (Xbox-Belegung)", 9, Ui.GOLD))
+	for line in ["Linker Stick / Steuerkreuz: Laufen", "A: Schwert · X: Bogen · Y: Zauber", "B: Aktion · LB: Heiltrank · RB: Spezial",
+			"LT: Ausweichen · RT: Pfeilart", "L3: Reiten · R3: Spezial wechseln", "Start: Menü · Back: Zauber wechseln",
+			"Im Menü: LB/RB Reiter, A wählen, B zurück"]:
+		right.add_child(Ui.label(line, 8, Ui.TEXT))
+	_wrap_labels(right)
+
+
+func _wrap_labels(n: Node) -> void:
+	for c in n.get_children():
+		if c is Label:
+			(c as Label).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		elif c is Button:
+			(c as Button).clip_text = true
+		_wrap_labels(c)
+
+
+var pending_import := {}
+
+
+func _transfer_section(col: VBoxContainer) -> void:
+	col.add_child(Control.new())
+	col.add_child(Ui.label("Spielstand übertragen (PC ↔ Handy)", 9, Ui.GOLD))
+	if not pending_import.is_empty():
+		var q := Ui.label("Diesen Spielstand übernehmen? %s. Dein jetziger Spielstand wird ersetzt (eine Sicherung bleibt auf dem Gerät)." % Game.save_summary(pending_import), 8, Color("ffd0a0"))
+		q.autowrap_mode = TextServer.AUTOWRAP_WORD
+		col.add_child(q)
+		col.add_child(_button("Ja, übernehmen", func():
+			var d := pending_import
+			pending_import = {}
+			main.apply_transfer(d)))
+		col.add_child(_button("Abbrechen", func():
+			pending_import = {}
+			_build_menu()))
+		return
+	var info := Ui.label("Kopiere den Spielstand-Code und schick ihn dir selbst, z. B. per Messenger oder E-Mail. Auf dem anderen Gerät kopierst du ihn und tippst auf „Code einfügen“.", 7, Ui.TEXT_DIM)
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD
+	col.add_child(info)
+	col.add_child(_button("Code kopieren", func():
+		Game.save_game()
+		var code := Game.export_code()
+		DisplayServer.clipboard_set(code)
+		menu_msg = "Spielstand-Code kopiert (%d Zeichen). Füge ihn auf dem anderen Gerät unter Optionen → „Code einfügen“ ein." % code.length()
+		Game.play_sfx("select", 0.0)
+		_build_menu()))
+	col.add_child(_button("Code einfügen", func():
+		var d := Game.decode_code(DisplayServer.clipboard_get())
+		if d.is_empty():
+			menu_msg = "In der Zwischenablage ist kein gültiger Spielstand-Code."
+		else:
+			pending_import = d
+		_build_menu()))
+	if OS.get_name() in ["Windows", "Linux", "macOS"]:
+		var fp := OS.get_system_dir(OS.SYSTEM_DIR_DESKTOP).path_join("Valdrith-Spielstand.txt")
+		col.add_child(_button("Als Datei auf den Desktop", func():
+			Game.save_game()
+			var f := FileAccess.open(fp, FileAccess.WRITE)
+			if f:
+				f.store_string(Game.export_code())
+				f.close()
+				menu_msg = "Gespeichert: " + fp
+			else:
+				menu_msg = "Konnte die Datei nicht schreiben."
+			_build_menu()))
+		col.add_child(_button("Datei vom Desktop laden", func():
+			if not FileAccess.file_exists(fp):
+				menu_msg = "Keine Datei „Valdrith-Spielstand.txt“ auf dem Desktop gefunden."
+			else:
+				var d := Game.decode_code(FileAccess.get_file_as_string(fp))
+				if d.is_empty():
+					menu_msg = "Die Datei enthält keinen gültigen Spielstand-Code."
+				else:
+					pending_import = d
+			_build_menu()))
+	if Net.active and not Net.peers.is_empty():
+		var hl := Ui.label("Mit beiden Geräten im Koop? Dann geht es noch einfacher im Reiter „Spieler“.", 7, Ui.TEXT_DIM)
+		hl.autowrap_mode = TextServer.AUTOWRAP_WORD
+		col.add_child(hl)
 
 
 func _tab_chronik(body: Control) -> void:
@@ -1676,6 +1904,22 @@ func _tab_players(body: Control) -> void:
 	var dl := Ui.label("Ihr müsst auf derselben Karte sein. Schaden ist halbiert, niemand stirbt: Wer unter 15 % Leben fällt, verliert.", 7, Ui.TEXT_DIM)
 	dl.autowrap_mode = TextServer.AUTOWRAP_WORD
 	dcol.add_child(dl)
+	dcol.add_child(Ui.label("Spielstand übertragen", 8, Ui.GOLD))
+	if not main.save_in.is_empty():
+		dcol.add_child(Ui.label("Von %s: %s" % [Net.peer_name(int(main.save_in["peer"])), Game.save_summary(main.save_in["data"])], 7, Color("ffd0a0")))
+		dcol.add_child(_button("Prüfen & übernehmen", func():
+			pending_import = main.save_in["data"]
+			main.save_in = {}
+			menu_tab = "options"
+			_build_menu()))
+	for pid in Net.peers:
+		var p3: int = pid
+		var tb2 := _button("Meinen an %s senden" % Net.peer_name(p3), func():
+			main.send_save(p3)
+			menu_msg = "Spielstand wird an %s gesendet …" % Net.peer_name(p3)
+			_build_menu())
+		tb2.add_theme_font_size_override("font_size", 8)
+		dcol.add_child(tb2)
 	# trade: own bag
 	var bag := _column(body, "Rucksack")
 	var keys: Array = Game.inv.keys()
@@ -2184,7 +2428,7 @@ func _tab_shop(body: Control) -> void:
 func _button(text_: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = text_
-	b.focus_mode = Control.FOCUS_NONE
+	b.focus_mode = Control.FOCUS_ALL if Game.pad else Control.FOCUS_NONE
 	b.pressed.connect(cb)
 	return b
 

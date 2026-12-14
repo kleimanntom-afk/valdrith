@@ -44,6 +44,7 @@ const ACH := [
 	["heim", "Sesshaft", "Kaufe dein eigenes Haus in Hollerbrunn.", "home", 1, "Hausherr", 500],
 	["gaertner", "Grüner Daumen", "Ernte 10-mal in deinem Kräutergarten.", "harvests", 10, "Gärtner", 800],
 	["abgrund", "Bezwinger des Abgrunds", "Besiege Xal'Vereth in Kapitel VII.", "abyss", 1, "Abgrundbezwinger", 5000],
+	["rolle", "Schattentänzer", "Weiche 200 Angriffen mit der Ausweichrolle aus.", "dodges", 200, "Schattentänzer", 500],
 	["arena", "Champion von Westmark", "Besiege alle fünf Arena-Champions.", "@arena", 5, "Arenachampion", 3000],
 	["duell", "Duellant", "Gewinne 5 Duelle gegen Mitspieler.", "duels", 5, "Duellant", 800],
 	["handel", "Kaufmann", "Schließe 10 Handel mit Mitspielern ab.", "trades", 10, "Kaufmann", 600],

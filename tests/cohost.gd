@@ -103,6 +103,11 @@ func go() -> void:
 	main.trade_answer(true)
 	await wait(2.0)
 	print("HOST trade erz +", int(Game.inv.get("erz", 0)) - erz0, " gold ", int(Game.inv["gold"]) - gold0, " trades ", Chronik.cnt("trades"))
+	g5 = 0
+	while g5 < 100 and main.save_in.is_empty():
+		g5 += 1
+		await wait(0.1)
+	print("HOST save from client: ", Game.save_summary(main.save_in.get("data", {})) if not main.save_in.is_empty() else "none")
 	await wait(1.5)
 	print("HOST DONE")
 	get_tree().quit()

@@ -36,6 +36,7 @@ func _draw() -> void:
 			var tw := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
 			draw_string_outline(font, sp4 + Vector2(-tw / 2, 0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, 3, Color(0, 0, 0, 0.8))
 			draw_string(font, sp4 + Vector2(-tw / 2, 0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("e0c0ff"))
+	_quest_arrow()
 	var sg: String = main.shrine_near()
 	if sg != "" or not main.trial.is_empty():
 		var g2: String = sg if sg != "" else str(main.trial["g"])
@@ -150,3 +151,36 @@ func _draw() -> void:
 		var p: Vector2 = sp6 - Vector2(w3 / 2.0, 0)
 		draw_string_outline(font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, 3, Color(0, 0, 0, c2.a))
 		draw_string(font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, c2)
+
+
+## Quest arrow: a small pointer around the hero toward the current goal.
+func _quest_arrow() -> void:
+	if not Game.flags.get("quest_arrow", true) or main.hud.menu != null:
+		return
+	var gt: Vector2i = main.goal_tile()
+	if gt.x < 0:
+		return
+	var pp: Vector2 = main.player.position
+	var tp := Vector2((gt.x + 0.5) * 16.0, (gt.y + 0.5) * 16.0)
+	var d := tp - pp
+	var tiles := d.length() / 16.0
+	if tiles < 4.0:
+		return
+	var ps := view.to_screen(pp, 0.6)
+	var ahead := view.to_screen(pp + d.normalized() * 48.0, 0.6)
+	var dir := (ahead - ps).normalized()
+	if dir == Vector2.ZERO:
+		return
+	var pulse := 0.75 + 0.25 * sin(Time.get_ticks_msec() / 220.0)
+	var c := Color(0.85, 0.7, 1.0, 0.9 * pulse)
+	var tip := ps + dir * 34.0
+	var side := dir.orthogonal() * 7.0
+	var pts := PackedVector2Array([tip, tip - dir * 14.0 + side, tip - dir * 9.0, tip - dir * 14.0 - side])
+	var outline := PackedVector2Array([tip + dir * 2.0, tip - dir * 16.0 + side * 1.3, tip - dir * 10.0, tip - dir * 16.0 - side * 1.3])
+	draw_colored_polygon(outline, Color(0, 0, 0, 0.55 * pulse))
+	draw_colored_polygon(pts, c)
+	var txt := "%d m" % roundi(tiles)
+	var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 7).x
+	var lp := ps + dir * 48.0 + Vector2(-tw / 2.0, 3.0)
+	draw_string_outline(font, lp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 7, 3, Color(0, 0, 0, 0.7))
+	draw_string(font, lp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color(0.9, 0.82, 1.0, 0.9))

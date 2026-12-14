@@ -191,6 +191,8 @@ const RECIPES := [
 const SAVE_PATH := "user://valdrith_save6.json"
 
 var skills := {}
+## true while a game controller is the last used input (menus then get keyboard/pad focus)
+var pad := false
 var inv := {}
 var flags := {}
 var hp := 40.0
@@ -818,11 +820,71 @@ func _craft(id: String) -> String:
 
 
 # ------------------------------------------------------------------ save
+func save_data() -> Dictionary:
+	return {"skills": skills, "inv": inv, "flags": flags, "weapon_bonus": weapon_bonus, "hp": hp, "equip": equip, "explored": Marshalls.raw_to_base64(explored)}
+
+
 func save_game() -> void:
-	var data := {"skills": skills, "inv": inv, "flags": flags, "weapon_bonus": weapon_bonus, "hp": hp, "equip": equip, "explored": Marshalls.raw_to_base64(explored)}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify(data))
+		f.store_string(JSON.stringify(save_data()))
+
+
+# ------------------------------------------------------------------ save transfer (PC <-> phone)
+const TRANSFER_PREFIX := "VALDRITH1:"
+
+
+## The whole save as one compact text code (gzip + base64) for copy & paste.
+func export_code() -> String:
+	var raw := JSON.stringify(save_data()).to_utf8_buffer()
+	var packed := raw.compress(FileAccess.COMPRESSION_GZIP)
+	return TRANSFER_PREFIX + str(raw.size()) + ":" + Marshalls.raw_to_base64(packed)
+
+
+## Checks a transfer code; returns the save dictionary or {} if it is broken.
+func decode_code(code: String) -> Dictionary:
+	var c := code.strip_edges().replace("\n", "").replace("\r", "").replace(" ", "")
+	if not c.begins_with(TRANSFER_PREFIX):
+		return {}
+	c = c.substr(TRANSFER_PREFIX.length())
+	var sep := c.find(":")
+	if sep <= 0:
+		return {}
+	var n := int(c.substr(0, sep))
+	var packed := Marshalls.base64_to_raw(c.substr(sep + 1))
+	if packed.is_empty() or n <= 0 or n > 8000000:
+		return {}
+	var raw := packed.decompress(n, FileAccess.COMPRESSION_GZIP)
+	if raw.size() != n:
+		return {}
+	var data = JSON.parse_string(raw.get_string_from_utf8())
+	if typeof(data) != TYPE_DICTIONARY or not data.has("skills") or not data.has("flags") or not data.has("inv"):
+		return {}
+	return data
+
+
+## Replaces the current game with a transferred one. Keeps a backup of the old save.
+func import_save(data: Dictionary) -> bool:
+	if data.is_empty():
+		return false
+	if FileAccess.file_exists(SAVE_PATH):
+		DirAccess.copy_absolute(ProjectSettings.globalize_path(SAVE_PATH), ProjectSettings.globalize_path(SAVE_PATH + ".bak"))
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(JSON.stringify(data))
+	f.close()
+	reset_state()
+	return load_game()
+
+
+## Short summary of a save for the confirm dialog.
+static func save_summary(data: Dictionary) -> String:
+	var best := 0.0
+	for k in data.get("skills", {}):
+		best = maxf(best, float(data["skills"][k]))
+	var fl: Dictionary = data.get("flags", {})
+	return "%d Gebiete, %d Gold, beste Fähigkeit %d%s" % [int(fl.get("regions_open", 1)), int(data.get("inv", {}).get("gold", 0)), roundi(best), (", Weltenherz-Modus %d" % int(fl.get("ng", 0))) if int(fl.get("ng", 0)) > 0 else ""]
 
 
 func load_game() -> bool:
