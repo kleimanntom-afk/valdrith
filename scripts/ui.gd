@@ -263,6 +263,8 @@ class Slot:
 	var count := 0
 	var selected := false
 	var equipped := false
+	## crafting list: show the count also when it is 1 (0 = nothing craftable, no badge)
+	var show_one := false
 
 	func _init(id: String, kind: String, n := 0, sz := 22.0) -> void:
 		item_id = id
@@ -288,7 +290,7 @@ class Slot:
 		if item_id != "":
 			var kind := Ui.slot_kind(item_id)
 			Ui.draw_icon(self, kind, r.grow(-2), Ui.tier_color(item_id) if Items.is_gear(item_id) else Color.WHITE)
-			if count > 1:
+			if count > 1 or (show_one and count == 1):
 				var f := Ui.body_font()
 				draw_string_outline(f, Vector2(r.size.x - 9, r.size.y - 2), str(count), HORIZONTAL_ALIGNMENT_RIGHT, 8, 7, 2, Color.BLACK)
 				draw_string(f, Vector2(r.size.x - 9, r.size.y - 2), str(count), HORIZONTAL_ALIGNMENT_RIGHT, 8, 7, Color.WHITE)

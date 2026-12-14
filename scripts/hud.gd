@@ -2441,7 +2441,14 @@ func _tab_craft(body: Control) -> void:
 		var rid: String = r["id"]
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 5)
-		var sl := Ui.Slot.new(rid, "", 0, 20.0)
+		# how often the recipe can be made with what is in the bag
+		var can_n := 999
+		for c in r["cost"]:
+			can_n = mini(can_n, int(Game.inv.get(c, 0)) / maxi(1, int(r["cost"][c])))
+		if r["cost"].is_empty():
+			can_n = 0
+		var sl := Ui.Slot.new(rid, "", can_n, 20.0)
+		sl.show_one = true
 		sl.selected = craft_sel == rid
 		sl.pressed.connect(func():
 			craft_sel = rid
