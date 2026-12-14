@@ -58,6 +58,12 @@ const AFFIXES := {
 	"wind": {"name": "des Windes", "speed": 3},
 	"flamme": {"name": "der Flamme", "spell": 1.5},
 	"igel": {"name": "des Igels", "block": 0.03},
+	# v2.0 resistances (fire, frost, poison, shadow)
+	"salamander": {"name": "des Salamanders", "res_fire": 0.08},
+	"eisbaer": {"name": "des Eisbären", "res_frost": 0.08},
+	"natter": {"name": "der Natter", "res_poison": 0.08},
+	"mond": {"name": "des Mondes", "res_shadow": 0.08},
+	"drache": {"name": "des Drachen", "res_all": 0.04, "hp": 4},
 	# hybrid affixes (weapons and bows only): cast a spell on hit
 	"glut": {"name": "der Glut", "proc": "feuerball", "chance": 0.3},
 	"frost": {"name": "des Frostes", "proc": "frostlanze", "chance": 0.3},
@@ -551,6 +557,9 @@ static func describe(id: String) -> String:
 		parts.append("Abklingzeit -%d%%" % roundi(d["cdr"] * 100.0))
 	if d.get("luck", 0.0):
 		parts.append("Beuteglück +%d%%" % roundi(d["luck"] * 100.0))
+	for rk in [["res_fire", "Feuerres."], ["res_frost", "Frostres."], ["res_poison", "Giftres."], ["res_shadow", "Schattenres."], ["res_all", "Alle Res."]]:
+		if d.get(rk[0], 0.0):
+			parts.append("%s +%d%%" % [rk[1], roundi(float(d[rk[0]]) * 100.0)])
 	if int(d.get("sockets", 0)) > 0:
 		var gn := []
 		for g in d.get("gems", []):

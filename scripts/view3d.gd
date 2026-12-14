@@ -4,7 +4,10 @@ extends Node3D
 ## this node mirrors it in 3D: 1 tile = 1 unit, 2D (x, y) -> 3D (x, z).
 
 const CH := 16
-const LOAD_R := 2
+## Visible ground around the camera target per quality: [half width, ahead (north), behind].
+const VIEW_EXT := [[18.0, 13.0, 9.0], [22.0, 17.0, 11.0], [40.0, 40.0, 40.0]]
+## Distance (tiles) beyond which static town/progress objects are hidden, per quality.
+const CULL_R := [34.0, 46.0, 60.0]
 const PX := 1.0 / 16.0
 const CAM_OFFSET := Vector3(0, 12.5, 8.6)
 
@@ -124,6 +127,8 @@ func _ready() -> void:
 	progress_root = Node3D.new()
 	add_child(progress_root)
 	_make_materials()
+	apply_quality()
+	Game.gfx_changed.connect(apply_quality)
 
 
 # ------------------------------------------------------------------ setup
@@ -166,7 +171,7 @@ func _setup_env() -> void:
 	cam.far = 90.0
 	add_child(cam)
 	cam.current = true
-	player_light = OmniLight3D.new()
+	player_light = OmniLight3D.new()  # keep
 	player_light.light_color = Color(1.0, 0.78, 0.5)
 	player_light.omni_range = 7.0
 	player_light.omni_attenuation = 1.4
@@ -650,44 +655,90 @@ func _build_chunk(cc: Vector2i) -> Node3D:
 	var x0 := cc.x * CH
 	var y0 := cc.y * CH
 	var n := CH * 2 + 1
+	# per-tile samples for tiles x0-1 .. x0+CH (one ring around the chunk), then the sub-vertex grid
+	# averages them (same result as _vh/_vc/_vm, ~7x fewer lookups)
+	var tn := CH + 2
+	var th := PackedFloat32Array()
+	th.resize(tn * tn)
+	var tcol := PackedColorArray()
+	tcol.resize(tn * tn)
+	var tmat := PackedColorArray()
+	tmat.resize(tn * tn)
+	for ty in tn:
+		for tx in tn:
+			th[ty * tn + tx] = tile_h(x0 - 1 + tx, y0 - 1 + ty)
+			tcol[ty * tn + tx] = tile_col(x0 - 1 + tx, y0 - 1 + ty)
+			tmat[ty * tn + tx] = tile_mat(x0 - 1 + tx, y0 - 1 + ty)
+	var nv := n * n
 	var hs := PackedFloat32Array()
-	hs.resize(n * n)
-	var cs := PackedColorArray()
-	cs.resize(n * n)
+	hs.resize(nv)
+	var verts := PackedVector3Array()
+	verts.resize(nv)
+	var cols := PackedColorArray()
+	cols.resize(nv)
+	var cust := PackedFloat32Array()
+	cust.resize(nv * 4)
+	var uvs := PackedVector2Array()
+	uvs.resize(nv)
+	for j in n:
+		# tile rows touched by sub-row j (local tile index + 1 for the ring)
+		var ya := (j - 1) / 2 + 1 if j % 2 == 1 else j / 2
+		var yb := ya if j % 2 == 1 else j / 2 + 1
+		for i in n:
+			var xa := (i - 1) / 2 + 1 if i % 2 == 1 else i / 2
+			var xb := xa if i % 2 == 1 else i / 2 + 1
+			var a0 := ya * tn + xa
+			var a1 := ya * tn + xb
+			var a2 := yb * tn + xa
+			var a3 := yb * tn + xb
+			var k := j * n + i
+			var hh := (th[a0] + th[a1] + th[a2] + th[a3]) * 0.25
+			var cc4 := (tcol[a0] + tcol[a1] + tcol[a2] + tcol[a3]) / 4.0
+			var mm := (tmat[a0] + tmat[a1] + tmat[a2] + tmat[a3]) / 4.0
+			hs[k] = hh
+			verts[k] = Vector3(x0 + i * 0.5, hh, y0 + j * 0.5)
+			cols[k] = cc4
+			cust[k * 4] = mm.r
+			cust[k * 4 + 1] = mm.g
+			cust[k * 4 + 2] = mm.b
+			cust[k * 4 + 3] = mm.a
+			uvs[k] = Vector2(i, j)
+	var norms := PackedVector3Array()
+	norms.resize(nv)
 	for j in n:
 		for i in n:
-			hs[j * n + i] = _vh(x0 * 2 + i, y0 * 2 + j)
-			cs[j * n + i] = _vc(x0 * 2 + i, y0 * 2 + j)
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_custom_format(0, SurfaceTool.CUSTOM_RGBA_FLOAT)
-	for j in n:
-		for i in n:
-			st.set_color(cs[j * n + i])
-			st.set_custom(0, _vm(x0 * 2 + i, y0 * 2 + j))
-			st.set_uv(Vector2(i, j))
-			st.add_vertex(Vector3(x0 + i * 0.5, hs[j * n + i], y0 + j * 0.5))
+			var hl: float = hs[j * n + i - 1] if i > 0 else _vh(x0 * 2 + i - 1, y0 * 2 + j)
+			var hr: float = hs[j * n + i + 1] if i < n - 1 else _vh(x0 * 2 + i + 1, y0 * 2 + j)
+			var hu: float = hs[(j - 1) * n + i] if j > 0 else _vh(x0 * 2 + i, y0 * 2 + j - 1)
+			var hd: float = hs[(j + 1) * n + i] if j < n - 1 else _vh(x0 * 2 + i, y0 * 2 + j + 1)
+			norms[j * n + i] = Vector3(hl - hr, 1.0, hu - hd).normalized()
+	var idx := PackedInt32Array()
+	idx.resize((n - 1) * (n - 1) * 6)
+	var q := 0
 	for j in n - 1:
 		for i in n - 1:
 			var a := j * n + i
 			# alternate diagonal for nicer shading
 			if (i + j) % 2 == 0:
-				st.add_index(a)
-				st.add_index(a + 1)
-				st.add_index(a + n)
-				st.add_index(a + 1)
-				st.add_index(a + n + 1)
-				st.add_index(a + n)
+				idx[q] = a; idx[q + 1] = a + 1; idx[q + 2] = a + n
+				idx[q + 3] = a + 1; idx[q + 4] = a + n + 1; idx[q + 5] = a + n
 			else:
-				st.add_index(a)
-				st.add_index(a + n + 1)
-				st.add_index(a + n)
-				st.add_index(a)
-				st.add_index(a + 1)
-				st.add_index(a + n + 1)
-	st.generate_normals()
+				idx[q] = a; idx[q + 1] = a + n + 1; idx[q + 2] = a + n
+				idx[q + 3] = a; idx[q + 4] = a + 1; idx[q + 5] = a + n + 1
+			q += 6
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = norms
+	arr[Mesh.ARRAY_COLOR] = cols
+	arr[Mesh.ARRAY_TEX_UV] = uvs
+	arr[Mesh.ARRAY_CUSTOM0] = cust
+	arr[Mesh.ARRAY_INDEX] = idx
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {},
+		Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
+	mi.mesh = am
 	mi.material_override = mats["ground"]
 	root.add_child(mi)
 	# props
@@ -831,7 +882,7 @@ func _tile_props(x: int, y: int, groups: Dictionary) -> void:
 		"!":
 			_add(groups, "campfire", Transform3D(Basis(), base))
 		".", ",":
-			if hs % 3 == 0:
+			if hs % (3 if Game.gfx >= 1 else 9) == 0:
 				_add(groups, "grass", Transform3D(b, base + jitter * 2.0))
 			if hs % 97 == 0:
 				_add(groups, "rock_c", Transform3D(b.scaled(Vector3.ONE * 0.6), base + jitter))
@@ -943,8 +994,59 @@ func _build_statics() -> void:
 	_build_houses(int(vl[0]), int(vl[1]), int(vl[2]), int(vl[3]))
 
 
-func _light(p: Vector3, col: Color, energy: float, rng: float) -> OmniLight3D:
+## Every scene light except the hero's lantern goes through here, so the quality level can switch them.
+func _omni() -> OmniLight3D:
 	var l := OmniLight3D.new()
+	l.visible = Game.gfx >= 1
+	l.add_to_group("gfx_light")
+	return l
+
+
+## Applies Game.gfx: render scale, MSAA, sun shadows, glow, view distance, lights and particles.
+func apply_quality() -> void:
+	var q: int = Game.gfx
+	var vp := get_viewport()
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	vp.scaling_3d_scale = [0.6, 0.8, 1.0][q]
+	vp.msaa_3d = Viewport.MSAA_DISABLED if q == 0 else Viewport.MSAA_2X
+	sun.shadow_enabled = q >= 1
+	sun.directional_shadow_max_distance = 22.0 if q == 1 else 34.0
+	env.glow_enabled = q >= 1
+	cam.far = [55.0, 72.0, 90.0][q]
+	for l in get_tree().get_nodes_in_group("gfx_light"):
+		(l as Node3D).visible = q >= 1
+	if weather_fx:
+		_weather_kind = ""
+	_cull_t = 0.0
+	# grass density changes with quality: rebuild chunks
+	for cc in chunks:
+		dirty[cc] = true
+
+
+var _cull_t := 0.0
+
+
+## Hides static objects (houses, lights, shrines, markers) far from the camera.
+func _cull_static(delta: float) -> void:
+	_cull_t -= delta
+	if _cull_t > 0.0:
+		return
+	_cull_t = 0.4
+	var r: float = CULL_R[Game.gfx]
+	var c2 := Vector2(cam_target.x, cam_target.z)
+	for root in [static_root, progress_root]:
+		for ch in root.get_children():
+			var n3 := ch as Node3D
+			if n3 == null or n3.position == Vector3.ZERO or n3 == _home_root:
+				continue
+			var vis := c2.distance_to(Vector2(n3.position.x, n3.position.z)) < r
+			if n3 is OmniLight3D:
+				vis = vis and Game.gfx >= 1
+			n3.visible = vis
+
+
+func _light(p: Vector3, col: Color, energy: float, rng: float) -> OmniLight3D:
+	var l := _omni()
 	l.position = p
 	l.light_color = col
 	l.light_energy = energy
@@ -1023,12 +1125,20 @@ func _on_tile_changed(x: int, y: int) -> void:
 func _update_chunks(force := false) -> void:
 	if world == null or main.player == null:
 		return
-	var pc := Vector2i(int(cam_target.x) / CH, int(cam_target.z) / CH)
+	# load the chunks overlapping the visible ground rect (smaller on lower quality)
+	var off: Vector2 = main.camera.offset * PX
+	var tx := cam_target.x + off.x
+	var tz := cam_target.z + off.y
+	var ext: Array = VIEW_EXT[Game.gfx]
+	var cx0 := floori((tx - ext[0]) / CH)
+	var cx1 := floori((tx + ext[0]) / CH)
+	var cz0 := floori((tz - ext[1]) / CH)
+	var cz1 := floori((tz + ext[2]) / CH)
 	var want := {}
 	var built := 0
-	for dy in range(-LOAD_R, LOAD_R + 1):
-		for dx in range(-LOAD_R + (0 if dy >= 0 else 0), LOAD_R + 1):
-			var cc := pc + Vector2i(dx, dy)
+	for cy in range(cz0, cz1 + 1):
+		for cx in range(cx0, cx1 + 1):
+			var cc := Vector2i(cx, cy)
 			if cc.x < 0 or cc.y < 0 or cc.x * CH >= world.w or cc.y * CH >= world.h:
 				continue
 			want[cc] = true
@@ -1056,6 +1166,7 @@ func _process(delta: float) -> void:
 	cam_target = cam_target.lerp(pp, clampf(delta * 7.0, 0.0, 1.0))
 	_place_camera(delta)
 	_update_chunks()
+	_cull_static(delta)
 	_sync_entities(delta)
 	_update_dying(delta)
 	_update_lighting()
@@ -1106,7 +1217,7 @@ func _add_shrine(g: String) -> void:
 	orb.position.y = 1.95
 	orb.material_override = _std(col, 4.0 if Shrines.blessed(g) else 1.6)
 	sh.add_child(orb)
-	var l := OmniLight3D.new()
+	var l := _omni()
 	l.light_color = col
 	l.light_energy = 2.2 if Shrines.is_on(g) else 1.2
 	l.omni_range = 5.0
@@ -1129,7 +1240,7 @@ func refresh_progress() -> void:
 			var off: Vector2 = prop[1]
 			pn.position = Vector3(mp.x * PX + off.x, ground_h(mp.x * PX + off.x, mp.y * PX + off.y), mp.y * PX + off.y)
 			progress_root.add_child(pn)
-		var ml := OmniLight3D.new()
+		var ml := _omni()
 		ml.light_color = sc
 		ml.light_energy = 1.6
 		ml.omni_range = 5.0
@@ -1210,7 +1321,7 @@ func refresh_progress() -> void:
 			mi2.transform = part[1]
 			th.add_child(mi2)
 		th.scale = Vector3.ONE * 1.6
-		var tl := OmniLight3D.new()
+		var tl := _omni()
 		tl.light_color = Color(0.7, 0.35, 1.0)
 		tl.light_energy = 2.5
 		tl.omni_range = 6.0
@@ -1234,7 +1345,7 @@ func refresh_progress() -> void:
 			pi += 1
 			ah.add_child(mi3)
 		ah.scale = Vector3.ONE * 2.0
-		var al2 := OmniLight3D.new()
+		var al2 := _omni()
 		al2.light_color = Color(1.0, 0.15, 0.3)
 		al2.light_energy = 3.0
 		al2.omni_range = 7.0
@@ -1279,7 +1390,7 @@ func refresh_progress() -> void:
 			shard.position = base + Vector3(cos(a) * 2.0, 0.3, sin(a) * 2.0)
 			shard.rotation = Vector3(0.3, a, 0.2)
 			progress_root.add_child(shard)
-		var l := OmniLight3D.new()
+		var l := _omni()
 		l.light_color = Color(0.7, 0.35, 1.0)
 		l.light_energy = 3.0
 		l.omni_range = 8.0
@@ -1318,7 +1429,7 @@ func _update_lighting() -> void:
 	sun.light_color = sc
 	sun.light_energy = lerpf(1.0, 0.28, nt)
 	env.ambient_light_color = Color(0.42, 0.48, 0.62).lerp(Color(0.25, 0.3, 0.55), nt)
-	env.ambient_light_energy = lerpf(0.6, 0.35, nt)
+	env.ambient_light_energy = lerpf(0.6, 0.35, nt) + (0.22 * nt if Game.gfx == 0 else 0.0)  # no lamps on Niedrig
 	env.fog_light_color = Color(0.32, 0.38, 0.5).lerp(Color(0.06, 0.08, 0.16), nt)
 	env.background_color = env.fog_light_color * 0.5
 	player_light.light_energy = nt * 1.8
@@ -1423,6 +1534,7 @@ func _update_weather_fx(wt: String) -> void:
 			p.color = Color(0.3, 0.25, 0.3, 0.8)
 	if wt == "sturm" or wt == "sand":
 		p.emission_box_extents = Vector3(13, 4, 10)
+	p.amount = maxi(60, int(p.amount * [0.3, 0.65, 1.0][Game.gfx]))
 	p.mesh = qm
 	p.emitting = true
 
@@ -1643,7 +1755,7 @@ func _creature(kind: String, tint: Color) -> Dictionary:
 				se.material_override = _std(Color(0.8, 0.4, 1.0), 5.0)
 				se.position = Vector3(sx, 1.42, 0.14)
 				body.add_child(se)
-			var shl := OmniLight3D.new()
+			var shl := _omni()
 			shl.light_color = Color(0.6, 0.3, 1.0)
 			shl.light_energy = 1.2
 			shl.omni_range = 2.5
@@ -1704,7 +1816,7 @@ func _creature(kind: String, tint: Color) -> Dictionary:
 			halo.position.y = 0.9
 			halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			body.add_child(halo)
-			var l := OmniLight3D.new()
+			var l := _omni()
 			l.light_color = Color(0.5, 0.9, 1.0)
 			l.light_energy = 1.5
 			l.omni_range = 3.0
@@ -1867,7 +1979,7 @@ func _make_proxy(e: Node) -> Dictionary:
 				px3 = _humanoid(bodies[rk % bodies.size()], 1.05 + (0.2 if rk == Story.LAST else 0.0), etint)
 				if rk % bodies.size() == 0 or rk % bodies.size() == 3:
 					_attach(px3["model"], "res://assets/skel/Skeleton_Axe.gltf")
-			var rl := OmniLight3D.new()
+			var rl := _omni()
 			rl.light_color = Color(0.75, 0.35, 1.0)
 			rl.light_energy = 2.2
 			rl.omni_range = 6.0
@@ -1893,7 +2005,7 @@ func _make_proxy(e: Node) -> Dictionary:
 			var wpx := _creature(str(wd[1]), wd[2])
 			wpx["node"].scale = Vector3.ONE * (2.6 if wd[1] != "golem" else 2.0)
 			wpx["ckind"] = wd[1]
-			var wl := OmniLight3D.new()
+			var wl := _omni()
 			wl.light_color = Color(1.0, 0.75, 0.4)
 			wl.light_energy = 1.5
 			wl.omni_range = 4.0
@@ -1911,7 +2023,7 @@ func _make_proxy(e: Node) -> Dictionary:
 			aura.position.y = 0.08
 			aura.material_override = _std(Color(0.9, 0.1, 0.3), 3.5)
 			px3["node"].add_child(aura)
-			var al := OmniLight3D.new()
+			var al := _omni()
 			al.light_color = Color(1.0, 0.5, 0.65)
 			al.light_energy = 5.0
 			al.omni_range = 10.0
@@ -1920,7 +2032,7 @@ func _make_proxy(e: Node) -> Dictionary:
 		else:
 			px3 = _humanoid("res://assets/skel/Skeleton_Mage.glb", 1.0, Color(0.9, 0.85, 1.0))
 			_attach(px3["model"], "res://assets/skel/Skeleton_Staff.gltf")
-		var bl := OmniLight3D.new()
+		var bl := _omni()
 		bl.light_color = Color(0.7, 0.4, 1.0) if v != "kaldor" else Color(0.5, 0.8, 1.0)
 		bl.light_energy = 2.0
 		bl.omni_range = 6.0
@@ -1989,6 +2101,8 @@ func _make_proxy(e: Node) -> Dictionary:
 			var px4 := _humanoid(pick, 0.5, tint)
 			_attach(px4["model"], "res://assets/skel/Skeleton_Blade.gltf")
 			return px4
+		if MonsterAI.is_new(k):
+			return _monster_v2(e, k, tint)
 		return _creature(k, tint)
 	if e is Projectile:
 		return _projectile_proxy(e.kind)
@@ -2024,7 +2138,7 @@ func _projectile_proxy(kind: String) -> Dictionary:
 		var acol: Color = {"arrow_fire": Color(1.0, 0.5, 0.15), "arrow_frost": Color(0.5, 0.85, 1.0),
 			"arrow_poison": Color(0.5, 1.0, 0.3), "arrow_pierce": Color(0.85, 0.85, 0.95)}.get(kind, Color.BLACK)
 		if acol != Color.BLACK:
-			var al := OmniLight3D.new()
+			var al := _omni()
 			al.light_color = acol
 			al.light_energy = 1.4
 			al.omni_range = 2.2
@@ -2047,7 +2161,7 @@ func _projectile_proxy(kind: String) -> Dictionary:
 			fm.material_override = _std(Color(0.6, 0.9, 1.0), 4.0)
 			fm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			body.add_child(fm)
-			var fl := OmniLight3D.new()
+			var fl := _omni()
 			fl.light_color = Color(0.5, 0.85, 1.0)
 			fl.light_energy = 2.0
 			fl.omni_range = 3.5
@@ -2057,7 +2171,9 @@ func _projectile_proxy(kind: String) -> Dictionary:
 			b.scale = Vector3.ONE * 1.2
 			body.add_child(b)
 		_:
-			var col: Color = {"fireball": Color(1.0, 0.5, 0.15), "poison": Color(0.5, 1.0, 0.3), "orb": Color(0.5, 0.9, 1.0), "ice": Color(0.7, 0.95, 1.0), "void": Color(0.9, 0.15, 0.35), "kugel": Color(0.12, 0.12, 0.14), "schnee": Color(1.0, 1.0, 1.0), "wasser": Color(0.3, 0.75, 1.0)}.get(kind, Color.WHITE)
+			var col: Color = {"fireball": Color(1.0, 0.5, 0.15), "poison": Color(0.5, 1.0, 0.3), "orb": Color(0.5, 0.9, 1.0), "ice": Color(0.7, 0.95, 1.0), "void": Color(0.9, 0.15, 0.35), "kugel": Color(0.12, 0.12, 0.14), "schnee": Color(1.0, 1.0, 1.0), "wasser": Color(0.3, 0.75, 1.0),
+				"schattenbolzen": Color(0.65, 0.3, 1.0), "eissplitter": Color(0.6, 0.9, 1.0), "glut": Color(1.0, 0.45, 0.1), "binde": Color(0.9, 0.85, 0.7),
+				"sand": Color(0.9, 0.75, 0.45), "spore": Color(0.6, 1.0, 0.3)}.get(kind, Color.WHITE)
 			var m := MeshInstance3D.new()
 			var sm := SphereMesh.new()
 			sm.radius = 0.14 if kind == "fireball" else 0.1
@@ -2066,7 +2182,7 @@ func _projectile_proxy(kind: String) -> Dictionary:
 			m.material_override = _std(col, 5.0)
 			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			body.add_child(m)
-			var l := OmniLight3D.new()
+			var l := _omni()
 			l.light_color = col
 			l.light_energy = 2.5 if kind == "fireball" else 1.2
 			l.omni_range = 4.0 if kind == "fireball" else 2.5
@@ -2147,7 +2263,7 @@ func _pickup_proxy(kind: String) -> Dictionary:
 		var n := _inst(path)
 		n.scale = Vector3.ONE * s
 		body.add_child(n)
-	var l := OmniLight3D.new()
+	var l := _omni()
 	l.light_color = glow
 	l.light_energy = 1.3 if (Items.is_gear(kind) or kind == "splitter") else 0.5
 	l.omni_range = 2.2
@@ -2475,6 +2591,18 @@ func _update_proxy(px: Dictionary, e: Node, delta: float) -> void:
 				var atk := "2H_Melee_Attack_Slice" if wb in ["zweihaender", "kriegsaxt"] else ("1H_Melee_Attack_Slice_Diagonal" if randf() < 0.5 else "1H_Melee_Attack_Slice_Horizontal")
 				_play(px, atk, true, 1.8)
 			px["swing"] = e.swing_t
+		if e is Enemy and MonsterAI.is_new(e.kind):
+			var eai: String = e.ai
+			if eai != px.get("last_ai", ""):
+				px["last_ai"] = eai
+				var an: String = {"slam": "2H_Melee_Attack_Chop", "lunge": "1H_Melee_Attack_Stab", "aim": "1H_Ranged_Shoot",
+					"bash": "1H_Melee_Attack_Chop", "strike": "2H_Melee_Attack_Slice", "rise": "Lie_StandUp", "fade": "Dodge_Backward"}.get(eai, "")
+				if an != "":
+					_play(px, an, true, 1.0)
+			if e.kind == "beschwoerer" and int(px.get("sn", 0)) != int(e.ai_n):
+				px["sn"] = int(e.ai_n)
+				_play(px, "Spellcast_Summon", true, 1.2)
+			n.visible = not (e.kind == "phantom" and eai == "fade")
 		if (e is Boss or e is Witch) and px["oneshot"] <= 0.0:
 			var md: String = e.mode
 			if md in ["telegraph", "cast", "ring", "summon"]:
@@ -2505,6 +2633,8 @@ func _update_proxy(px: Dictionary, e: Node, delta: float) -> void:
 		for i in 3:
 			var cl: Node3D = px["parts"]["coil%d" % i]
 			cl.position.y = -0.1 + sin(t * 2.0 + i * 1.2) * 0.15
+		return
+	if px.has("ckind") and _animate_v2(px, e, t, spd, body, scale_k):
 		return
 	match px.get("ckind", e.kind if e is Enemy else ""):
 		"slime", "toad":
@@ -2586,7 +2716,7 @@ func refresh_home() -> void:
 		item = gem
 		item.position = Vector3(tt.x + 0.5, 0.95, tt.y + 0.5)
 		_home_root.add_child(item)
-		var l := OmniLight3D.new()
+		var l := _omni()
 		l.light_color = col
 		l.light_energy = 0.9
 		l.omni_range = 2.2
@@ -2694,7 +2824,7 @@ func _sea_serpent() -> Dictionary:
 		eye.material_override = _std(Color(1.0, 0.85, 0.2), 6.0)
 		eye.position = Vector3(sx * 0.6, 0.1, 0.45)
 		head.add_child(eye)
-	var gl := OmniLight3D.new()
+	var gl := _omni()
 	gl.light_color = Color(0.4, 0.9, 1.0)
 	gl.light_energy = 3.0
 	gl.omni_range = 8.0
@@ -3001,3 +3131,333 @@ func _npc_style(px: Dictionary, seed_v: int, allow_helmet := false) -> void:
 	var s := rng.randf_range(0.9, 1.1)
 	var wdt := rng.randf_range(0.9, 1.12)
 	model.scale = Vector3(model.scale.x * s * wdt, model.scale.y * s, model.scale.z * s * wdt)
+
+
+# ------------------------------------------------------------------ v2.0 monsters
+func _only_weapons(model: Node, keep: Array) -> void:
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		var par := str(mi.get_parent().name)
+		if par.begins_with("handslot"):
+			mi.visible = keep.has(str(mi.name))
+
+
+func _mesh(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3, rot := Vector3.ZERO, scl := Vector3.ONE) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	m.mesh = mesh
+	m.material_override = mat
+	m.position = pos
+	m.rotation = rot
+	m.scale = scl
+	parent.add_child(m)
+	return m
+
+
+func _sphere(r: float, h := -1.0) -> SphereMesh:
+	var s := SphereMesh.new()
+	s.radius = r
+	s.height = r * 2.0 if h < 0.0 else h
+	s.radial_segments = 16
+	s.rings = 8
+	return s
+
+
+func _box(sz: Vector3) -> BoxMesh:
+	var b := BoxMesh.new()
+	b.size = sz
+	return b
+
+
+func _cone(r: float, h: float) -> CylinderMesh:
+	var c := CylinderMesh.new()
+	c.top_radius = 0.0
+	c.bottom_radius = r
+	c.height = h
+	c.radial_segments = 10
+	return c
+
+
+func _monster_v2(e: Node, k: String, tint: Color) -> Dictionary:
+	match k:
+		"wegelagerer":
+			var px := _humanoid("res://assets/chars/Rogue_Hooded.glb", 0.5, tint * Color(0.8, 0.75, 0.7))
+			_only_weapons(px["model"], ["Knife", "Knife_Offhand"])
+			return px
+		"schuetze":
+			var px2 := _humanoid("res://assets/chars/Rogue.glb", 0.5, tint * Color(0.85, 0.8, 0.75))
+			_only_weapons(px2["model"], ["1H_Crossbow"])
+			return px2
+		"barbar":
+			var px3 := _humanoid("res://assets/chars/Barbarian.glb", 0.62, tint * Color(1.0, 0.85, 0.75))
+			_only_weapons(px3["model"], ["2H_Axe"])
+			return px3
+		"knochenritter":
+			var px4 := _humanoid("res://assets/skel/Skeleton_Warrior.glb", 0.56, tint * Color(0.85, 0.85, 0.95))
+			_attach(px4["model"], "res://assets/skel/Skeleton_Blade.gltf")
+			_attach(px4["model"], "res://assets/skel/Skeleton_Shield_Large_A.gltf", "handslot.l")
+			return px4
+		"beschwoerer":
+			var px5 := _humanoid("res://assets/skel/Skeleton_Mage.glb", 0.52, tint * Color(0.9, 0.8, 1.1))
+			_attach(px5["model"], "res://assets/skel/Skeleton_Staff.gltf")
+			var gl := _omni()
+			gl.light_color = Color(0.6, 0.3, 1.0)
+			gl.light_energy = 1.3
+			gl.omni_range = 2.5
+			gl.position.y = 1.4
+			px5["node"].add_child(gl)
+			return px5
+		"mumie":
+			var px6 := _humanoid("res://assets/skel/Skeleton_Minion.glb", 0.52, tint * Color(1.25, 1.1, 0.8))
+			# bandage wraps
+			var band := _std(Color(0.85, 0.78, 0.6) * tint)
+			var root6: Node3D = px6["node"]
+			for i in 5:
+				var ring := TorusMesh.new()
+				ring.inner_radius = 0.17
+				ring.outer_radius = 0.21
+				_mesh(root6, ring, band, Vector3(0, 0.35 + i * 0.16, 0), Vector3(0.25 * (i % 2 - 0.5), 0, 0.2 * (i % 3 - 1)))
+			return px6
+		"phantom":
+			var px7 := _humanoid("res://assets/chars/Knight.glb", 0.55, Color(0.45, 0.35, 0.8))
+			_only_weapons(px7["model"], ["2H_Sword"])
+			for mi in px7["model"].find_children("*", "MeshInstance3D", true, false):
+				var m: MeshInstance3D = mi
+				var mat := m.material_override if m.material_override else (m.mesh.surface_get_material(0) if m.mesh else null)
+				if mat is BaseMaterial3D:
+					var md: BaseMaterial3D = mat.duplicate()
+					md.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+					md.albedo_color = Color(0.5, 0.4, 0.95, 0.55)
+					md.emission_enabled = true
+					md.emission = Color(0.35, 0.2, 0.8)
+					md.emission_energy_multiplier = 0.6
+					m.material_override = md
+			var pl := _omni()
+			pl.light_color = Color(0.55, 0.3, 1.0)
+			pl.light_energy = 1.4
+			pl.omni_range = 2.6
+			pl.position.y = 1.2
+			px7["node"].add_child(pl)
+			return px7
+	var root := Node3D.new()
+	var body := Node3D.new()
+	root.add_child(body)
+	var px := {"node": root, "body": body, "ap": null, "anim": "", "oneshot": 0.0, "human": false, "parts": {}, "ckind": k}
+	match k:
+		"keiler":
+			var fur := _std(Color(0.38, 0.26, 0.18) * tint)
+			var dark := _std(Color(0.2, 0.14, 0.1) * tint)
+			var tusk := _std(Color(0.95, 0.92, 0.82))
+			_mesh(body, _box(Vector3(0.42, 0.38, 0.72)), fur, Vector3(0, 0.42, 0))
+			_mesh(body, _box(Vector3(0.36, 0.2, 0.5)), dark, Vector3(0, 0.66, -0.02))   # bristly back
+			var head := Node3D.new()
+			head.position = Vector3(0, 0.42, 0.42)
+			body.add_child(head)
+			_mesh(head, _box(Vector3(0.32, 0.3, 0.3)), fur, Vector3.ZERO)
+			_mesh(head, _box(Vector3(0.18, 0.14, 0.12)), _std(Color(0.55, 0.38, 0.32)), Vector3(0, -0.04, 0.2))
+			for sx in [-1, 1]:
+				_mesh(head, _cone(0.03, 0.18), tusk, Vector3(0.09 * sx, -0.04, 0.2), Vector3(-0.6, 0, 0.5 * sx))
+				_mesh(head, _sphere(0.025), _std(Color(1.0, 0.3, 0.1), 3.0), Vector3(0.1 * sx, 0.06, 0.15))
+				_mesh(head, PrismMesh.new(), dark, Vector3(0.11 * sx, 0.2, -0.05), Vector3.ZERO, Vector3(0.08, 0.1, 0.05))
+			px["parts"]["head"] = head
+			var li := 0
+			for lp in [Vector3(-0.13, 0.26, 0.24), Vector3(0.13, 0.26, 0.24), Vector3(-0.13, 0.26, -0.24), Vector3(0.13, 0.26, -0.24)]:
+				var piv := Node3D.new()
+				piv.position = lp
+				body.add_child(piv)
+				_mesh(piv, _box(Vector3(0.09, 0.26, 0.1)), dark, Vector3(0, -0.13, 0))
+				px["parts"]["leg%d" % li] = piv
+				li += 1
+		"harpyie":
+			var feather := _std(Color(0.55, 0.5, 0.62) * tint)
+			var skin := _std(Color(0.85, 0.72, 0.62) * tint)
+			_mesh(body, _sphere(0.2, 0.46), feather, Vector3(0, 0.9, 0))
+			_mesh(body, _sphere(0.13), skin, Vector3(0, 1.22, 0.04))
+			_mesh(body, _cone(0.1, 0.22), _std(Color(0.85, 0.75, 0.9) * tint), Vector3(0, 1.38, -0.02), Vector3(-0.3, 0, 0))
+			for sx in [-1, 1]:
+				_mesh(body, _sphere(0.025), _std(Color(1.0, 0.85, 0.2), 3.0), Vector3(0.05 * sx, 1.24, 0.12))
+				var wpiv := Node3D.new()
+				wpiv.position = Vector3(0.16 * sx, 1.0, 0)
+				body.add_child(wpiv)
+				_mesh(wpiv, _box(Vector3(0.6, 0.04, 0.34)), feather, Vector3(0.3 * sx, 0, -0.05), Vector3(0, 0, 0.1 * sx))
+				_mesh(wpiv, _box(Vector3(0.3, 0.03, 0.2)), _std(Color(0.35, 0.3, 0.45) * tint), Vector3(0.62 * sx, -0.02, -0.12))
+				px["parts"]["wing%d" % sx] = wpiv
+				_mesh(body, _cone(0.03, 0.3), _std(Color(0.3, 0.25, 0.2)), Vector3(0.07 * sx, 0.6, 0.02), Vector3(PI, 0, 0))
+			_mesh(body, _box(Vector3(0.22, 0.03, 0.3)), feather, Vector3(0, 0.78, -0.25), Vector3(0.5, 0, 0))
+		"pilzling":
+			var cap := _std(Color(0.75, 0.2, 0.18) * tint)
+			var stem := _std(Color(0.92, 0.88, 0.78) * tint)
+			_mesh(body, CylinderMesh.new(), stem, Vector3(0, 0.3, 0), Vector3.ZERO, Vector3(0.22, 0.3, 0.22))
+			var capm := _sphere(0.36, 0.4)
+			_mesh(body, capm, cap, Vector3(0, 0.66, 0), Vector3.ZERO, Vector3(1, 0.75, 1))
+			for i in 7:
+				var a := TAU * i / 7.0
+				_mesh(body, _sphere(0.05), _std(Color(0.98, 0.96, 0.9)), Vector3(cos(a) * 0.24, 0.74, sin(a) * 0.24))
+			for sx in [-1, 1]:
+				_mesh(body, _sphere(0.035), _std(Color(0.1, 0.1, 0.1)), Vector3(0.07 * sx, 0.42, 0.2))
+				var arm := Node3D.new()
+				arm.position = Vector3(0.22 * sx, 0.36, 0)
+				body.add_child(arm)
+				_mesh(arm, _box(Vector3(0.06, 0.18, 0.06)), stem, Vector3(0, -0.09, 0))
+				px["parts"]["leg%d" % (0 if sx < 0 else 1)] = arm
+			var sl := _omni()
+			sl.light_color = Color(0.6, 1.0, 0.4)
+			sl.light_energy = 0.6
+			sl.omni_range = 1.6
+			sl.position.y = 0.6
+			body.add_child(sl)
+		"borke":
+			var bark := _std(Color(0.36, 0.26, 0.17) * tint)
+			var leaf := _std(Color(0.28, 0.5, 0.22) * tint)
+			_mesh(body, CylinderMesh.new(), bark, Vector3(0, 0.75, 0), Vector3.ZERO, Vector3(0.36, 0.75, 0.32))
+			_mesh(body, _sphere(0.5), leaf, Vector3(0, 1.65, 0), Vector3.ZERO, Vector3(1.1, 0.8, 1.0))
+			_mesh(body, _sphere(0.32), leaf, Vector3(0.3, 1.9, -0.1))
+			for sx in [-1, 1]:
+				_mesh(body, _sphere(0.045), _std(Color(1.0, 0.85, 0.3), 4.0), Vector3(0.1 * sx, 1.2, 0.3))
+				var arm := Node3D.new()
+				arm.position = Vector3(0.34 * sx, 1.15, 0)
+				body.add_child(arm)
+				_mesh(arm, _box(Vector3(0.12, 0.6, 0.12)), bark, Vector3(0.08 * sx, -0.28, 0), Vector3(0, 0, 0.3 * sx))
+				_mesh(arm, _box(Vector3(0.22, 0.05, 0.05)), bark, Vector3(0.2 * sx, -0.58, 0.04))
+				px["parts"]["glimb%d" % (0 if sx < 0 else 1)] = arm
+				var leg := Node3D.new()
+				leg.position = Vector3(0.16 * sx, 0.3, 0)
+				body.add_child(leg)
+				_mesh(leg, _box(Vector3(0.16, 0.34, 0.18)), bark, Vector3(0, -0.17, 0))
+				px["parts"]["glimb%d" % (2 if sx < 0 else 3)] = leg
+			_mesh(body, _box(Vector3(0.3, 0.06, 0.04)), _std(Color(0.1, 0.06, 0.03)), Vector3(0, 1.0, 0.32))
+		"frostgeist":
+			var ice := _std(Color(0.65, 0.88, 1.0) * tint, 0.6, 0.75)
+			var core := _std(Color(0.8, 0.95, 1.0), 4.0)
+			_mesh(body, _sphere(0.14), core, Vector3(0, 1.0, 0))
+			for i in 6:
+				var a := TAU * i / 6.0
+				var shard := _mesh(body, PrismMesh.new(), ice, Vector3(cos(a) * 0.25, 1.0 + sin(a * 2.0) * 0.08, sin(a) * 0.25),
+					Vector3(0.3, -a, 0.4), Vector3(0.12, 0.42, 0.1))
+				px["parts"]["shard%d" % i] = shard
+			_mesh(body, _cone(0.2, 0.5), ice, Vector3(0, 0.6, 0), Vector3(PI, 0, 0))
+			_mesh(body, _cone(0.16, 0.34), ice, Vector3(0, 1.32, 0))
+			var fl := _omni()
+			fl.light_color = Color(0.6, 0.85, 1.0)
+			fl.light_energy = 1.4
+			fl.omni_range = 3.0
+			fl.position.y = 1.0
+			body.add_child(fl)
+		"sandwurm":
+			var hide := _std(Color(0.72, 0.58, 0.38) * tint)
+			var plate := _std(Color(0.55, 0.42, 0.26) * tint)
+			var worm := Node3D.new()
+			body.add_child(worm)
+			for i in 5:
+				_mesh(worm, _sphere(0.32 - i * 0.04), hide if i % 2 == 0 else plate, Vector3(0, 0.25 + i * 0.26, -i * 0.06))
+			var mouth := Node3D.new()
+			mouth.position = Vector3(0, 1.35, 0.05)
+			worm.add_child(mouth)
+			_mesh(mouth, _sphere(0.2), _std(Color(0.35, 0.08, 0.08)), Vector3(0, 0, 0.12), Vector3.ZERO, Vector3(1, 1, 0.4))
+			for i in 6:
+				var a := TAU * i / 6.0
+				_mesh(mouth, _cone(0.035, 0.18), _std(Color(0.95, 0.92, 0.82)), Vector3(cos(a) * 0.17, sin(a) * 0.17, 0.12), Vector3(PI / 2, 0, 0))
+			px["parts"]["worm"] = worm
+			var mound := _mesh(root, _sphere(0.4, 0.3), _std(Color(0.78, 0.66, 0.45)), Vector3(0, 0.02, 0), Vector3.ZERO, Vector3(1.2, 0.6, 1.2))
+			px["parts"]["mound"] = mound
+		"glutwesen":
+			var rock := _std(Color(0.2, 0.15, 0.13) * tint)
+			var fire := _std(Color(1.0, 0.45, 0.1), 5.0)
+			var core2 := _mesh(body, _sphere(0.24), fire, Vector3(0, 0.95, 0))
+			px["parts"]["core"] = core2
+			for i in 7:
+				var a := TAU * i / 7.0
+				var rk := _mesh(body, _box(Vector3(0.16, 0.14, 0.12)), rock, Vector3(cos(a) * 0.3, 0.95 + sin(a * 3.0) * 0.12, sin(a) * 0.3), Vector3(a, a * 0.5, 0))
+				px["parts"]["shard%d" % i] = rk
+			_mesh(body, _cone(0.18, 0.5), _std(Color(1.0, 0.75, 0.2), 4.0, 0.8), Vector3(0, 1.35, 0))
+			var gl2 := _omni()
+			gl2.light_color = Color(1.0, 0.5, 0.15)
+			gl2.light_energy = 2.2
+			gl2.omni_range = 3.5
+			gl2.position.y = 1.0
+			body.add_child(gl2)
+		"krabbe":
+			var shell := _std(Color(0.75, 0.25, 0.15) * tint)
+			var pale := _std(Color(0.95, 0.75, 0.6) * tint)
+			_mesh(body, _sphere(0.4, 0.36), shell, Vector3(0, 0.36, 0), Vector3.ZERO, Vector3(1.25, 0.8, 1.0))
+			for sx in [-1, 1]:
+				_mesh(body, CylinderMesh.new(), pale, Vector3(0.1 * sx, 0.6, 0.28), Vector3.ZERO, Vector3(0.03, 0.08, 0.03))
+				_mesh(body, _sphere(0.045), _std(Color(0.05, 0.05, 0.05)), Vector3(0.1 * sx, 0.68, 0.28))
+				var claw := Node3D.new()
+				claw.position = Vector3(0.42 * sx, 0.36, 0.3)
+				body.add_child(claw)
+				_mesh(claw, _box(Vector3(0.1, 0.1, 0.3)), shell, Vector3(0, 0, 0.1))
+				_mesh(claw, _box(Vector3(0.2, 0.14, 0.2)), shell, Vector3(0.03 * sx, 0.02, 0.3))
+				_mesh(claw, _box(Vector3(0.05, 0.05, 0.18)), pale, Vector3(0.1 * sx, -0.05, 0.42))
+				px["parts"]["claw%d" % sx] = claw
+				for j in 3:
+					var lg := Node3D.new()
+					lg.position = Vector3(0.36 * sx, 0.3, 0.1 - j * 0.18)
+					body.add_child(lg)
+					_mesh(lg, _box(Vector3(0.32, 0.05, 0.05)), shell, Vector3(0.14 * sx, -0.1, 0), Vector3(0, 0, -0.6 * sx))
+					px["parts"]["sleg%d" % (j * 2 + (0 if sx < 0 else 1))] = lg
+	return px
+
+
+func _animate_v2(px: Dictionary, e: Node, t: float, spd: float, body: Node3D, scale_k: float) -> bool:
+	var k: String = px.get("ckind", "")
+	match k:
+		"keiler":
+			var fast: bool = e.ai == "charge"
+			var sw := sin(t * (26.0 if fast else 14.0)) * 0.7 if spd > 8.0 or fast else 0.0
+			for i in 4:
+				px["parts"]["leg%d" % i].rotation.x = sw * (1.0 if i in [0, 3] else -1.0)
+			px["parts"]["head"].rotation.x = (0.35 if e.ai == "wind" else 0.0) + (sin(t * 30.0) * 0.1 if e.ai == "wind" else 0.0)
+			body.position.y = absf(sin(t * 14.0)) * 0.04 if spd > 8.0 else 0.0
+		"harpyie":
+			var flap := sin(t * (20.0 if e.ai == "rise" else 11.0)) * 0.7
+			px["parts"]["wing-1"].rotation.z = -flap
+			px["parts"]["wing1"].rotation.z = flap
+			body.position.y = 0.6 + sin(t * 3.0) * 0.12 - (0.5 if e.ai == "dive" else 0.0)
+			body.rotation.x = 0.6 if e.ai == "dive" else 0.0
+		"pilzling":
+			var w := sin(t * 8.0) * 0.4 if spd > 4.0 else 0.0
+			px["parts"]["leg0"].rotation.x = w
+			px["parts"]["leg1"].rotation.x = -w
+			var pf := 1.0 + (0.12 * absf(sin(t * 10.0)) if e.ai_cd > 3.8 else 0.0)
+			body.scale = Vector3(scale_k * pf, scale_k / pf, scale_k * pf)
+			body.position.y = absf(sin(t * 8.0)) * 0.05 if spd > 4.0 else 0.0
+		"borke":
+			var sw3 := sin(t * 3.0) * 0.3 if spd > 3.0 else sin(t * 1.2) * 0.05
+			for i in 4:
+				px["parts"]["glimb%d" % i].rotation.x = sw3 * (1.0 if i in [0, 3] else -1.0)
+		"frostgeist":
+			body.position.y = 0.3 + sin(t * 2.5) * 0.12
+			body.rotation.y = t * 1.2
+			var pulse := 1.0 + (0.3 * sin(t * 30.0) if e.ai == "nova" else 0.0)
+			for i in 6:
+				var sh: Node3D = px["parts"]["shard%d" % i]
+				var a := TAU * i / 6.0
+				sh.position = Vector3(cos(a) * 0.25 * pulse, 1.0 + sin(t * 3.0 + i) * 0.08, sin(a) * 0.25 * pulse)
+		"sandwurm":
+			var under: bool = e.burrowed
+			var worm: Node3D = px["parts"]["worm"]
+			var target_y := -1.6 if under else 0.0
+			if e.ai == "emerge":
+				target_y = -0.9 + sin(t * 40.0) * 0.05
+			worm.position.y = lerpf(worm.position.y, target_y, 0.2)
+			worm.visible = worm.position.y > -1.5
+			worm.rotation.z = sin(t * 2.0) * 0.12
+			px["parts"]["mound"].visible = under or e.ai == "emerge"
+			px["parts"]["mound"].scale = Vector3(1.2, 0.5 + 0.15 * sin(t * 12.0), 1.2)
+		"glutwesen":
+			body.position.y = 0.2 + sin(t * 3.0) * 0.08
+			var cs := 1.0 + 0.12 * sin(t * 9.0)
+			px["parts"]["core"].scale = Vector3.ONE * cs
+			for i in 7:
+				var a := TAU * i / 7.0 + t * 1.5
+				px["parts"]["shard%d" % i].position = Vector3(cos(a) * 0.32, 0.95 + sin(t * 4.0 + i) * 0.1, sin(a) * 0.32)
+		"krabbe":
+			var sw4 := sin(t * 20.0) * 0.4 if spd > 6.0 else 0.0
+			for i in 6:
+				px["parts"]["sleg%d" % i].rotation.y = sw4 * (1.0 if i % 2 == 0 else -1.0)
+			var snap := -0.7 if e.ai == "snap" else (0.3 if e.ai == "open" else sin(t * 2.0) * 0.1)
+			px["parts"]["claw-1"].rotation.x = snap
+			px["parts"]["claw1"].rotation.x = snap
+			body.rotation.z = 0.15 if e.ai == "open" else 0.0
+		_:
+			return false
+	return true

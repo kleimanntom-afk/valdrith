@@ -171,6 +171,11 @@ const BIOME_GOODS := {
 }
 ## Monster families per region: [kind, variant, weight]
 static func region_monsters(k: int, biome: String) -> Array:
+	return _old_monsters(k, biome) + MonsterAI.region_extra(k, biome)
+
+
+static func _old_monsters(k: int, biome: String) -> Array:
+	k = k / 2
 	match biome:
 		"snow":
 			return [["wolf", "frost", 3], ["skeleton", "frost", 2], ["golem", "frost", 1 + k / 12]]
@@ -195,6 +200,13 @@ const GOOD_NAMES := {"holz": "Holz", "kraeuter": "Kräuter", "felle": "Felle", "
 	"sonnenstaub": "Sonnenstaub", "essenz": "Magische Essenz", "pilze": "Moorpilze", "giftdruese": "Giftdrüsen", "rissglas": "Rissglas",
 	"spinnenseide": "Spinnenseide", "golemkern": "Golemkerne", "chitin": "Chitinplatten"}
 const COMBAT := ["schwert", "bogen", "magie"]
+const MONSTER_ONE := {"keiler": "Hauerzahn", "wegelagerer": "Messer-Jost", "schuetze": "Bolzen-Bert", "barbar": "Felsfaust", "knochenritter": "Der Rostige",
+	"beschwoerer": "Grabflüsterer", "harpyie": "Sturmkralle", "pilzling": "Sporenvater", "borke": "Altborke", "frostgeist": "Eiswisper",
+	"sandwurm": "Dünenschlund", "glutwesen": "Aschenherz", "krabbe": "Scherenkönig", "mumie": "Der Verhüllte", "phantom": "Nachtklinge"}
+
+
+static func kind_names(kind: String) -> String:
+	return str(KIND_NAMES.get(kind, MonsterAI.NAMES.get(kind, kind)))
 
 
 ## Three quests per region. Deterministic so they survive saving.
@@ -206,8 +218,8 @@ static func quests(k: int, reg: Dictionary, dungeon: Array) -> Array:
 	var kind: String = fam[k % fam.size()][0]
 	var n := 6 + k / 3
 	out.append({"type": "kill", "target": kind, "n": n, "giver": "Königsgarde",
-		"title": "Jagd: %d %s" % [n, KIND_NAMES[kind]],
-		"text": "Die Königsgarde bittet: Erlege %d %s in %s." % [n, KIND_NAMES[kind], reg["name"]],
+		"title": "Jagd: %d %s" % [n, kind_names(kind)],
+		"text": "Die Königsgarde bittet: Erlege %d %s in %s." % [n, kind_names(kind), reg["name"]],
 		"gold": 15 * lvl + 10, "skill": COMBAT[k % 3], "xp": 1.2 + lvl * 0.05, "item": k % 2 == 1})
 	var goods: Array = BIOME_GOODS.get(biome, BIOME_GOODS["meadow"])
 	var g: Array = goods[k % goods.size()]
@@ -277,7 +289,7 @@ static func wanderer_quest(k: int, reg: Dictionary) -> Dictionary:
 		_:
 			var fam := region_monsters(k, biome)
 			var kind: String = fam[(k / 3) % fam.size()][0]
-			var bname := "%s %s" % [KIND_ONE.get(kind, "Biest"), BOUNTY_TITLES[k % BOUNTY_TITLES.size()]]
+			var bname := "%s %s" % [KIND_ONE.get(kind, MONSTER_ONE.get(kind, "Biest")), BOUNTY_TITLES[k % BOUNTY_TITLES.size()]]
 			q.merge({"type": "bounty", "target": kind, "boss_name": bname, "skill": COMBAT[(k + 1) % 3],
 				"title": "Kopfgeld: %s" % bname,
 				"ask": ["Ein Ungeheuer streift hier umher, man nennt es %s. Es hat schon drei Reisende gerissen." % bname,

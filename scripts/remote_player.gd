@@ -43,7 +43,7 @@ func apply_status(_s: String, _v: float) -> void:
 
 
 ## Partners take monster damage on their own machine.
-func take_damage(_d: float, _dir: Vector2) -> void:
+func take_damage(_d: float, _dir: Vector2, _elem := "") -> void:
 	pass
 
 

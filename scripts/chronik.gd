@@ -72,6 +72,21 @@ const LORE := {
 	"riss": "Kreaturen, die direkt aus den Rissen kriechen.",
 	"schatten": "Diener der Leere, Vorboten des Kults.",
 	"kult": "Fanatiker des Kults des Abgrunds.",
+	"keiler": "Wildschweine mit scharfen Hauern. Scharren kurz, dann stürmen sie los. Weich zur Seite aus, dann rennen sie gegen Felsen.",
+	"wegelagerer": "Straßenräuber mit Messern. Umkreisen dich und stechen zu. Stehlen Gold, das du dir zurückholen kannst.",
+	"schuetze": "Banditen mit Armbrust. Halten Abstand und zielen kurz, bevor sie schießen.",
+	"barbar": "Hünen aus den Hügeln. Ihr Bodenstampfer trifft alles im Kreis. Raus aus der roten Zone!",
+	"knochenritter": "Untote Ritter mit Schild. Treffer von vorn blockt der Schild. Greif sie von der Seite an.",
+	"beschwoerer": "Totenbeschwörer rufen Gerippe und Flatterer. Erledige zuerst den Beschwörer. Schattenmagie zehrt am Mana.",
+	"harpyie": "Kreisen über dir und stoßen dann herab. Weich dem Sturzflug aus.",
+	"pilzling": "Wandelnde Pilze. Hinterlassen giftige Sporenwolken. Nicht darin stehen bleiben.",
+	"borke": "Lebende Bäume. Langsam und zäh. Lassen Wurzeln aus dem Boden brechen, die dich festhalten.",
+	"frostgeist": "Eisgeister. Werfen Eissplitter und lösen in der Nähe eine Frostnova aus, die dich verlangsamt.",
+	"sandwurm": "Graben sich unter dem Sand an dich heran. Wo der Boden bebt, bricht er hervor. Angreifbar nur, wenn er oben ist.",
+	"glutwesen": "Lebendes Feuer. Schleudert Glut, und verwundet hinterlässt es brennenden Boden.",
+	"krabbe": "Riesenkrabben mit dickem Panzer. Nach dem Scherenschlag sind sie kurz ungeschützt.",
+	"mumie": "Uralte Tote in giftigen Binden. Stehen einmal wieder auf, wenn man sie fällt.",
+	"phantom": "Geisterritter. Verschwinden und tauchen hinter dir wieder auf. Schatten zehrt am Mana.",
 }
 const LORE_STEPS := [10, 50, 150]
 
@@ -93,7 +108,7 @@ const VARIANT_NAMES := {"frost": "Frostbrut", "sand": "Wüstenbrut", "riss": "Ri
 static func kind_name(kind: String) -> String:
 	if VARIANT_NAMES.has(kind):
 		return VARIANT_NAMES[kind]
-	return str(Enemy.TYPES.get(kind, {"name": kind})["name"])
+	return str(Enemy.TYPES.get(kind, MonsterAI.TYPES.get(kind, {"name": kind}))["name"])
 
 
 static func record_kill(kind: String, elite: bool, counts := true) -> void:

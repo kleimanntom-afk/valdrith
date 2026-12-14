@@ -737,7 +737,8 @@ func _build_menu() -> void:
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 3)
 	root.add_child(tabs)
-	var tab_list := [["char", "Charakter"], ["gear", "Inventar"], ["craft", "Herstellen"], ["quest", "Aufträge"], ["rep", "Ruf"], ["chronik", "Chronik"], ["map", "Karte"], ["options", "Optionen"]]
+	var tal_note := " •" if Talents.free_points() > 0 or Talents.perks_pending() > 0 else ""
+	var tab_list := [["char", "Charakter"], ["gear", "Inventar"], ["talents", "Talente" + tal_note], ["craft", "Herstellen"], ["quest", "Aufträge"], ["rep", "Ruf"], ["chronik", "Chronik"], ["map", "Karte"], ["options", "Optionen"]]
 	if menu_shop != "":
 		tab_list.append(["shop", "Handel"])
 	if menu_at_stone:
@@ -790,6 +791,8 @@ func _build_menu() -> void:
 			_tab_char(body)
 		"gear":
 			_tab_gear(body)
+		"talents":
+			_tab_talents(body)
 		"craft":
 			_tab_craft(body)
 		"shop":
@@ -1080,6 +1083,9 @@ func _hero_stats() -> Control:
 		["Block", "%d %%" % roundi(Game.block_chance() * 100.0), Ui.TEXT],
 		["Tempo", "%d" % roundi(Game.move_speed()), Ui.TEXT],
 	]
+	for el in Game.RESISTS:
+		var rv := Game.resist(el)
+		rows.append(["Res. " + str(Game.RESISTS[el]), "%d %%" % roundi(rv * 100.0), {"fire": Color("ffa060"), "frost": Color("a0e0ff"), "poison": Color("a0e070"), "shadow": Color("c0a0ff")}[el] if rv > 0.0 else Ui.TEXT_DIM])
 	for st in [["regen", "Manaregen", "+%.1f/s"], ["leech", "Lebensraub", "%d %%"], ["cdr", "Abklingzeit", "−%d %%"], ["luck", "Beuteglück", "+%d %%"]]:
 		var val := Game.gear_stat(st[0])
 		if val > 0.0:
@@ -1111,7 +1117,7 @@ func _compare_rows(det: Control, id2: String) -> void:
 	det.add_child(Ui.label("%s · %s" % [Items.SLOT_NAMES[d["slot"]], rar], 8, Ui.TEXT_DIM))
 	var cur := str(Game.equip.get(d["slot"], ""))
 	var cd := Items.def(cur) if cur != "" else {}
-	var names := {"atk": "Angriff", "bow": "Bogen", "spell": "Magie", "def": "Rüstung", "block": "Block", "crit": "Kritisch", "hp": "Leben", "mana": "Mana", "regen": "Manaregen", "speed": "Tempo", "leech": "Lebensraub", "cdr": "Abklingzeit", "luck": "Beuteglück"}
+	var names := {"atk": "Angriff", "bow": "Bogen", "spell": "Magie", "def": "Rüstung", "block": "Block", "crit": "Kritisch", "hp": "Leben", "mana": "Mana", "regen": "Manaregen", "speed": "Tempo", "leech": "Lebensraub", "cdr": "Abklingzeit", "luck": "Beuteglück", "res_fire": "Feuerres.", "res_frost": "Frostres.", "res_poison": "Giftres.", "res_shadow": "Schattenres.", "res_all": "Alle Res."}
 	for st in names:
 		var v := float(d.get(st, 0.0))
 		var cv := float(cd.get(st, 0.0))
@@ -1121,7 +1127,7 @@ func _compare_rows(det: Control, id2: String) -> void:
 		var a := Ui.label(names[st], 9, Ui.TEXT_DIM)
 		a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(a)
-		var pct: bool = st in ["block", "crit", "leech", "cdr", "luck"]
+		var pct: bool = st in ["block", "crit", "leech", "cdr", "luck", "res_fire", "res_frost", "res_poison", "res_shadow", "res_all"]
 		row.add_child(Ui.label(("%d%%" % roundi(v * 100)) if pct else ("%+.0f" % v if st == "speed" else ("%.1f" % v if st == "regen" else "%d" % roundi(v))), 9, Ui.TEXT))
 		var diff := v - cv
 		if absf(diff) > 0.001:
@@ -1167,6 +1173,21 @@ func _tab_options(body: Control) -> void:
 		row.add_child(sl)
 		row.add_child(pct)
 		left.add_child(row)
+	left.add_child(Ui.label("Grafik", 9, Ui.GOLD))
+	var grow := HBoxContainer.new()
+	grow.add_theme_constant_override("separation", 3)
+	for q in 3:
+		var qq: int = q
+		var gb := _button(("● " if Game.gfx == qq else "") + Game.GFX_NAMES[qq], func():
+			Game.set_gfx(qq)
+			menu_msg = "Grafik: %s" % Game.GFX_NAMES[qq]
+			_build_menu())
+		gb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grow.add_child(gb)
+	left.add_child(grow)
+	var gi := Ui.label("Niedrig läuft auf Handys am flüssigsten: geringere Auflösung, kürzere Sichtweite, ohne Schatten und Lichter.", 7, Ui.TEXT_DIM)
+	gi.autowrap_mode = TextServer.AUTOWRAP_WORD
+	left.add_child(gi)
 	_coop_section(left)
 	var right := _column(body, "Spiel", true, 170)
 	right.add_child(_button("Spiel speichern", func():
@@ -1347,7 +1368,7 @@ func _tab_chronik(body: Control) -> void:
 		dl.autowrap_mode = TextServer.AUTOWRAP_WORD
 		left.add_child(dl)
 	# bestiary
-	var mid := _column(body, "Bestiarium (%d/16)" % Game.flags.get("best", {}).size())
+	var mid := _column(body, "Bestiarium (%d/%d)" % [Game.flags.get("best", {}).size(), Chronik.LORE.size()])
 	var any := false
 	for k in Chronik.LORE:
 		var n := Chronik.kills_of(k)
@@ -1363,8 +1384,9 @@ func _tab_chronik(body: Control) -> void:
 		head2.add_child(Ui.label("%d besiegt%s" % [n, (" · Wissen %d" % tier) if tier > 0 else ""], 7, Color("c0d0ff") if tier > 0 else Ui.TEXT_DIM))
 		mid.add_child(head2)
 		var txt: String = Chronik.LORE[k]
-		if tier >= 1 and Enemy.TYPES.has(k):
-			txt += " Leben %d, Schaden %d (Grundwerte)." % [roundi(float(Enemy.TYPES[k]["hp"])), roundi(float(Enemy.TYPES[k]["dmg"]))]
+		var et: Dictionary = Enemy.TYPES.get(k, MonsterAI.TYPES.get(k, {}))
+		if tier >= 1 and not et.is_empty():
+			txt += " Leben %d, Schaden %d (Grundwerte)." % [roundi(float(et["hp"])), roundi(float(et["dmg"]))]
 		if tier >= 1 and Enemy.MATERIAL.has(k):
 			txt += " Beute: %s." % Game.ITEM_NAMES.get(Enemy.MATERIAL[k][0], Enemy.MATERIAL[k][0])
 		if tier > 0:
@@ -1868,7 +1890,7 @@ func _tab_gear(body: Control) -> void:
 	if menu_sel_slot == "":
 		cur = str(Game.equip.get(d["slot"], ""))
 	var cd := Items.def(cur) if cur != "" else {}
-	var names := {"atk": "Angriff", "bow": "Bogen", "spell": "Magie", "def": "Rüstung", "block": "Block", "crit": "Kritisch", "hp": "Leben", "mana": "Mana", "regen": "Manaregen", "speed": "Tempo", "leech": "Lebensraub", "cdr": "Abklingzeit", "luck": "Beuteglück"}
+	var names := {"atk": "Angriff", "bow": "Bogen", "spell": "Magie", "def": "Rüstung", "block": "Block", "crit": "Kritisch", "hp": "Leben", "mana": "Mana", "regen": "Manaregen", "speed": "Tempo", "leech": "Lebensraub", "cdr": "Abklingzeit", "luck": "Beuteglück", "res_fire": "Feuerres.", "res_frost": "Frostres.", "res_poison": "Giftres.", "res_shadow": "Schattenres.", "res_all": "Alle Res."}
 	for st in names:
 		var v := float(d.get(st, 0.0))
 		var cv := float(cd.get(st, 0.0))
@@ -1878,7 +1900,7 @@ func _tab_gear(body: Control) -> void:
 		var a := Ui.label(names[st], 9, Ui.TEXT_DIM)
 		a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(a)
-		var pct: bool = st in ["block", "crit", "leech", "cdr", "luck"]
+		var pct: bool = st in ["block", "crit", "leech", "cdr", "luck", "res_fire", "res_frost", "res_poison", "res_shadow", "res_all"]
 		row.add_child(Ui.label(("%d%%" % roundi(v * 100)) if pct else ("%+.0f" % v if st == "speed" else ("%.1f" % v if st == "regen" else "%d" % roundi(v))), 9, Ui.TEXT))
 		if menu_sel_slot == "" and (cur != "" or v != 0.0):
 			var diff := v - cv
@@ -2175,6 +2197,86 @@ func _tab_event(body: Control) -> void:
 		row.add_child(b)
 		mid.add_child(row)
 	_tasks_column(body)
+
+
+func _tab_talents(body: Control) -> void:
+	for b in Talents.BRANCHES:
+		var br: String = b
+		var col := _column(body, "%s · %d" % [Talents.BRANCHES[br], Talents.in_branch(br)], true, 100)
+		for row in Talents.ROW_NEED.size():
+			var open := Talents.row_open(br, row)
+			if row > 0:
+				col.add_child(Ui.label(("Reihe %d" % (row + 1)) + ("" if open else " · ab %d Punkten hier" % Talents.ROW_NEED[row]), 6, Ui.GOLD_DIM if open else Color(0.5, 0.45, 0.4)))
+			for id in Talents.LIST:
+				var t: Array = Talents.LIST[id]
+				if t[0] != br or int(t[1]) != row:
+					continue
+				var tid: String = id
+				var rk := Talents.rank(tid)
+				var mx := int(t[5])
+				var h := HBoxContainer.new()
+				h.add_theme_constant_override("separation", 3)
+				var v := VBoxContainer.new()
+				v.add_theme_constant_override("separation", 0)
+				v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				var nl := Ui.label("%s  %d/%d" % [t[2], rk, mx], 7, Ui.GOLD if rk >= mx else (Ui.TEXT if open else Color(0.5, 0.48, 0.45)))
+				v.add_child(nl)
+				var dl := Ui.label(Talents.describe(tid, maxi(1, rk)), 6, Color("b8f0a0") if rk > 0 else Ui.TEXT_DIM)
+				dl.autowrap_mode = TextServer.AUTOWRAP_WORD
+				v.add_child(dl)
+				h.add_child(v)
+				var pb := _button("+", func():
+					menu_msg = Talents.learn(tid)
+					_build_menu())
+				pb.add_theme_font_size_override("font_size", 8)
+				pb.custom_minimum_size = Vector2(16, 14)
+				pb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				pb.disabled = not Talents.can_learn(tid)
+				h.add_child(pb)
+				col.add_child(h)
+	var right := _column(body, "Punkte & Boni", true, 120)
+	right.add_child(Ui.label("Freie Talentpunkte: %d" % Talents.free_points(), 9, Ui.GOLD if Talents.free_points() > 0 else Ui.TEXT))
+	var il := Ui.label("Jeder geschlossene Riss gibt 1 Punkt (bisher %d)." % Talents.earned(), 7, Ui.TEXT_DIM)
+	il.autowrap_mode = TextServer.AUTOWRAP_WORD
+	right.add_child(il)
+	var rb := _button("Neu verteilen (%d Gold)" % Talents.respec_cost(), func():
+		menu_msg = Talents.respec()
+		_build_menu())
+	rb.add_theme_font_size_override("font_size", 7)
+	rb.disabled = Talents.spent() == 0
+	right.add_child(rb)
+	var pl := Ui.label("Bei Fertigkeit 25, 50 und 75 wählst du je einen von zwei Boni.", 7, Ui.TEXT_DIM)
+	pl.autowrap_mode = TextServer.AUTOWRAP_WORD
+	right.add_child(pl)
+	var order: Array = Game.SKILL_ORDER.duplicate()
+	order.sort_custom(func(a, b): return (Talents.perk_open(a) >= 0) and not (Talents.perk_open(b) >= 0))
+	for sk in order:
+		if not Talents.PERKS.has(sk):
+			continue
+		var sks: String = sk
+		var ch := Talents.perk_choices(sks)
+		var steps := []
+		for i in Talents.PERK_AT.size():
+			var c := str(ch[i])
+			steps.append("%d: %s" % [int(Talents.PERK_AT[i]), Talents.PERKS[sks][0 if c == "a" else 1][0] if c != "" else ("offen" if float(Game.skills[sks]) >= Talents.PERK_AT[i] else "–")])
+		right.add_child(Ui.label("%s (%d)" % [Game.SKILL_NAMES[sks], floori(float(Game.skills[sks]))], 7, Ui.GOLD if Talents.perk_open(sks) >= 0 else Ui.TEXT))
+		var stl := Ui.label(" · ".join(steps), 6, Ui.TEXT_DIM)
+		stl.autowrap_mode = TextServer.AUTOWRAP_WORD
+		right.add_child(stl)
+		if Talents.perk_open(sks) >= 0:
+			var prow := VBoxContainer.new()
+			prow.add_theme_constant_override("separation", 1)
+			for ab in ["a", "b"]:
+				var abs_: String = ab
+				var pd: Array = Talents.PERKS[sks][0 if ab == "a" else 1]
+				var b2 := _button("%s: %s +%s" % [pd[0], Talents.stat_name(str(pd[1])), Talents.value_text(str(pd[1]), float(pd[2]))], func():
+					menu_msg = Talents.choose_perk(sks, abs_)
+					_build_menu())
+				b2.add_theme_font_size_override("font_size", 6)
+				b2.clip_text = true
+				b2.custom_minimum_size.x = 10
+				prow.add_child(b2)
+			right.add_child(prow)
 
 
 ## Tavern game state against an NPC.

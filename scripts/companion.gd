@@ -44,7 +44,7 @@ func setup_pet(pd: Dictionary) -> void:
 	display_name = pet_name
 	max_hp = cfg["hp"] * 1.6 * (1.0 + Game.skills["tierkunde"] / 200.0)
 	hp = max_hp
-	cfg["dmg"] = cfg["dmg"] * 1.25 * (1.0 + Game.skills["tierkunde"] / 150.0) * (1.3 if Mastery.on("tierkunde") else 1.0)
+	cfg["dmg"] = cfg["dmg"] * 1.25 * (1.0 + Game.skills["tierkunde"] / 150.0) * (1.3 if Mastery.on("tierkunde") else 1.0) * (1.0 + Talents.bonus("pet"))
 	cfg["speed"] = maxf(cfg["speed"], 70.0)
 	tint = Color(0.9, 1.0, 0.9)
 

@@ -55,9 +55,11 @@ func _process(delta: float) -> void:
 	elif team == "enemy":
 		var p: Player = main.player
 		if position.distance_to(p.position + Vector2(0, -3)) < p.radius + 3.0:
-			p.take_damage(dmg, vel)
-			if kind == "ice" or kind == "schnee":
+			p.take_damage(dmg, vel, str(MonsterAI.PROJ_ELEM.get(kind, "")))
+			if kind == "ice" or kind == "schnee" or kind == "sand":
 				p.slow_t = maxf(p.slow_t, 1.2)
+			if kind == "binde":
+				p.slow_t = maxf(p.slow_t, 1.6)
 			_impact()
 			return
 	queue_redraw()

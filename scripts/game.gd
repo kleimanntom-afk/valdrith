@@ -238,6 +238,16 @@ const SETTINGS_PATH := "user://valdrith_settings.json"
 const VOLUME_BUSES := {"Master": "Gesamt", "Music": "Musik", "Combat": "Kampf", "Ui": "Effekte & Menü"}
 const COMBAT_SFX := ["swing", "hit", "arrow", "fireball", "explode", "hurt", "roar", "enemy_die"]
 var volumes := {"Master": 1.0, "Music": 0.8, "Combat": 0.9, "Ui": 0.8}
+## Graphics quality: 0 Niedrig, 1 Mittel, 2 Hoch. Phones start on Niedrig.
+const GFX_NAMES := ["Niedrig", "Mittel", "Hoch"]
+var gfx := 2
+signal gfx_changed
+
+
+func set_gfx(q: int) -> void:
+	gfx = clampi(q, 0, 2)
+	save_settings()
+	gfx_changed.emit()
 
 ## PC key bindings: action -> [name, default physical keys]. Esc always opens/closes the menu.
 const KEY_ACTIONS := {
@@ -342,11 +352,12 @@ static func key_name(k: int) -> String:
 func save_settings() -> void:
 	var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"volumes": volumes, "keys": keys, "pad": pad_keys}))
+		f.store_string(JSON.stringify({"volumes": volumes, "keys": keys, "pad": pad_keys, "gfx": gfx}))
 
 
 func _setup_buses() -> void:
 	default_keys()
+	gfx = 0 if OS.has_feature("mobile") else 2
 	for b in ["Music", "Combat", "Ui"]:
 		if AudioServer.get_bus_index(b) == -1:
 			AudioServer.add_bus()
@@ -359,6 +370,8 @@ func _setup_buses() -> void:
 			for k in d.get("volumes", {}):
 				if volumes.has(k):
 					volumes[k] = clampf(float(d["volumes"][k]), 0.0, 1.0)
+			if d.has("gfx"):
+				gfx = clampi(int(d["gfx"]), 0, 2)
 			for a in d.get("pad", {}):
 				if pad_keys.has(a):
 					pad_keys[a] = int(d["pad"][a])
@@ -437,7 +450,7 @@ func gear_stat(stat: String) -> float:
 			total += float(Items.SETS[s]["bonus2"].get(stat, 0.0))
 		if int(sets[s]) >= 4:
 			total += float(Items.SETS[s]["bonus4"].get(stat, 0.0))
-	return total
+	return total + Talents.bonus(stat)
 
 
 func set_counts() -> Dictionary:
@@ -543,30 +556,51 @@ func defense() -> float:
 	return (gear_stat("def") + 3.0 * Factions.rank("garde")) * (1.12 if Shrines.is_on("ferrum") else 1.0) * (1.1 if Mastery.on("parieren") else 1.0)
 
 
+## Elemental resistance 0..0.75 (fire, frost, poison, shadow): gear, gems, talents, blessings.
+const RESISTS := {"fire": "Feuer", "frost": "Frost", "poison": "Gift", "shadow": "Schatten"}
+
+
+func resist(elem: String) -> float:
+	var r := gear_stat("res_" + elem) + gear_stat("res_all")
+	if elem == "shadow" and Shrines.is_on("solis"):
+		r += 0.1
+	if elem == "poison" and Shrines.is_on("gaia"):
+		r += 0.1
+	if elem == "fire" and Shrines.is_on("ferrum"):
+		r += 0.1
+	if elem == "frost" and buffs.has("m_geist"):
+		r += 0.1
+	return clampf(r, 0.0, 0.75)
+
+
 func block_chance() -> float:
 	if not equip.has("schild"):
 		return 0.0
 	return 0.08 + gear_stat("block") + skills["parieren"] * 0.004 + (0.1 if Mastery.on("parieren") else 0.0)
 
 
+## damage multiplier while a special attack runs (talent "Klingensturm")
+var special_mult := 1.0
+
+
 func sword_damage() -> float:
-	return (4.0 + skills["schwert"] * 0.14 + weapon_bonus + gear_stat("atk")) * (1.25 if buffs.has("kraft") else 1.0) * meal_dmg() * (1.15 if Mastery.on("schwert") else 1.0)
+	return special_mult * (1.0 + Talents.bonus("atk_pct") + (Talents.bonus("berserk") if hp < max_hp() * 0.4 else 0.0)) * (4.0 + skills["schwert"] * 0.14 + weapon_bonus + gear_stat("atk")) * (1.25 if buffs.has("kraft") else 1.0) * meal_dmg() * (1.15 if Mastery.on("schwert") else 1.0)
 
 
 func bow_damage() -> float:
-	return (3.5 + skills["bogen"] * 0.15 + gear_stat("bow")) * (1.25 if buffs.has("kraft") else 1.0) * (1.0 + 0.04 * Factions.rank("waldhueter")) * weather_bow * meal_dmg() * (1.1 if buffs.has("m_jaeger") else 1.0) * (1.15 if Mastery.on("bogen") else 1.0)
+	return special_mult * (1.0 + Talents.bonus("bow_pct")) * (3.5 + skills["bogen"] * 0.15 + gear_stat("bow")) * (1.25 if buffs.has("kraft") else 1.0) * (1.0 + 0.04 * Factions.rank("waldhueter")) * weather_bow * meal_dmg() * (1.1 if buffs.has("m_jaeger") else 1.0) * (1.15 if Mastery.on("bogen") else 1.0)
 
 
 func potion_heal() -> float:
-	return (30.0 + skills["heilkunde"] * 0.5 + 5.0 * Factions.rank("waldhueter")) * (1.5 if Mastery.on("heilkunde") else 1.0)
+	return (30.0 + skills["heilkunde"] * 0.5 + 5.0 * Factions.rank("waldhueter")) * (1.5 if Mastery.on("heilkunde") else 1.0) * (1.0 + Talents.bonus("potion"))
 
 
 func spell_damage() -> float:
-	return (8.0 + skills["magie"] * 0.18 + gear_stat("spell") * 1.5) * (1.0 + 0.04 * Factions.rank("zirkel")) * (1.12 if buffs.has("m_geist") else 1.0) * (1.15 if Shrines.is_on("aether") else 1.0) * (1.15 if Mastery.on("magie") else 1.0)
+	return special_mult * (1.0 + Talents.bonus("spell_pct")) * (8.0 + skills["magie"] * 0.18 + gear_stat("spell") * 1.5) * (1.0 + 0.04 * Factions.rank("zirkel")) * (1.12 if buffs.has("m_geist") else 1.0) * (1.15 if Shrines.is_on("aether") else 1.0) * (1.15 if Mastery.on("magie") else 1.0)
 
 
 func spell_cost() -> float:
-	return maxf(3.0, 7.0 - skills["magie"] * 0.04) * (0.75 if Mastery.on("magie") else 1.0)
+	return maxf(3.0, 7.0 - skills["magie"] * 0.04) * (0.75 if Mastery.on("magie") else 1.0) * (1.0 - minf(0.5, Talents.bonus("spell_cost")))
 
 
 ## Level of the area the player is in (set by main); scales armour value.
@@ -926,7 +960,7 @@ func _craft(id: String) -> String:
 				return "Die Klinge wird schärfer! (Schärfe +%d)" % weapon_bonus
 			return "Das Metall bricht. Übung macht den Meister."
 	# gear recipes: success depends on how far the skill exceeds the minimum
-	var chance := clampf(0.3 + (h - need) * 0.03 + (0.1 if Shrines.is_on("ferrum") else 0.0) + (0.15 if Mastery.on("handwerk") else 0.0), 0.05, 0.97)
+	var chance := clampf(0.3 + (h - need) * 0.03 + (0.1 if Shrines.is_on("ferrum") else 0.0) + (0.15 if Mastery.on("handwerk") else 0.0) + Talents.bonus("craft"), 0.05, 0.97)
 	if randf() < chance:
 		# roll the quality: the higher the skill above the minimum, the better the odds
 		var bias := 1.0 + maxf(0.0, h - need) / 12.0
@@ -1018,6 +1052,12 @@ static func migrate_world(data: Dictionary) -> Dictionary:
 				fl.erase(k)
 				break
 	fl["regions_open"] = 1
+	# every rift closed in the old world becomes a talent point
+	var old_rifts := 0
+	for k in data.get("flags", {}):
+		if str(k).begins_with("rift_") and data["flags"][k]:
+			old_rifts += 1
+	fl["tp_earned"] = int(fl.get("tp_earned", 0)) + old_rifts
 	# Corvin's boots and Ysara's fire spell are hero knowledge: keep them
 	if data.get("flags", {}).get("moorstiefel", false):
 		fl["moorstiefel"] = true

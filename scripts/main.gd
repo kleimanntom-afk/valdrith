@@ -549,6 +549,8 @@ func _spawn_rift_guardian(k: int) -> void:
 
 func rift_closed(k: int) -> void:
 	Game.flags["rift_%d" % k] = true
+	Game.flags["tp_earned"] = Talents.earned() + 1
+	Game.toast.emit("+1 Talentpunkt! (Menü „Talente“)", Color("ffd060"))
 	Chronik.count("rifts")
 	Factions.add("zirkel", 30 + k)
 	Factions.add("garde", 15 + k / 2)
@@ -585,6 +587,8 @@ func rift_closed(k: int) -> void:
 
 
 func on_enemy_killed(e: Node) -> void:
+	if Talents.bonus("mana_kill") > 0.0:
+		Game.mana = minf(Game.max_mana(), Game.mana + Talents.bonus("mana_kill"))
 	if e is Enemy:
 		Chronik.record_kill(e.kind, e.elite)
 		if e.variant != "" and Chronik.LORE.has(e.variant):
@@ -712,6 +716,7 @@ func load_map(n: String, spawn: String) -> void:
 	rift_guardian = null
 	cur_region = -1
 	fx.clear()
+	hazards = []
 	tile_hits.clear()
 	map_name = n
 	map_level = 1
@@ -769,7 +774,7 @@ func load_map(n: String, spawn: String) -> void:
 				text = dd["text"]
 				map_theme = dd["theme"]
 				map_level = int(dd["level"])
-				dungeon_enemies = dd["enemies"]
+				dungeon_enemies = dd["enemies"] + MonsterAI.dungeon_extra(str(dd["theme"]), int(dd["level"]))
 		# dungeon level follows the region of its entrance
 		if Game.flags.has("return_x") and not n.begins_with("riss-") and not n.begins_with("haus-") and n != "abgrund" and n != "meer" and n != "heim" and n != "arena":
 			map_level = region_level(region_of_tile(int(Game.flags["return_x"]), int(Game.flags["return_y"]) - 1)) + 1
@@ -2115,6 +2120,49 @@ func travel_to(town_name: String) -> void:
 	load_map("world", "town:" + town_name)
 
 
+# ------------------------------------------------------------------ ground hazards (spore clouds, roots, fire)
+var hazards: Array = []
+
+
+## A danger zone on the ground. delay > 0: warning first. life == 0: one hit when it triggers,
+## otherwise it hurts every half second while it lasts. slow: seconds of slow on hit.
+func add_hazard(pos: Vector2, r: float, life: float, dmg: float, elem: String, col: Color, delay := 0.0, slow := 0.0) -> void:
+	fx.mark(pos, r, maxf(0.3, delay + life), col)
+	hazards.append({"p": pos, "r": r, "life": life, "dmg": dmg, "elem": elem, "col": col, "delay": delay, "slow": slow, "tick": 0.0, "fired": false})
+
+
+func _hazard_tick(delta: float) -> void:
+	if hazards.is_empty() or player == null:
+		return
+	var keep: Array = []
+	for hz in hazards:
+		if hz["delay"] > 0.0:
+			hz["delay"] -= delta
+			keep.append(hz)
+			continue
+		var inside: bool = player.position.distance_to(hz["p"]) < float(hz["r"]) + player.radius
+		if float(hz["life"]) <= 0.0:
+			if not hz["fired"]:
+				hz["fired"] = true
+				fx.burst(hz["p"], hz["col"], 14)
+				if inside:
+					player.take_damage(float(hz["dmg"]), Vector2.ZERO, str(hz["elem"]))
+					if float(hz["slow"]) > 0.0:
+						player.slow_t = maxf(player.slow_t, float(hz["slow"]))
+						fx.text(player.position + Vector2(0, -24), "Festgehalten!", Color("c0a070"))
+			continue
+		hz["life"] -= delta
+		hz["tick"] -= delta
+		if hz["tick"] <= 0.0:
+			hz["tick"] = 0.5
+			fx.burst(hz["p"] + Vector2(randf_range(-1, 1), randf_range(-1, 1)) * float(hz["r"]) * 0.6, hz["col"], 3)
+			if inside:
+				player.take_damage(float(hz["dmg"]), Vector2.ZERO, str(hz["elem"]))
+		if hz["life"] > 0.0:
+			keep.append(hz)
+	hazards = keep
+
+
 func spawn_enemy(kind: String, pos: Vector2, level := 1, variant := "") -> Enemy:
 	var e := Enemy.new()
 	e.main = self
@@ -2273,6 +2321,7 @@ func _process(delta: float) -> void:
 	_wboss_tick(delta)
 	_egame_tick(delta)
 	_duel_tick(delta)
+	_hazard_tick(delta)
 	chronik_t -= delta
 	if chronik_t <= 0.0:
 		chronik_t = 4.0
@@ -2710,7 +2759,7 @@ func hit_tile(p: Vector2) -> void:
 	if c == "x":
 		fx.burst(center, Color("a87440"), 6)
 		if tile_hits[key] % 2 == 0:
-			var n := (1 + (1 if randf() < Game.skills["holzfaellen"] / 60.0 else 0)) * (2 if Mastery.on("holzfaellen") else 1)
+			var n := (1 + (1 if randf() < Game.skills["holzfaellen"] / 60.0 else 0)) * (2 if Mastery.on("holzfaellen") else 1) * (2 if randf() < Talents.bonus("gather") else 1)
 			Game.add_item("holz", n)
 			Game.use_skill("holzfaellen")
 		if tile_hits[key] >= 6:
@@ -2718,7 +2767,7 @@ func hit_tile(p: Vector2) -> void:
 	else:
 		fx.burst(center, Color("f0c040"), 6)
 		if tile_hits[key] % 3 == 0:
-			Game.add_item("erz", (1 + (1 if randf() < Game.skills["bergbau"] / 80.0 else 0)) * (2 if Mastery.on("bergbau") else 1))
+			Game.add_item("erz", (1 + (1 if randf() < Game.skills["bergbau"] / 80.0 else 0)) * (2 if Mastery.on("bergbau") else 1) * (2 if randf() < Talents.bonus("gather") else 1))
 			Game.use_skill("bergbau")
 			if randf() < (0.05 + Game.skills["bergbau"] / 2000.0) * (2.0 if Mastery.on("bergbau") else 1.0):
 				var rk := region_of_tile(t.x, t.y) if map_name == "world" else 0

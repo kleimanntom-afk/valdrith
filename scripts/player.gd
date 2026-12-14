@@ -77,8 +77,39 @@ func _update_look() -> void:
 	tex_side = Art.sprite("hero_side", ov)
 
 
+## elemental damage over time on the hero (fire = burn, poison = poison)
+var laststand_cd := 0.0
+var burn_t := 0.0
+var burn_dps := 0.0
+var poison_t := 0.0
+var poison_dps := 0.0
+var _elem_tick := 0.0
+const ELEM_NAMES := {"fire": "Brennt!", "frost": "Unterkühlt!", "poison": "Vergiftet!", "shadow": "Mana entzogen!"}
+
+
+func _elem_process(delta: float) -> void:
+	laststand_cd = maxf(0.0, laststand_cd - delta)
+	burn_t = maxf(0.0, burn_t - delta)
+	poison_t = maxf(0.0, poison_t - delta)
+	if burn_t <= 0.0 and poison_t <= 0.0:
+		return
+	_elem_tick -= delta
+	if _elem_tick > 0.0:
+		return
+	_elem_tick = 0.5
+	var dmg := (burn_dps if burn_t > 0.0 else 0.0) * 0.5 + (poison_dps if poison_t > 0.0 else 0.0) * 0.5
+	if dmg <= 0.0 or Game.hp <= 0.0 or Game.flags.has("debug_god"):
+		return
+	Game.hp -= dmg
+	main.fx.burst(position, Color("ff9a40") if burn_t > 0.0 else Color("90e060"), 3)
+	main.fx.text(position + Vector2(0, -16), "-%d" % maxi(1, roundi(dmg)), Color("ffa060") if burn_t > 0.0 else Color("a0e070"))
+	if Game.hp <= 0.0:
+		main.player_died()
+
+
 func _process(delta: float) -> void:
 	tick_common(delta)
+	_elem_process(delta)
 	_update_look()
 	attack_cd = maxf(0.0, attack_cd - delta)
 	for k in special_cd.keys():
@@ -168,7 +199,7 @@ func shoot() -> void:
 		Game.toast.emit("Keine Pfeile! Schnitze welche an der Werkbank.", Color("ff9070"))
 		attack_cd = 0.4
 		return
-	if not (Mastery.on("bogen") and randf() < 0.25):
+	if not (Mastery.on("bogen") and randf() < 0.25) and not randf() < Talents.bonus("arrow_save"):
 		Game.inv[ammo] = int(Game.inv[ammo]) - 1
 	attack_cd = 0.42
 	Game.play_sfx("arrow")
@@ -176,6 +207,8 @@ func shoot() -> void:
 	var kind := "arrow" if ad[1] == "" else "arrow_" + str(ad[1])
 	var pr: Projectile = main.spawn_projectile(kind, position + facing * 6.0, facing * (190.0 + Game.skills["bogen"] * 1.5),
 			Game.bow_damage() * float(ad[2]), "player", "bogen")
+	if kind == "arrow" and randf() < Talents.bonus("pierce"):
+		pr.kind = "arrow_pierce"
 	var bid: String = Game.equip.get("bogen", "")
 	if bid != "" and Items.def(bid).has("proc"):
 		pr.proc = str(Items.def(bid)["proc"])
@@ -195,7 +228,10 @@ func cast() -> void:
 		Game.toast.emit("Nicht genug Mana.", Color("8090ff"))
 		attack_cd = 0.4
 		return
-	Game.mana -= cost
+	if randf() < Talents.bonus("spell_free"):
+		main.fx.text(position + Vector2(0, -22), "Zauberecho!", Color("c0a0ff"))
+	else:
+		Game.mana -= cost
 	attack_cd = 0.55 if sp != "feuersturm" else 0.9
 	Game.use_skill("magie")
 	main.cast_spell(sp, position, facing, Game.spell_damage(), false)
@@ -203,6 +239,12 @@ func cast() -> void:
 
 ## Skill-unlocked special attack (see Game.SPECIALS).
 func special() -> void:
+	Game.special_mult = 1.0 + Talents.bonus("special_dmg")
+	_special_inner()
+	Game.special_mult = 1.0
+
+
+func _special_inner() -> void:
 	var id := Game.current_special()
 	if id == "":
 		Game.toast.emit("Noch keine Spezialattacke. Ab Schwertkampf, Bogen 20 oder Magie 35.", Color("d0d0d0"))
@@ -335,7 +377,7 @@ func dodge() -> void:
 		dodge_dir = Vector2.DOWN
 	facing = dodge_dir
 	dodge_t = 0.26
-	dodge_cd = 0.85 if not Mastery.on("parieren") else 0.6
+	dodge_cd = (0.85 if not Mastery.on("parieren") else 0.6) * (1.0 - minf(0.5, Talents.bonus("dodge_cd")))
 	swing_t = 0.0
 	knock = Vector2.ZERO
 	Game.play_sfx("arrow", 0.0)
@@ -343,16 +385,39 @@ func dodge() -> void:
 	Chronik.count("dodges")
 
 
-func take_damage(d: float, dir: Vector2) -> void:
+func take_damage(d: float, dir: Vector2, elem := "") -> void:
 	if invuln > 0.0 or Game.hp <= 0.0:
 		return
-	var dmg := Game.damage_taken(d)
+	var res := Game.resist(elem) if elem != "" else 0.0
+	var dmg := Game.damage_taken(d) * (1.0 - res)
+	if elem != "":
+		var k := 1.0 - res
+		match elem:
+			"fire":
+				burn_t = maxf(burn_t, 3.0 * k)
+				burn_dps = maxf(burn_dps if burn_t > 0.0 else 0.0, d * 0.22 * k)
+			"poison":
+				poison_t = maxf(poison_t, 5.0 * k)
+				poison_dps = maxf(poison_dps if poison_t > 0.0 else 0.0, d * 0.15 * k)
+			"frost":
+				slow_t = maxf(slow_t, 1.8 * k)
+			"shadow":
+				Game.mana = maxf(0.0, Game.mana - d * 0.6 * k)
+		if k > 0.05 and randf() < 0.5:
+			main.fx.text(position + Vector2(0, -26), ELEM_NAMES.get(elem, ""), {"fire": Color("ff9a40"), "frost": Color("a0e0ff"), "poison": Color("90e060"), "shadow": Color("c090ff")}.get(elem, Color.WHITE))
 	if Game.equip.has("schild"):
 		Game.use_skill("parieren")
 		if randf() < Game.block_chance():
 			dmg *= 0.2
 			main.fx.text(position + Vector2(0, -24), "Pariert!", Color("a0d0ff"))
 			Game.play_sfx("hit", 0.3)
+	if Game.hp - dmg <= 0.0 and Talents.bonus("laststand") > 0.0 and laststand_cd <= 0.0:
+		dmg = Game.hp - 1.0
+		laststand_cd = 60.0
+		invuln = 1.5
+		main.fx.text(position + Vector2(0, -28), "Unbeugsam!", Color("ffd060"))
+	if Game.flags.has("debug_god"):
+		dmg = 0.0
 	Game.hp -= dmg
 	if mounted and randf() < 0.35:
 		set_mounted(false)

@@ -23,6 +23,18 @@ const MATERIAL := {"spider": ["spinnenseide", 0.45], "golem": ["golemkern", 0.35
 	"bear": ["felle", 0.9], "shade": ["rissglas", 0.15], "wolf": ["felle", 0.6]}
 
 var kind := "slime"
+## v2.0 behaviour state (see MonsterAI)
+var ai := ""
+var ai_t := 0.0
+var ai_cd := 1.0
+var ai_v := Vector2.ZERO
+var ai_p := Vector2.ZERO
+var ai_n := 0
+var stolen := 0
+var burrowed := false
+var revived := false
+var shield_dir := Vector2.DOWN
+var summons: Array = []
 var cfg: Dictionary
 var dir := Vector2.ZERO
 var state_t := 0.0
@@ -50,7 +62,7 @@ func setup(k: String, lvl := 1, var_name := "") -> void:
 	kind = k
 	level = lvl
 	variant = var_name
-	cfg = TYPES[k].duplicate()
+	cfg = (TYPES[k] if TYPES.has(k) else MonsterAI.TYPES[k]).duplicate()
 	var mult := Game.level_power(level)
 	cfg["hp"] = cfg["hp"] * mult
 	cfg["dmg"] = cfg["dmg"] * (1.0 + 0.17 * (level - 1))
@@ -115,6 +127,11 @@ func _process(delta: float) -> void:
 	var aggro: float = cfg["aggro"] * main.weather_mult("aggro")
 	var speed: float = cfg["speed"]
 	var moving := true
+	if MonsterAI.is_new(kind) and MonsterAI.tick(self, delta, p, to_p, d, aggro):
+		if d < radius + float(p.get("radius")) + 3.0 and not burrowed and ai in ["", "open", "recover", "rest"]:
+			MonsterAI.hit_target(self, p, 1.0, to_p.normalized(), str(cfg.get("elem", "")))
+		queue_redraw()
+		return
 	match kind:
 		"slime", "toad":
 			if state_t <= 0.0:
@@ -176,9 +193,9 @@ func _process(delta: float) -> void:
 		move((dir * speed + knock) * delta)
 	else:
 		move(knock * delta)
-	if d < radius + float(p.get("radius")) + 3.0:
+	if d < radius + float(p.get("radius")) + 3.0 and not burrowed:
 		if p is Player:
-			(p as Player).take_damage(cfg["dmg"], to_p.normalized())
+			(p as Player).take_damage(cfg["dmg"], to_p.normalized(), str(cfg.get("elem", "")))
 		elif p is Npc:
 			p.call("take_hit", float(cfg["dmg"]), Vector2.ZERO)
 		elif p is Companion:
@@ -190,6 +207,14 @@ func take_hit(dmg: float, kb: Vector2, crit := false) -> void:
 	if is_queued_for_deletion() or hp <= 0.0:
 		return
 	dmg *= Chronik.lore_mult(kind) * (Chronik.lore_mult(variant) if variant != "" else 1.0)
+	if MonsterAI.is_new(kind):
+		var hf := MonsterAI.hit_factor(self, kb)
+		if hf <= 0.0:
+			main.fx.text(position + Vector2(0, -14), "Kein Treffer", Color(0.7, 0.7, 0.7))
+			return
+		if hf < 0.5 and randf() < 0.5:
+			main.fx.text(position + Vector2(0, -22), "Geblockt" if kind == "knochenritter" else "Panzer", Color("c0c0d0"))
+		dmg *= hf
 	if variant in ["riss", "schatten", "kult"] and Shrines.is_on("solis"):
 		dmg *= 1.15
 	if mirror:
@@ -200,10 +225,12 @@ func take_hit(dmg: float, kb: Vector2, crit := false) -> void:
 		return
 	hp -= dmg
 	flash = 0.15
-	knock = kb
+	knock = kb * (0.3 if kind in ["borke", "barbar", "knochenritter"] else 1.0)
 	Game.play_sfx("hit")
 	main.fx.text(position + Vector2(0, -14), ("%d!" if crit else "%d") % roundi(dmg), Color("ffe060") if crit else Color.WHITE)
 	if hp <= 0.0:
+		if MonsterAI.is_new(kind) and MonsterAI.on_death(self):
+			return
 		die()
 
 
@@ -231,6 +258,13 @@ func die() -> void:
 			main.spawn_pickup("perle", 1, position + Vector2(4, -4))
 	if kind == "pirate" and randf() < 0.12:
 		main.spawn_pickup("perle", 1, position + Vector2(4, -4))
+	if MonsterAI.DROPS.has(kind):
+		var dr: Array = MonsterAI.DROPS[kind]
+		if randf() < float(dr[1]) * (2.0 if elite else 1.0):
+			main.spawn_pickup(str(dr[0]), int(dr[2]), position + Vector2(-3, 3))
+	if stolen > 0:
+		main.spawn_pickup("gold", stolen, position + Vector2(5, -2))
+		Game.toast.emit("Du holst dir dein Gold zurück!", Color("ffd860"))
 	if MATERIAL.has(kind) and randf() < float(MATERIAL[kind][1]) * (2.0 if elite else 1.0):
 		main.spawn_pickup(MATERIAL[kind][0], 2 if kind == "bear" else 1, position + Vector2(-3, 3))
 	if kind == "golem" and randf() < 0.5:
