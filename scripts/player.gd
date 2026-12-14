@@ -82,7 +82,7 @@ func _process(delta: float) -> void:
 	if dash_t > 0.0:
 		dash_t -= delta
 		move(dash_dir * 260.0 * delta)
-		for e in main.get_enemies():
+		for e in main.combat_targets():
 			if not dash_hit.has(e) and e.position.distance_to(position) < 14.0 + e.radius:
 				dash_hit.append(e)
 				e.take_hit(Game.sword_damage() * 1.6, dash_dir * 200.0, true)
@@ -125,7 +125,7 @@ func attack() -> void:
 	Game.play_sfx("swing")
 	var center := position + facing * 11.0
 	var hit_any := false
-	for e in main.get_enemies():
+	for e in main.combat_targets():
 		if e.position.distance_to(center) < 13.0 + e.radius:
 			var dmg := Game.sword_damage()
 			var crit: bool = randf() < Game.crit_chance()
@@ -155,7 +155,8 @@ func shoot() -> void:
 		Game.toast.emit("Keine Pfeile! Schnitze welche an der Werkbank.", Color("ff9070"))
 		attack_cd = 0.4
 		return
-	Game.inv[ammo] = int(Game.inv[ammo]) - 1
+	if not (Mastery.on("bogen") and randf() < 0.25):
+		Game.inv[ammo] = int(Game.inv[ammo]) - 1
 	attack_cd = 0.42
 	Game.play_sfx("arrow")
 	var ad: Array = Game.ARROWS[ammo]
@@ -205,7 +206,7 @@ func special() -> void:
 			swing_t = 0.3
 			Game.play_sfx("swing", 0.0)
 			main.fx.ring(position, 22.0, Color("e0e8ff"), 24)
-			for e in main.get_enemies():
+			for e in main.combat_targets():
 				if e.position.distance_to(position) < 30.0 + e.radius:
 					e.take_hit(Game.sword_damage() * 1.3, (e.position - position).normalized() * 180.0)
 			Game.use_skill("schwert")
@@ -222,7 +223,7 @@ func special() -> void:
 			swing_t = 0.25
 			Game.play_sfx("explode", 0.2)
 			var center := position + facing * 12.0
-			for e in main.get_enemies():
+			for e in main.combat_targets():
 				if e.position.distance_to(center) < 16.0 + e.radius:
 					e.take_hit(Game.sword_damage() * 3.0, facing * 250.0, true)
 					if is_instance_valid(e):
@@ -261,7 +262,7 @@ func special() -> void:
 					for i in 6:
 						var off := Vector2(randf_range(-30, 30), randf_range(-30, 30))
 						main.fx.burst(target + off, Color("d8c8a0"), 3)
-					for e in main.get_enemies():
+					for e in main.combat_targets():
 						if e.position.distance_to(target) < 38.0:
 							e.take_hit(Game.bow_damage() * 0.9, Vector2.ZERO)
 		"arkan":
@@ -272,7 +273,7 @@ func special() -> void:
 			Game.mana -= Game.spell_cost() * 1.5
 			Game.play_sfx("fireball", 0.2)
 			main.fx.ring(position, 40.0, Color("a080ff"), 36)
-			for e in main.get_enemies():
+			for e in main.combat_targets():
 				if e.position.distance_to(position) < 50.0:
 					e.take_hit(Game.spell_damage() * 0.8, (e.position - position).normalized() * 320.0)
 					if is_instance_valid(e):

@@ -252,8 +252,13 @@ func _draw() -> void:
 		draw_string_outline(tf2, Vector2((s.x - bw2) / 2.0, s.y * 0.3), banner_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, 5, Color(0, 0, 0, a2 * 0.7))
 		draw_string(tf2, Vector2((s.x - bw2) / 2.0, s.y * 0.3), banner_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(1, 0.9, 0.68, a2))
 		draw_line(Vector2(s.x / 2.0 - bw2 / 2.0, s.y * 0.3 + 5), Vector2(s.x / 2.0 + bw2 / 2.0, s.y * 0.3 + 5), Color(Ui.GOLD.r, Ui.GOLD.g, Ui.GOLD.b, a2 * 0.6), 1.0)
+	var bb: Node = null
 	if main and main.boss != null and is_instance_valid(main.boss) and main.boss.active:
-		var b = main.boss
+		bb = main.boss
+	elif main and main.wboss != null and is_instance_valid(main.wboss) and main.wboss.active and main.player and main.wboss.position.distance_to(main.player.position) < 400.0:
+		bb = main.wboss
+	if bb != null:
+		var b = bb
 		var bw := 200.0
 		var bx := (s.x - bw) / 2.0
 		_bar(Rect2(bx, 30, bw, 6), maxf(0.0, b.hp / b.max_hp), Color("a03ad0"))
@@ -306,6 +311,10 @@ func _draw_bars() -> void:
 	if main and main.map_name == "world":
 		var wl: String = ("☾ Nacht" if main.is_night() else "☀ Tag") + " · " + str(main.WEATHER_NAMES.get(main.weather, ""))
 		_text_f(wl, Vector2(6, 64), 6, Color("a8b8d8"))
+		if main.wboss_info != "":
+			_text_f("☠ " + main.wboss_info, Vector2(6, 73), 7, Color("ff9a7a"))
+		if not main.egame.is_empty():
+			_text_f("❄ %s: %d/%d · %d s" % [Events.SEASONS[Events.season()]["game"], int(main.egame["n"]), int(main.egame["goal"]), ceili(float(main.egame["t"]))], Vector2(6, 82), 7, Color("c0e8ff"))
 	var extra := []
 	if Game.inv["schluessel"] > 0:
 		extra.append("Schlüssel %d" % Game.inv["schluessel"])
@@ -610,6 +619,12 @@ func _build_menu() -> void:
 		tab_list.append(["travel", "Reisen"])
 	if menu_tab == "stash" or (main.map_name == Home.NAME and Home.owned()):
 		tab_list.append(["stash", "Truhe"])
+	if menu_tab == "event":
+		tab_list.append(["event", "Fest"])
+	if menu_tab == "arena":
+		tab_list.append(["arena", "Arena"])
+	if menu_tab == "players" or (Net.active and not Net.peers.is_empty()):
+		tab_list.append(["players", "Spieler"])
 	if menu_tab == "tavern" or not main.pvp_invite_in.is_empty() or not main.pvp.is_empty():
 		tab_list.append(["tavern", "Taverne"])
 	if tab_list.size() <= 7:
@@ -667,6 +682,12 @@ func _build_menu() -> void:
 			_tab_stash(body)
 		"tavern":
 			_tab_tavern(body)
+		"event":
+			_tab_event(body)
+		"arena":
+			_tab_arena(body)
+		"players":
+			_tab_players(body)
 	if menu_msg != "":
 		var ml := Ui.label(menu_msg, 9, Color("b8f0a0"))
 		ml.autowrap_mode = TextServer.AUTOWRAP_WORD
@@ -740,6 +761,29 @@ func _tab_char(body: Control) -> void:
 		vl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		row.add_child(vl)
 		left.add_child(row)
+	left.add_child(Ui.label("Meisterschaft (%d / %d aktiv)" % [Mastery.active().size(), Mastery.MAX_ACTIVE], 9, Ui.GOLD))
+	var any_ready := false
+	for k in Game.SKILL_ORDER:
+		if not Mastery.LIST.has(k) or not Mastery.ready(k):
+			continue
+		any_ready = true
+		var ks: String = k
+		var on := Mastery.on(ks)
+		var mb := _button(("★ " if on else "☆ ") + "%s – %s" % [Mastery.LIST[ks][0], Mastery.LIST[ks][1]], func():
+			menu_msg = Mastery.toggle(ks)
+			Game.play_sfx("select", 0.0)
+			Chronik.check()
+			_build_menu())
+		mb.add_theme_font_size_override("font_size", 7)
+		mb.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		if on:
+			mb.add_theme_color_override("font_color", Ui.GOLD)
+		left.add_child(mb)
+	if not any_ready:
+		var ml := Ui.label("Bringe eine Fähigkeit auf 100, um dich zu spezialisieren (z. B. Klingenmeister, Erzmagier). Zwei Meisterschaften können gleichzeitig aktiv sein.", 7, Ui.TEXT_DIM)
+		ml.autowrap_mode = TextServer.AUTOWRAP_WORD
+		ml.custom_minimum_size = Vector2(150, 0)
+		left.add_child(ml)
 	var right := _column(body, "Werte", true, 170)
 	if Chronik.title() != "":
 		right.add_child(Ui.label("„%s“" % Chronik.title(), 10, Ui.GOLD))
@@ -1263,7 +1307,8 @@ func _tab_quest(body: Control) -> void:
 			shown += 1
 	if shown == 0:
 		left.add_child(Ui.label("Keine offenen Aufträge. Neue gibt es in jedem neuen Gebiet.", 8, Ui.TEXT_DIM))
-	var right := _column(body, "Geschichte", true, 170)
+	_tasks_column(body)
+	var right := _column(body, "Geschichte", true, 130)
 	var ch: Dictionary = Story.CHAPTERS[main.chapter_of(maxi(0, n - 1))]
 	if Abyss.unlocked():
 		ch = Abyss.CHAPTER
@@ -1371,7 +1416,7 @@ func _tab_gear(body: Control) -> void:
 	keys.sort_custom(func(x, y): return Items.def(x).get("rarity", 0) * 10 + Items.def(x).get("tier", 0) > Items.def(y).get("rarity", 0) * 10 + Items.def(y).get("tier", 0))
 	for k in ["trank", "trank_klein", "manatrank", "kraft", "schutz", "fackel", "pfeile", "eisenpfeile", "feuerpfeile", "frostpfeile", "giftpfeile", "holz", "erz", "felle", "kraeuter", "pilze",
 			"spinnenseide", "giftdruese", "frostkristall", "golemkern", "chitin", "sonnenstaub", "essenz", "rissglas", "schluessel",
-			"zuegel", "boot", "seekarte", "perle", "angel", "forelle", "aal", "eisfisch", "goldkarpfen", "schattenfisch", "riesenhecht",
+			"zuegel", "boot", "seekarte", "perle", "festmarke", "angel", "forelle", "aal", "eisfisch", "goldkarpfen", "schattenfisch", "riesenhecht",
 			"bratfisch", "aaleintopf", "eissuppe", "karpfen_gewuerzt", "schattenmahl", "festmahl"]:
 		if int(Game.inv.get(k, 0)) > 0:
 			keys.append(k)
@@ -1548,6 +1593,186 @@ func _tab_gear(body: Control) -> void:
 			if int(Game.inv.get(id2, 0)) <= 0:
 				menu_sel = ""
 			_build_menu()))
+
+
+func _tasks_column(body: Control) -> void:
+	var col := _column(body, "Tägliche & wöchentliche Aufgaben", true, 125)
+	for weekly in [false, true]:
+		col.add_child(Ui.label("Diese Woche" if weekly else "Heute", 9, Ui.GOLD))
+		var tl: Array = Events.tasks(weekly)
+		for i in tl.size():
+			var t: Dictionary = tl[i]
+			var pr := Events.progress(t)
+			var row := HBoxContainer.new()
+			var l := Ui.label("%s (%d/%d)" % [t["text"], pr, int(t["goal"])], 8, Ui.TEXT_DIM if t["claimed"] else (Color("b8f0a0") if pr >= int(t["goal"]) else Ui.TEXT))
+			l.autowrap_mode = TextServer.AUTOWRAP_WORD
+			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(l)
+			if not t["claimed"] and pr >= int(t["goal"]):
+				var wk: bool = weekly
+				var ti: int = i
+				var b := _button("Abholen", func():
+					menu_msg = main.claim_task(wk, ti)
+					_build_menu())
+				b.add_theme_font_size_override("font_size", 8)
+				row.add_child(b)
+			elif t["claimed"]:
+				row.add_child(Ui.label("✓", 9, Color("80e080")))
+			col.add_child(row)
+	var hl := Ui.label("Täglich: Gold, Essenz, 2 Festmarken. Wöchentlich: mehr Gold, ein Edelstein, 8 Festmarken. Neue Aufgaben gibt es jeden Tag und jeden Montag.", 7, Ui.TEXT_DIM)
+	hl.autowrap_mode = TextServer.AUTOWRAP_WORD
+	col.add_child(hl)
+
+
+func _tab_arena(body: Control) -> void:
+	var left := _column(body, "Arena von Westmark", true, 150)
+	left.add_child(Ui.label("Dein Rang: %d / %d" % [Arena.rank(), Arena.CHAMPIONS.size()], 9, Ui.GOLD))
+	var il := Ui.label("Besiege die Champions der Reihe nach. Jeder Sieg bringt Gold und hebt deinen Rang. Bereits besiegte Champions kannst du jederzeit erneut fordern.", 7, Ui.TEXT_DIM)
+	il.autowrap_mode = TextServer.AUTOWRAP_WORD
+	left.add_child(il)
+	for i in Arena.CHAMPIONS.size():
+		var cd: Array = Arena.CHAMPIONS[i]
+		var row := HBoxContainer.new()
+		var nm := Ui.label("%d. %s" % [i + 1, cd[0]], 8, Ui.TEXT if i <= Arena.rank() else Ui.TEXT_DIM)
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(nm)
+		var ci: int = i
+		var b := _button("Kämpfen · +%d Gold" % Arena.PRICE_RANK[i + 1], func():
+			close_menu()
+			main.arena_fight(ci))
+		b.add_theme_font_size_override("font_size", 8)
+		b.disabled = i > Arena.rank() or Net.client()
+		row.add_child(b)
+		left.add_child(row)
+	var right := _column(body, "Gegen Mitspieler", true, 110)
+	var pl := Ui.label("Duelle und Handel mit deinen Koop-Partnern findest du im Reiter „Spieler“.", 8, Ui.TEXT_DIM)
+	pl.autowrap_mode = TextServer.AUTOWRAP_WORD
+	right.add_child(pl)
+
+
+func _tab_players(body: Control) -> void:
+	if not Net.active or Net.peers.is_empty():
+		body.add_child(Ui.label("Niemand verbunden. Starte oder betritt ein Koop-Spiel (Optionen).", 9, Ui.TEXT_DIM))
+		return
+	# duels
+	var dcol := _column(body, "Duell", true, 100)
+	if main.duel_in >= 0:
+		dcol.add_child(Ui.label("%s fordert dich heraus!" % Net.peer_name(main.duel_in), 8, Ui.GOLD))
+		dcol.add_child(_button("Annehmen", func():
+			main.duel_answer(true)
+			close_menu()))
+		dcol.add_child(_button("Ablehnen", func():
+			main.duel_answer(false)
+			_build_menu()))
+	elif not main.duel.is_empty():
+		dcol.add_child(Ui.label("Duell %s · %d s" % ["läuft" if main.duel["state"] == "on" else "angefragt", ceili(float(main.duel["t"]))], 8, Ui.TEXT))
+	else:
+		for pid in Net.peers:
+			var p: int = pid
+			dcol.add_child(_button("%s fordern" % Net.peer_name(p), func():
+				main.duel_invite(p)
+				menu_msg = "Duell-Anfrage gesendet."
+				_build_menu()))
+	var dl := Ui.label("Ihr müsst auf derselben Karte sein. Schaden ist halbiert, niemand stirbt: Wer unter 15 % Leben fällt, verliert.", 7, Ui.TEXT_DIM)
+	dl.autowrap_mode = TextServer.AUTOWRAP_WORD
+	dcol.add_child(dl)
+	# trade: own bag
+	var bag := _column(body, "Rucksack")
+	var keys: Array = Game.inv.keys()
+	keys.sort()
+	for k in keys:
+		var ks := str(k)
+		if Home.KEEP_OUT.has(ks) or int(Game.inv[k]) - int(main.trade_out["items"].get(ks, 0)) <= 0:
+			continue
+		var row := _item_row(ks, int(Game.inv[k]) - int(main.trade_out["items"].get(ks, 0)))
+		var b := _button("+1", func():
+			main.trade_out["items"][ks] = int(main.trade_out["items"].get(ks, 0)) + 1
+			_build_menu())
+		b.add_theme_font_size_override("font_size", 8)
+		row.add_child(b)
+		bag.add_child(row)
+	# trade: offer + incoming
+	var oc := _column(body, "Handel", true, 115)
+	oc.add_child(Ui.label("Dein Angebot:", 8, Ui.GOLD))
+	for id in main.trade_out["items"]:
+		var iid: String = id
+		var r2 := HBoxContainer.new()
+		var il := Ui.label("%d× %s" % [int(main.trade_out["items"][id]), Items.item_name(iid)], 8, Ui.TEXT)
+		il.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		il.autowrap_mode = TextServer.AUTOWRAP_WORD
+		r2.add_child(il)
+		var rb := _button("−", func():
+			main.trade_out["items"][iid] = int(main.trade_out["items"][iid]) - 1
+			if int(main.trade_out["items"][iid]) <= 0:
+				main.trade_out["items"].erase(iid)
+			_build_menu())
+		rb.add_theme_font_size_override("font_size", 8)
+		r2.add_child(rb)
+		oc.add_child(r2)
+	var prow := HBoxContainer.new()
+	prow.add_child(Ui.label("Preis: %d" % int(main.trade_out["price"]), 8, Ui.TEXT))
+	for st in [-100, -10, 10, 100]:
+		var sv: int = st
+		var pb := _button(("%+d" % sv), func():
+			main.trade_out["price"] = maxi(0, int(main.trade_out["price"]) + sv)
+			_build_menu())
+		pb.add_theme_font_size_override("font_size", 7)
+		prow.add_child(pb)
+	oc.add_child(prow)
+	for pid in Net.peers:
+		var p2: int = pid
+		var sb := _button("An %s senden" % Net.peer_name(p2), func():
+			main.trade_send(p2)
+			_build_menu())
+		sb.add_theme_font_size_override("font_size", 8)
+		sb.disabled = main.trade_out["items"].is_empty()
+		oc.add_child(sb)
+	if not main.trade_in.is_empty():
+		var ti: Dictionary = main.trade_in
+		oc.add_child(Ui.label("Angebot von %s:" % Net.peer_name(int(ti["peer"])), 8, Ui.GOLD))
+		for id in ti["items"]:
+			oc.add_child(Ui.label("%d× %s" % [int(ti["items"][id]), Items.item_name(str(id))], 8, Ui.TEXT))
+		oc.add_child(Ui.label("für %d Gold" % int(ti["price"]), 8, Ui.TEXT))
+		var ar := HBoxContainer.new()
+		ar.add_child(_button("Annehmen", func():
+			main.trade_answer(true)
+			_build_menu()))
+		ar.add_child(_button("Ablehnen", func():
+			main.trade_answer(false)
+			_build_menu()))
+		oc.add_child(ar)
+
+
+func _tab_event(body: Control) -> void:
+	var sd: Dictionary = Events.SEASONS[Events.season()]
+	var left := _column(body, str(sd["name"]), true, 110)
+	var il := Ui.label(str(sd["intro"]), 8, sd["col"])
+	il.autowrap_mode = TextServer.AUTOWRAP_WORD
+	left.add_child(il)
+	left.add_child(Ui.label("Festmarken: %d" % Events.tokens(), 9, Ui.GOLD))
+	if main.egame.is_empty():
+		left.add_child(_button(str(sd["game"]) + " starten", func():
+			main.start_event_game()
+			close_menu()))
+	else:
+		left.add_child(Ui.label("Läuft: %d/%d · %d s" % [int(main.egame["n"]), int(main.egame["goal"]), ceili(float(main.egame["t"]))], 8, Ui.TEXT))
+	var mid := _column(body, "Festmarken-Stand", true, 110)
+	var names := {"essenz5": "5 Essenz", "gem": "Edelstein (deine Stufe)", "set": "Set-Teil (deine Stufe)", "title": "Titel „%s“" % sd["title"]}
+	for it in Events.SHOP:
+		var row := HBoxContainer.new()
+		var l := Ui.label(str(names[it[0]]), 8, Ui.TEXT)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(l)
+		var iid: String = it[0]
+		var pr: int = it[1]
+		var b := _button("%d Marken" % pr, func():
+			menu_msg = main.buy_event(iid, pr)
+			_build_menu())
+		b.add_theme_font_size_override("font_size", 8)
+		b.disabled = Events.tokens() < pr
+		row.add_child(b)
+		mid.add_child(row)
+	_tasks_column(body)
 
 
 ## Tavern game state against an NPC.

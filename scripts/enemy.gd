@@ -14,6 +14,7 @@ const TYPES := {
 	"bear": {"hp": 38.0, "speed": 48.0, "dmg": 9.0, "aggro": 110.0, "sprite": "wolf", "gold": 4, "herb": 0.0, "name": "Grizzly"},
 	"shade": {"hp": 16.0, "speed": 44.0, "dmg": 6.0, "aggro": 160.0, "sprite": "", "gold": 4, "herb": 0.0, "name": "Schemen"},
 	"pirate": {"hp": 26.0, "speed": 52.0, "dmg": 8.0, "aggro": 130.0, "sprite": "skeleton", "gold": 9, "herb": 0.0, "name": "Pirat"},
+	"schneemann": {"hp": 4.0, "speed": 22.0, "dmg": 1.0, "aggro": 150.0, "sprite": "slime", "gold": 0, "herb": 0.0, "name": "Lebender Schneemann"},
 	"schiff": {"hp": 70.0, "speed": 34.0, "dmg": 9.0, "aggro": 170.0, "sprite": "", "gold": 18, "herb": 0.0, "name": "Piratenschiff"},
 }
 
@@ -145,6 +146,9 @@ func _process(delta: float) -> void:
 			if kind == "spider" and d < 90.0 and d > 30.0 and throw_cd <= 0.0:
 				throw_cd = randf_range(2.5, 4.0)
 				main.spawn_projectile("poison", position, to_p.normalized() * 100.0, cfg["dmg"] * 0.7, "enemy", "")
+			if kind == "schneemann" and d < 120.0 and throw_cd <= 0.0:
+				throw_cd = randf_range(1.6, 2.6)
+				main.spawn_projectile("schnee", position, to_p.normalized() * 110.0, 0.5, "enemy", "")
 			if kind == "pirate" and d < 110.0 and d > 30.0 and throw_cd <= 0.0:
 				throw_cd = randf_range(2.4, 3.6)
 				main.spawn_projectile("kugel", position, to_p.normalized() * 150.0, cfg["dmg"] * 0.8, "enemy", "")
@@ -204,6 +208,13 @@ func take_hit(dmg: float, kb: Vector2, crit := false) -> void:
 
 
 func die() -> void:
+	if kind == "schneemann":
+		Game.play_sfx("hit", 0.3)
+		main.fx.burst(position, Color.WHITE, 18)
+		main.on_enemy_killed(self)
+		Net.on_killed(self)
+		queue_free()
+		return
 	Game.play_sfx("enemy_die")
 	var bc := {"skeleton": Color("e8e0c8"), "slime": Color("78c850"), "toad": Color("78c850"), "wisp": Color("a0f0ff")}
 	main.fx.burst(position, bc.get(kind, Color("9090a0")), 12)

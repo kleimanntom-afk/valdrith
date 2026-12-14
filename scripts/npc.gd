@@ -45,6 +45,20 @@ func setup_resident(nm: String, h: int) -> void:
 	quest = {"body": h % 4, "tint": tints[(h / 5) % tints.size()]}
 
 
+func setup_special(id: String, nm: String) -> void:
+	npc_id = id
+	display_name = nm
+	tex = Art.sprite("hero_down", LOOKS["reinhold"])
+	radius = 5.0
+
+
+func setup_market(nm: String) -> void:
+	npc_id = "markt"
+	display_name = nm
+	tex = Art.sprite("hero_down", LOOKS["merchant"])
+	radius = 5.0
+
+
 func setup_wanderer(k: int, q: Dictionary, pos: Vector2) -> void:
 	npc_id = "w%d" % k
 	region_k = k

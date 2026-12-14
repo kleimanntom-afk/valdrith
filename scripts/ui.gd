@@ -125,7 +125,7 @@ static func slot_kind(id: String) -> String:
 			return "felle" if id == "zuegel" else "holz"
 		if id == "seekarte":
 			return "ring"
-		if id == "perle":
+		if id in ["perle", "festmarke", "festgut"]:
 			return "essenz"
 		if id in ["schluessel", "ring_key"]:
 			return "ring"

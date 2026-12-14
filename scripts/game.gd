@@ -20,7 +20,7 @@ const ITEM_NAMES := {
 	"spinnenseide": "Spinnenseide", "golemkern": "Golemkern", "chitin": "Chitinplatte",
 	"trank_klein": "Kleine Heiltränke", "manatrank": "Manatränke", "kraft": "Stärketränke", "schutz": "Schutztränke", "fackel": "Fackeln",
 	"zuegel": "Reitwolf-Zügel", "angel": "Angel", "forelle": "Forelle", "aal": "Moor-Aal", "eisfisch": "Eisfisch", "goldkarpfen": "Goldkarpfen",
-	"schattenfisch": "Schattenfisch", "riesenhecht": "Riesenhecht", "boot": "Segelboot", "seekarte": "Salzherz' Seekarte", "perle": "Meeresperle",
+	"schattenfisch": "Schattenfisch", "riesenhecht": "Riesenhecht", "boot": "Segelboot", "seekarte": "Salzherz' Seekarte", "perle": "Meeresperle", "festmarke": "Festmarken", "festgut": "Festgut",
 	"bratfisch": "Gebratene Forelle", "aaleintopf": "Aal-Eintopf", "eissuppe": "Eisfisch-Suppe",
 	"karpfen_gewuerzt": "Gewürzter Goldkarpfen", "schattenmahl": "Schattenfisch-Ragout", "festmahl": "Hecht-Festmahl",
 }
@@ -392,11 +392,11 @@ func _replace_item(old_id: String, new_id: String, where: String) -> void:
 
 
 func max_hp() -> float:
-	return (40.0 + skills["zaehigkeit"] * 0.6 + gear_stat("hp") + 5.0 * Factions.rank("garde") + Home.hp_bonus()) * (1.1 if Shrines.is_on("solis") else 1.0)
+	return (40.0 + skills["zaehigkeit"] * 0.6 + gear_stat("hp") + 5.0 * Factions.rank("garde") + Home.hp_bonus()) * (1.1 if Shrines.is_on("solis") else 1.0) * (1.15 if Mastery.on("zaehigkeit") else 1.0)
 
 
 func crit_chance() -> float:
-	return skills["schwert"] / 300.0 + gear_stat("crit") + (0.08 if Shrines.is_on("umbra") else 0.0)
+	return skills["schwert"] / 300.0 + gear_stat("crit") + (0.08 if Shrines.is_on("umbra") else 0.0) + (0.05 if Mastery.on("schwert") else 0.0)
 
 
 var weather_speed := 1.0
@@ -420,33 +420,33 @@ func max_mana() -> float:
 
 
 func defense() -> float:
-	return (gear_stat("def") + 3.0 * Factions.rank("garde")) * (1.12 if Shrines.is_on("ferrum") else 1.0)
+	return (gear_stat("def") + 3.0 * Factions.rank("garde")) * (1.12 if Shrines.is_on("ferrum") else 1.0) * (1.1 if Mastery.on("parieren") else 1.0)
 
 
 func block_chance() -> float:
 	if not equip.has("schild"):
 		return 0.0
-	return 0.08 + gear_stat("block") + skills["parieren"] * 0.004
+	return 0.08 + gear_stat("block") + skills["parieren"] * 0.004 + (0.1 if Mastery.on("parieren") else 0.0)
 
 
 func sword_damage() -> float:
-	return (4.0 + skills["schwert"] * 0.14 + weapon_bonus + gear_stat("atk")) * (1.25 if buffs.has("kraft") else 1.0) * meal_dmg()
+	return (4.0 + skills["schwert"] * 0.14 + weapon_bonus + gear_stat("atk")) * (1.25 if buffs.has("kraft") else 1.0) * meal_dmg() * (1.15 if Mastery.on("schwert") else 1.0)
 
 
 func bow_damage() -> float:
-	return (3.5 + skills["bogen"] * 0.15 + gear_stat("bow")) * (1.25 if buffs.has("kraft") else 1.0) * (1.0 + 0.04 * Factions.rank("waldhueter")) * weather_bow * meal_dmg() * (1.1 if buffs.has("m_jaeger") else 1.0)
+	return (3.5 + skills["bogen"] * 0.15 + gear_stat("bow")) * (1.25 if buffs.has("kraft") else 1.0) * (1.0 + 0.04 * Factions.rank("waldhueter")) * weather_bow * meal_dmg() * (1.1 if buffs.has("m_jaeger") else 1.0) * (1.15 if Mastery.on("bogen") else 1.0)
 
 
 func potion_heal() -> float:
-	return 30.0 + skills["heilkunde"] * 0.5 + 5.0 * Factions.rank("waldhueter")
+	return (30.0 + skills["heilkunde"] * 0.5 + 5.0 * Factions.rank("waldhueter")) * (1.5 if Mastery.on("heilkunde") else 1.0)
 
 
 func spell_damage() -> float:
-	return (8.0 + skills["magie"] * 0.18 + gear_stat("spell") * 1.5) * (1.0 + 0.04 * Factions.rank("zirkel")) * (1.12 if buffs.has("m_geist") else 1.0) * (1.15 if Shrines.is_on("aether") else 1.0)
+	return (8.0 + skills["magie"] * 0.18 + gear_stat("spell") * 1.5) * (1.0 + 0.04 * Factions.rank("zirkel")) * (1.12 if buffs.has("m_geist") else 1.0) * (1.15 if Shrines.is_on("aether") else 1.0) * (1.15 if Mastery.on("magie") else 1.0)
 
 
 func spell_cost() -> float:
-	return maxf(3.0, 7.0 - skills["magie"] * 0.04)
+	return maxf(3.0, 7.0 - skills["magie"] * 0.04) * (0.75 if Mastery.on("magie") else 1.0)
 
 
 ## Level of the area the player is in (set by main); scales armour value.
@@ -483,7 +483,7 @@ func use_item(id: String) -> String:
 			for k in buffs.keys():
 				if str(k).begins_with("m_"):
 					buffs.erase(k)
-			buffs[MEALS[id][0]] = MEALS[id][1]
+			buffs[MEALS[id][0]] = MEALS[id][1] * (2.0 if Mastery.on("kochen") else 1.0)
 		_:
 			return ""
 	inv[id] = int(inv[id]) - 1
@@ -806,11 +806,11 @@ func _craft(id: String) -> String:
 				return "Die Klinge wird schärfer! (Schärfe +%d)" % weapon_bonus
 			return "Das Metall bricht. Übung macht den Meister."
 	# gear recipes: success depends on how far the skill exceeds the minimum
-	var chance := clampf(0.3 + (h - need) * 0.03 + (0.1 if Shrines.is_on("ferrum") else 0.0), 0.05, 0.95)
+	var chance := clampf(0.3 + (h - need) * 0.03 + (0.1 if Shrines.is_on("ferrum") else 0.0) + (0.15 if Mastery.on("handwerk") else 0.0), 0.05, 0.97)
 	if randf() < chance:
 		# roll the quality: the higher the skill above the minimum, the better the odds
 		var bias := 1.0 + maxf(0.0, h - need) / 12.0
-		var q := clampi(roundi(100.0 * pow(randf(), 1.0 / bias)), 0, 100)
+		var q := clampi(roundi(100.0 * pow(randf(), 1.0 / bias)), 50 if (sk == "schmieden" and Mastery.on("schmieden")) else 0, 100)
 		var out_id := Items._with_q(id, q)
 		add_item(out_id, 1, false)
 		return "Du stellst %s her! Qualität %d%%. (Erfolgschance %d%%)" % [Items.item_name(out_id), q, roundi(chance * 100.0)]

@@ -543,6 +543,10 @@ func on_enemy_killed(e: Node) -> void:
 		Chronik.record_kill(e.kind, e.elite)
 		if e.variant != "" and Chronik.LORE.has(e.variant):
 			Chronik.record_kill(e.variant, false, false)
+	if e.has_meta("arena_champ"):
+		_arena_won(int(e.get_meta("arena_champ")))
+	if e is Enemy and e.kind == "schneemann" and not egame.is_empty():
+		egame["n"] = int(egame["n"]) + 1
 	if e.has_meta("sea_captain"):
 		_sea_captain_down()
 	if e.has_meta("abgrund_lt"):
@@ -628,6 +632,8 @@ func map_title(n: String) -> String:
 			return "Das Splittermeer"
 		"heim":
 			return "Dein Haus"
+		"arena":
+			return "Arena von Westmark"
 	if n.begins_with("haus-"):
 		return house_info(n)["title"]
 	if n.begins_with("riss-"):
@@ -688,6 +694,10 @@ func load_map(n: String, spawn: String) -> void:
 				text = _house_text(n)
 				map_theme = "house"
 				map_level = 3
+			"arena":
+				text = Arena.text()
+				map_theme = "sand"
+				map_level = region_level(maxi(0, regions_open() - 1))
 			"heim":
 				text = Home.text()
 				map_theme = "house"
@@ -715,7 +725,7 @@ func load_map(n: String, spawn: String) -> void:
 				map_level = int(dd["level"])
 				dungeon_enemies = dd["enemies"]
 		# dungeon level follows the region of its entrance
-		if Game.flags.has("return_x") and not n.begins_with("riss-") and not n.begins_with("haus-") and n != "abgrund" and n != "meer" and n != "heim":
+		if Game.flags.has("return_x") and not n.begins_with("riss-") and not n.begins_with("haus-") and n != "abgrund" and n != "meer" and n != "heim" and n != "arena":
 			map_level = region_level(region_of_tile(int(Game.flags["return_x"]), int(Game.flags["return_y"]) - 1)) + 1
 		world.region = PackedByteArray()
 		markers = world.load_text(text, "_")
@@ -806,6 +816,8 @@ func load_map(n: String, spawn: String) -> void:
 					npcs.append(npc)
 	if n == "world":
 		_spawn_wanderers()
+		_spawn_market()
+		_spawn_arena_master()
 		var rp: Vector2 = Vector2.ZERO
 		if spawn == "return" and Game.flags.has("return_x"):
 			rp = Vector2(Game.flags["return_x"], Game.flags["return_y"])
@@ -1173,14 +1185,14 @@ func _fish_pull() -> void:
 		return
 	var sk: float = Game.skills["angeln"]
 	Game.use_skill("angeln")
-	if randf() > 0.6 + sk * 0.004:
+	if not Mastery.on("angeln") and randf() > 0.6 + sk * 0.004:
 		Game.toast.emit("Der Fisch zappelt sich frei.", Color("ffb080"))
 		return
 	var t := world.tile_at(player.position)
 	var rk := world.region_at(t.x, t.y)
 	var biome: String = regions[rk]["biome"] if rk >= 0 else "meadow"
 	var fish: String = Game.FISH.get(biome, "forelle")
-	if randf() < 0.04 + sk / 800.0:
+	if randf() < (0.04 + sk / 800.0) * (3.0 if Mastery.on("angeln") else 1.0):
 		fish = "riesenhecht"
 	Game.add_item(fish, 1)
 	Chronik.count("fish")
@@ -2048,7 +2060,7 @@ func cast_spell(id: String, origin: Vector2, dir: Vector2, dmg: float, from_proc
 			for jump in 4:
 				var best: Node = null
 				var bd := 130.0 if jump == 0 else 80.0
-				for e in get_enemies():
+				for e in combat_targets():
 					if hit.has(e):
 						continue
 					var dv: Vector2 = e.position - from
@@ -2080,7 +2092,7 @@ func cast_spell(id: String, origin: Vector2, dir: Vector2, dmg: float, from_proc
 			shake(4.0)
 			fx.ring(origin, 50.0, Color("ff8a30"), 40)
 			fx.ring(origin, 30.0, Color("ffd040"), 24)
-			for e in get_enemies():
+			for e in combat_targets():
 				if e.position.distance_to(origin) < 56.0:
 					e.take_hit(dmg * 1.25, (e.position - origin).normalized() * 120.0)
 					if is_instance_valid(e):
@@ -2148,6 +2160,9 @@ func _process(delta: float) -> void:
 		_fishing_tick(delta)
 	_pet_tick(delta)
 	_trial_tick(delta)
+	_wboss_tick(delta)
+	_egame_tick(delta)
+	_duel_tick(delta)
 	chronik_t -= delta
 	if chronik_t <= 0.0:
 		chronik_t = 4.0
@@ -2526,6 +2541,12 @@ func do_interact() -> void:
 					Game.toast.emit("Verschlossen. Irgendwo muss ein Schlüssel sein.", Color("ff9070"))
 				return
 	for n in npcs:
+		if n.near(player.position) and n.npc_id == "markt":
+			hud.open_menu("event")
+			return
+		if n.near(player.position) and n.npc_id == "arena":
+			hud.open_menu("arena")
+			return
 		if n.near(player.position):
 			var shop_id: String = n.npc_id
 			if Items.SHOPS.has(shop_id) and Game.flags.get(shop_id + "_talk", false):
@@ -2565,7 +2586,7 @@ func hit_tile(p: Vector2) -> void:
 	if c == "x":
 		fx.burst(center, Color("a87440"), 6)
 		if tile_hits[key] % 2 == 0:
-			var n := 1 + (1 if randf() < Game.skills["holzfaellen"] / 60.0 else 0)
+			var n := (1 + (1 if randf() < Game.skills["holzfaellen"] / 60.0 else 0)) * (2 if Mastery.on("holzfaellen") else 1)
 			Game.add_item("holz", n)
 			Game.use_skill("holzfaellen")
 		if tile_hits[key] >= 6:
@@ -2573,9 +2594,9 @@ func hit_tile(p: Vector2) -> void:
 	else:
 		fx.burst(center, Color("f0c040"), 6)
 		if tile_hits[key] % 3 == 0:
-			Game.add_item("erz", 1 + (1 if randf() < Game.skills["bergbau"] / 80.0 else 0))
+			Game.add_item("erz", (1 + (1 if randf() < Game.skills["bergbau"] / 80.0 else 0)) * (2 if Mastery.on("bergbau") else 1))
 			Game.use_skill("bergbau")
-			if randf() < 0.05 + Game.skills["bergbau"] / 2000.0:
+			if randf() < (0.05 + Game.skills["bergbau"] / 2000.0) * (2.0 if Mastery.on("bergbau") else 1.0):
 				var rk := region_of_tile(t.x, t.y) if map_name == "world" else 0
 				Game.add_item(Items.roll_gem(region_level(maxi(rk, 0))), 1)
 		if tile_hits[key] >= 9:
@@ -2592,7 +2613,10 @@ func boss_intro(b: Entity) -> void:
 	Game.play_music("final" if b.variant in ["schatten", "abgrund"] else "boss")
 	shake(4.0)
 	var bv: String = b.variant
-	if bv == "riss":
+	if Boss.WORLD.has(bv):
+		hud.banner(str(b.display_name).split(",")[0])
+		Game.toast.emit("%s greift an! Ruft eure Gefährten." % b.display_name, Color("ffb080"))
+	elif bv == "riss":
 		var taunts := ["Du wagst es, den Riss zu stören? Die Leere wird dich verschlingen!",
 			"Noch ein Narr, der glaubt, er könne heilen, was zerbrochen ist.",
 			"Der Riss nährt mich. Und bald nährst du ihn.",
@@ -2707,6 +2731,401 @@ func tower_level(floor_n: int) -> int:
 	return region_level(regions_open() - 1) + 1 + floor_n
 
 
+# ------------------------------------------------------------------ arena, duels and trading
+var duel := {}
+var duel_in := -1
+var trade_in := {}
+var trade_price := 0
+var trade_out := {"items": {}, "price": 0, "peer": -1}
+var _arena_pos := Vector2.ZERO
+
+
+func arena_master_pos() -> Vector2:
+	if _arena_pos != Vector2.ZERO or map_name != "world":
+		return _arena_pos
+	for town in wdata["towns"]:
+		if town["name"] == "Westmark":
+			var st := Vector2i(int(town["stone"][0]), int(town["stone"][1]))
+			var t := _walkable_near(st + Vector2i(-4, 2), world.region_at(st.x, st.y), 0)
+			_arena_pos = Vector2((t.x + 0.5) * T, (t.y + 0.5) * T)
+	return _arena_pos
+
+
+func _spawn_arena_master() -> void:
+	var npc := Npc.new()
+	npc.main = self
+	npc.setup_special("arena", "Arenameister Daran")
+	npc.position = arena_master_pos()
+	entities.add_child(npc)
+	npcs.append(npc)
+
+
+func arena_fight(i: int) -> void:
+	if i > Arena.rank() or Net.client():
+		return
+	var mp := world.tile_at(arena_master_pos())
+	Game.flags["return_x"] = mp.x
+	Game.flags["return_y"] = mp.y + 1
+	if player.mounted:
+		player.set_mounted(false)
+	load_map(Arena.NAME, "stairs")
+	var cd: Array = Arena.CHAMPIONS[i]
+	var e := spawn_enemy(str(cd[1]), Vector2(11 * T, 4 * T), map_level + int(cd[3]), str(cd[2]))
+	e.make_elite()
+	e.max_hp *= float(cd[4])
+	e.hp = e.max_hp
+	e.display_name = str(cd[0])
+	e.set_meta("arena_champ", i)
+	hud.banner("Arena: " + str(cd[0]).split(",")[0])
+	Game.play_sfx("roar", 0.0)
+
+
+func _arena_won(i: int) -> void:
+	var reward: int = Arena.PRICE_RANK[i + 1]
+	Game.add_item("gold", reward)
+	if i == Arena.rank():
+		Game.flags["arena_rank"] = i + 1
+	Chronik.count("arena")
+	Game.play_sfx("victory", 0.0)
+	hud.banner("Sieg! Arena-Rang %d" % Arena.rank())
+	Game.toast.emit("Der Arenameister zahlt dir %d Gold. Geh die Treppe hinunter, um die Arena zu verlassen." % reward, Color("ffe080"))
+	Game.save_game()
+
+
+## Monsters plus the duel partner (if a duel runs on this map).
+func combat_targets() -> Array:
+	var out := get_enemies()
+	if not duel.is_empty() and duel["state"] == "on":
+		var rn: Node = Net.remotes.get(int(duel["peer"]), null)
+		if rn and is_instance_valid(rn):
+			out.append(rn)
+	return out
+
+
+func duel_with(pid: int) -> bool:
+	return not duel.is_empty() and duel["state"] == "on" and int(duel["peer"]) == pid
+
+
+func duel_invite(pid: int) -> void:
+	duel = {"peer": pid, "state": "wait", "t": 120.0}
+	Net.send_game(pid, {"t": "duel"})
+
+
+func duel_answer(accept: bool) -> void:
+	if duel_in < 0:
+		return
+	var pid := duel_in
+	duel_in = -1
+	if not accept:
+		Net.send_game(pid, {"t": "duel_no"})
+		return
+	Net.send_game(pid, {"t": "duel_ok"})
+	_duel_start(pid)
+
+
+func _duel_start(pid: int) -> void:
+	duel = {"peer": pid, "state": "on", "t": 90.0}
+	Game.hp = Game.max_hp()
+	hud.banner("Duell gegen %s!" % Net.peer_name(pid))
+	Game.play_sfx("roar", 0.0)
+
+
+func _duel_tick(delta: float) -> void:
+	if duel.is_empty():
+		return
+	duel["t"] = float(duel["t"]) - delta
+	if float(duel["t"]) <= 0.0:
+		if duel["state"] == "on":
+			Game.toast.emit("Das Duell endet unentschieden.", Color("e0e0e0"))
+		duel = {}
+
+
+func _duel_hit(pid: int, d: float) -> void:
+	if not duel_with(pid):
+		return
+	Game.hp -= d
+	player.flash = 0.15
+	fx.text(player.position + Vector2(0, -16), "%d" % roundi(d), Color("ff8080"))
+	if Game.hp <= Game.max_hp() * 0.15:
+		Game.hp = Game.max_hp()
+		Net.send_game(pid, {"t": "dend"})
+		duel = {}
+		hud.banner("Duell verloren")
+
+
+func trade_send(pid: int) -> void:
+	if trade_out["items"].is_empty():
+		return
+	trade_out["peer"] = pid
+	Net.send_game(pid, {"t": "trade", "items": trade_out["items"], "price": int(trade_out["price"])})
+	hud.menu_msg = "Angebot an %s geschickt." % Net.peer_name(pid)
+
+
+func trade_answer(accept: bool) -> void:
+	if trade_in.is_empty():
+		return
+	var ti := trade_in
+	trade_in = {}
+	if accept and int(Game.inv["gold"]) < int(ti["price"]):
+		hud.menu_msg = "Du hast nicht genug Gold."
+		accept = false
+	if accept:
+		trade_price = int(ti["price"])
+	Net.send_game(int(ti["peer"]), {"t": "trade_ok" if accept else "trade_no"})
+
+
+func on_trade_msg(pid: int, msg: Dictionary) -> void:
+	match str(msg["t"]):
+		"trade":
+			trade_in = {"peer": pid, "items": msg["items"], "price": int(msg["price"])}
+			Game.toast.emit("%s bietet dir einen Handel an. Menü → Spieler." % Net.peer_name(pid), Color("ffe080"))
+		"trade_no":
+			hud.menu_msg = "%s hat den Handel abgelehnt." % Net.peer_name(pid)
+		"trade_ok":
+			# hand over what we still have
+			var give := {}
+			for id in trade_out["items"]:
+				var n := mini(int(trade_out["items"][id]), int(Game.inv.get(id, 0)))
+				if n > 0:
+					Game.inv[id] = int(Game.inv[id]) - n
+					give[id] = n
+			trade_out = {"items": {}, "price": 0, "peer": -1}
+			Net.send_game(pid, {"t": "trade_give", "items": give})
+			Game.toast.emit("Handel mit %s abgeschlossen." % Net.peer_name(pid), Color("a0ffa0"))
+		"trade_give":
+			for id in msg["items"]:
+				Game.add_item(str(id), int(msg["items"][id]))
+			var price := mini(trade_price, int(Game.inv["gold"]))
+			trade_price = 0
+			Game.inv["gold"] = int(Game.inv["gold"]) - price
+			if price > 0:
+				Net.send_game(pid, {"t": "trade_pay", "g": price})
+			Game.toast.emit("Handel abgeschlossen.", Color("a0ffa0"))
+			Chronik.count("trades")
+			Game.save_game()
+		"trade_pay":
+			Game.add_item("gold", int(msg["g"]))
+			Chronik.count("trades")
+			Game.save_game()
+
+
+# ------------------------------------------------------------------ daily / weekly tasks + festivals
+var egame := {}
+var market_npc: Node = null
+
+
+var _market_pos := Vector2.ZERO
+
+
+func market_pos() -> Vector2:
+	if _market_pos != Vector2.ZERO:
+		return _market_pos
+	if map_name != "world":
+		return Vector2.ZERO
+	for town in wdata["towns"]:
+		if town["name"] == "Hollerbrunn":
+			var st := Vector2i(int(town["stone"][0]), int(town["stone"][1]))
+			var t := _walkable_near(st + Vector2i(4, 2), world.region_at(st.x, st.y), 0)
+			_market_pos = Vector2((t.x + 0.5) * T, (t.y + 0.5) * T)
+			return _market_pos
+	return Vector2.ZERO
+
+
+func _spawn_market() -> void:
+	var sd: Dictionary = Events.SEASONS[Events.season()]
+	var npc := Npc.new()
+	npc.main = self
+	npc.setup_market(str(sd["npc"]))
+	npc.position = market_pos()
+	entities.add_child(npc)
+	npcs.append(npc)
+	market_npc = npc
+
+
+func claim_task(weekly: bool, i: int) -> String:
+	var t: Dictionary = Events.tasks(weekly)[i]
+	if t["claimed"] or Events.progress(t) < int(t["goal"]):
+		return ""
+	t["claimed"] = true
+	var lvl := region_level(maxi(0, regions_open() - 1))
+	if weekly:
+		Game.add_item("gold", 800 + 40 * lvl)
+		Game.add_item("essenz", 6)
+		Game.add_item("festmarke", 8)
+		Game.add_item(Items.roll_gem(lvl + 2), 1)
+	else:
+		Game.add_item("gold", 120 + 15 * lvl)
+		Game.add_item("essenz", 2)
+		Game.add_item("festmarke", 2)
+	Chronik.count("tasks")
+	Game.play_sfx("victory", 0.0)
+	Game.save_game()
+	return "Belohnung erhalten: %s" % ("%d Gold, 6 Essenz, Edelstein, 8 Festmarken" % (800 + 40 * lvl) if weekly else "%d Gold, 2 Essenz, 2 Festmarken" % (120 + 15 * lvl))
+
+
+func buy_event(id: String, price: int) -> String:
+	if Events.tokens() < price:
+		return "Nicht genug Festmarken."
+	var lvl := region_level(maxi(0, regions_open() - 1))
+	var sd: Dictionary = Events.SEASONS[Events.season()]
+	match id:
+		"essenz5":
+			Game.add_item("essenz", 5)
+		"gem":
+			Game.add_item(Items.roll_gem(lvl + 2), 1)
+		"set":
+			Game.add_item(Items.roll_set(lvl + 1), 1)
+		"title":
+			var tl: Array = Game.flags.get("event_titles", [])
+			if tl.has(sd["title"]):
+				return "Den Titel hast du schon."
+			tl.append(sd["title"])
+			Game.flags["event_titles"] = tl
+	Game.inv["festmarke"] = Events.tokens() - price
+	Game.play_sfx("pickup", 0.0)
+	return "Gekauft!"
+
+
+func start_event_game() -> void:
+	if not egame.is_empty() or map_name != "world":
+		return
+	var season := Events.season()
+	var c := market_pos()
+	if season == "winter":
+		egame = {"kind": "snow", "t": 90.0, "n": 0, "goal": 15, "foes": []}
+	else:
+		egame = {"kind": "collect", "t": 90.0, "n": 0, "goal": 10, "start": int(Game.inv.get("festgut", 0))}
+		for i in 12:
+			for tries in 10:
+				var p := c + Vector2.from_angle(randf() * TAU) * randf_range(40.0, 150.0)
+				if not world.blocked(p, 5.0):
+					spawn_pickup("festgut", 1, p)
+					break
+	hud.banner(str(Events.SEASONS[season]["game"]))
+	Game.play_sfx("select", 0.0)
+
+
+func _egame_tick(delta: float) -> void:
+	if egame.is_empty():
+		return
+	egame["t"] = float(egame["t"]) - delta
+	if egame["kind"] == "snow":
+		var alive := 0
+		for f in egame["foes"]:
+			if is_instance_valid(f) and not f.is_queued_for_deletion():
+				alive += 1
+		if alive < 4 and not Net.client():
+			var c := market_pos()
+			for tries in 8:
+				var p := c + Vector2.from_angle(randf() * TAU) * randf_range(40.0, 100.0)
+				if not world.blocked(p, 5.0):
+					egame["foes"].append(spawn_enemy("schneemann", p, 1))
+					break
+	else:
+		egame["n"] = int(Game.inv.get("festgut", 0)) - int(egame["start"])
+	if int(egame["n"]) >= int(egame["goal"]):
+		_egame_end(true)
+	elif float(egame["t"]) <= 0.0 or map_name != "world":
+		_egame_end(false)
+
+
+func _egame_end(won: bool) -> void:
+	var g := egame
+	egame = {}
+	if g["kind"] == "snow":
+		for f in g["foes"]:
+			if is_instance_valid(f):
+				f.queue_free()
+	else:
+		Game.inv["festgut"] = 0
+		for e in entities.get_children():
+			if e is Pickup and e.kind == "festgut":
+				e.queue_free()
+	if won:
+		Game.add_item("festmarke", 5)
+		Chronik.count("festivals")
+		Game.play_sfx("victory", 0.0)
+		hud.banner("Gewonnen! +5 Festmarken")
+	else:
+		Game.toast.emit("Die Zeit ist um (%d/%d). Versuch es gleich noch einmal!" % [int(g["n"]), int(g["goal"])], Color("ffb080"))
+
+
+# ------------------------------------------------------------------ world bosses (random, made for co-op)
+var wboss: Node = null
+var wboss_t := 600.0
+var wboss_life := 0.0
+var wboss_info := ""
+
+
+func _wboss_tick(delta: float) -> void:
+	if Net.client():
+		return
+	if wboss and is_instance_valid(wboss):
+		if map_name == "world":
+			wboss_life -= delta
+			if wboss_life <= 0.0 and not wboss.active:
+				wboss.queue_free()
+				wboss = null
+				wboss_info = ""
+				wboss_t = randf_range(1200.0, 1800.0)
+				Game.toast.emit("Der Weltboss zieht sich zurück …", Color("ffb080"))
+				Net.announce_wboss("", "Der Weltboss zieht sich zurück …")
+		return
+	if wboss_info != "" and map_name == "world":
+		wboss_info = ""
+	if map_name != "world":
+		return
+	wboss_t -= delta
+	if wboss_t <= 0.0:
+		spawn_world_boss()
+
+
+func spawn_world_boss(kind := "") -> void:
+	var n := regions_open()
+	var k := randi_range(maxi(0, n - 4), n - 1)
+	var rp: Array = regions[k]["rift"]
+	# away from the rift guardian and from towns, but inside the region
+	var rc := Vector2i(int(rp[0]), int(rp[1]))
+	var t := rc
+	for tries in 20:
+		var off := Vector2.from_angle(randf() * TAU) * randf_range(24.0, 42.0)
+		t = _walkable_near(rc + Vector2i(roundi(off.x), roundi(off.y)), k, 4)
+		if in_town(t, 8) == "" and Vector2(t - rc).length() > 18.0 and world.region_at(t.x, t.y) == k:
+			break
+	if kind == "":
+		kind = Boss.WORLD.keys()[randi() % Boss.WORLD.size()]
+	var b := Boss.new()
+	b.main = self
+	b.position = Vector2((t.x + 0.5) * T, (t.y + 0.5) * T)
+	b.set_variant(kind)
+	b.apply_level(region_level(k) + 2)
+	entities.add_child(b)
+	wboss = b
+	wboss_life = 600.0
+	wboss_t = randf_range(1200.0, 1800.0)
+	var nm: String = str(b.display_name).split(",")[0]
+	var pt := world.tile_at(player.position)
+	var dirs := ["Osten", "Südosten", "Süden", "Südwesten", "Westen", "Nordwesten", "Norden", "Nordosten"]
+	var ang := Vector2(t - pt).angle()
+	var dname: String = dirs[posmod(roundi(ang / (PI / 4.0)), 8)]
+	wboss_info = "Weltboss %s · %s (%s)" % [nm, regions[k]["name"], dname]
+	hud.banner("Ein Weltboss erscheint!")
+	var msg := "%s ist in %s aufgetaucht, im %s! Gemeinsam seid ihr stärker." % [b.display_name, regions[k]["name"], dname]
+	Game.toast.emit(msg, Color("ffb080"))
+	Game.play_sfx("roar", 0.0)
+	Net.announce_wboss("Weltboss %s · %s" % [nm, regions[k]["name"]], msg)
+
+
+func world_boss_down(b: Node) -> void:
+	Chronik.count("worldbosses")
+	Factions.add("garde", 25)
+	wboss_info = ""
+	if b == wboss:
+		wboss = null
+	if not Net.client():
+		Net.announce_wboss("", "")
+
+
 # ------------------------------------------------------------------ tavern games against players
 ## {peer, g, stake, seed, idx, mine, theirs, state}
 var pvp := {}
@@ -2768,6 +3187,24 @@ func pvp_play_card(i: int) -> void:
 
 func on_game_msg(pid: int, msg: Dictionary) -> void:
 	match str(msg.get("t", "")):
+		"duel":
+			duel_in = pid
+			Game.toast.emit("%s fordert dich zum Duell! Menü → Spieler." % Net.peer_name(pid), Color("ffb080"))
+		"duel_no":
+			duel = {}
+			hud.menu_msg = "%s lehnt das Duell ab." % Net.peer_name(pid)
+		"duel_ok":
+			_duel_start(pid)
+		"dhit":
+			_duel_hit(pid, float(msg["d"]))
+		"dend":
+			if duel_with(pid):
+				duel = {}
+				Chronik.count("duels")
+				Game.play_sfx("victory", 0.0)
+				hud.banner("Duell gewonnen!")
+		"trade", "trade_no", "trade_ok", "trade_give", "trade_pay":
+			on_trade_msg(pid, msg)
 		"invite":
 			pvp_invite_in = {"peer": pid, "g": msg["g"], "stake": int(msg["stake"]), "seed": int(msg["seed"])}
 			Game.toast.emit("%s fordert dich zu %s heraus (Einsatz %d Gold). Menü → Taverne." % [Net.peer_name(pid), "Knochenwürfeln" if msg["g"] == "dice" else "Runenkarten", int(msg["stake"])], Color("ffe080"))

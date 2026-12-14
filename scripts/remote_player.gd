@@ -28,6 +28,20 @@ func _process(delta: float) -> void:
 		flip = mv.x < 0.0
 
 
+## Duel: our hits on the partner are sent to their machine.
+func take_hit(dmg: float, _kb: Vector2, crit := false) -> void:
+	if not main.duel_with(peer_id):
+		return
+	flash = 0.15
+	Game.play_sfx("hit")
+	main.fx.text(position + Vector2(0, -14), ("%d!" if crit else "%d") % roundi(dmg * 0.5), Color("ffe060") if crit else Color.WHITE)
+	Net.send_game(peer_id, {"t": "dhit", "d": dmg * 0.5})
+
+
+func apply_status(_s: String, _v: float) -> void:
+	pass
+
+
 ## Partners take monster damage on their own machine.
 func take_damage(_d: float, _dir: Vector2) -> void:
 	pass

@@ -36,7 +36,7 @@ func _process(delta: float) -> void:
 		_impact()
 		return
 	if team == "player":
-		for e in main.get_enemies():
+		for e in main.combat_targets():
 			if hit_list.has(e):
 				continue
 			if position.distance_to(e.position + Vector2(0, -3)) < e.radius + 4.0:
@@ -56,7 +56,7 @@ func _process(delta: float) -> void:
 		var p: Player = main.player
 		if position.distance_to(p.position + Vector2(0, -3)) < p.radius + 3.0:
 			p.take_damage(dmg, vel)
-			if kind == "ice":
+			if kind == "ice" or kind == "schnee":
 				p.slow_t = maxf(p.slow_t, 1.2)
 			_impact()
 			return
@@ -82,7 +82,7 @@ func _impact(direct_hit: Node = null) -> void:
 		Game.play_sfx("explode")
 		main.fx.burst(position, Color("ff9a30"), 16)
 		main.shake(2.0)
-		for e in main.get_enemies():
+		for e in main.combat_targets():
 			if e != direct_hit and e.position.distance_to(position) < 22.0:
 				e.take_hit(dmg * 0.5, (e.position - position).normalized() * 80.0)
 	elif kind == "frostlanze" or kind == "arrow_frost":

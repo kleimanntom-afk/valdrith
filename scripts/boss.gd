@@ -28,6 +28,13 @@ var rift_k := -1
 var attacks: Array = []
 var phase_sets: Array = []
 var minion := "skeleton" if true else "wisp"
+## World bosses: [name, creature body, tint, attacks]
+const WORLD := {
+	"welt_golem": ["Granitherz, der Wandelnde Berg", "golem", Color(0.8, 0.75, 0.7), ["ground_slam", "leap", "meteor", "charge", "ground_slam"]],
+	"welt_spinne": ["Vexa, Mutter der Netze", "spider", Color(0.7, 0.55, 0.9), ["spiral", "summon", "bone_ring", "leap", "spiral"]],
+	"welt_baer": ["Grimmfell, der Uralte", "bear", Color(0.75, 0.6, 0.5), ["charge", "leap", "ground_slam", "summon", "charge"]],
+	"welt_skorpion": ["Sandkaiser Khet", "scorpion", Color(1.2, 0.9, 0.55), ["spiral", "meteor", "charge", "frost_nova", "bone_ring"]],
+}
 const HP_FACTOR := {"kaldor": 1.0, "zirra": 1.0, "schatten": 1.9, "abgrund": 2.6, "see": 1.8, "": 0.8}
 
 
@@ -36,6 +43,8 @@ func apply_level(lvl: int) -> void:
 	level = lvl
 	dmg_mult = 1.0 + 0.17 * (lvl - 1)
 	set_meta("hp_override", (300.0 + 70.0 * lvl) * float(HP_FACTOR.get(variant, 1.0)))
+	if WORLD.has(variant):
+		set_meta("hp_override", (300.0 + 70.0 * lvl) * 2.4 * (1.0 + 0.6 * Net.peers.size()))
 
 
 ## A rift lord of the Endless Rift (every 5th floor).
@@ -64,6 +73,16 @@ func setup_rift(k: int, nm: String, lvl: int, col: Color) -> void:
 
 func set_variant(v: String) -> void:
 	variant = v
+	if WORLD.has(v):
+		var wd: Array = WORLD[v]
+		display_name = wd[0]
+		tint = wd[2]
+		attacks = wd[3]
+		minion = {"golem": "golem", "spider": "spider", "bear": "wolf", "scorpion": "scorpion"}[wd[1]]
+		set_meta("world_boss", true)
+		return
+	if not VARIANTS.has(v):
+		return
 	var d: Dictionary = VARIANTS[v]
 	display_name = d["name"]
 	tint = d["tint"]
@@ -218,6 +237,8 @@ func _do_attack(a: String) -> void:
 			if main.count_enemies() < 6:
 				for i in 2:
 					var off2 := Vector2.from_angle(randf() * TAU) * 28.0
+					if main.world.blocked(position + off2, 5.0):
+						continue
 					main.spawn_enemy(minion, position + off2, level, "schatten" if minion == "shade" else "")
 					main.fx.burst(position + off2, Color("a060ff"), 14)
 			Game.play_sfx("roar", 0.2)
@@ -289,6 +310,16 @@ func die() -> void:
 		_drop_legendary(0.5 if rift_k == 29 else 0.1 + 0.004 * level)
 		main.boss_defeated()
 		main.rift_closed(rift_k)
+		queue_free()
+		return
+	if WORLD.has(variant):
+		main.spawn_pickup("gold", 200 + 25 * level, position + Vector2(14, 0))
+		main.spawn_pickup(Items.roll_loot(level + 2, true), 1, position + Vector2(-14, 0))
+		main.spawn_pickup(Items.roll_loot(level + 1, true), 1, position + Vector2(0, 14))
+		main.spawn_pickup("essenz", 4, position + Vector2(0, -14))
+		_drop_legendary(0.25)
+		main.boss_defeated()
+		main.world_boss_down(self)
 		queue_free()
 		return
 	if variant == "see":

@@ -484,7 +484,7 @@ const SHOPS := {
 const GOODS := {"essenz": 40, "trank": 25, "pfeile": 15, "holz": 5, "erz": 15, "felle": 10, "kraeuter": 8, "pilze": 12,
 	"eisenpfeile": 3, "feuerpfeile": 4, "frostpfeile": 5, "giftpfeile": 4, "frostkristall": 20, "sonnenstaub": 25, "giftdruese": 15, "rissglas": 60, "spinnenseide": 18, "golemkern": 30, "chitin": 28,
 	"trank_klein": 10, "manatrank": 30, "kraft": 45, "schutz": 45, "fackel": 6,
-	"zuegel": 1200, "boot": 1500, "seekarte": 0, "perle": 120, "angel": 30, "forelle": 6, "aal": 10, "eisfisch": 14, "goldkarpfen": 20, "schattenfisch": 30, "riesenhecht": 80,
+	"zuegel": 1200, "boot": 1500, "seekarte": 0, "perle": 120, "festmarke": 0, "festgut": 0, "angel": 30, "forelle": 6, "aal": 10, "eisfisch": 14, "goldkarpfen": 20, "schattenfisch": 30, "riesenhecht": 80,
 	"bratfisch": 15, "aaleintopf": 30, "eissuppe": 40, "karpfen_gewuerzt": 55, "schattenmahl": 70, "festmahl": 150}
 
 ## Legacy loot tiers (still used by a few hand-placed chests).

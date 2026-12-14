@@ -427,6 +427,19 @@ func r_left(id: int) -> void:
 	_on_peer_disconnected(id)
 
 
+# ------------------------------------------------------------------ world boss announcements
+func announce_wboss(info: String, toast: String) -> void:
+	if active and is_host:
+		rpc("c_wboss", info, toast)
+
+
+@rpc("authority", "reliable")
+func c_wboss(info: String, toast: String) -> void:
+	main.wboss_info = info
+	if toast != "":
+		Game.toast.emit(toast, Color("ffb080"))
+
+
 # ------------------------------------------------------------------ tavern games between players
 func send_game(pid: int, msg: Dictionary) -> void:
 	if not active or multiplayer.multiplayer_peer == null:

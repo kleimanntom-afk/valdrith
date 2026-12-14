@@ -82,6 +82,27 @@ func go() -> void:
 			break
 		await wait(0.1)
 	print("HOST pvp ", main.pvp.get("state", "-"), " result ", main.pvp.get("result", "-"), " gold ", Game.inv["gold"])
+	var g5 := 0
+	while g5 < 150 and main.duel_in < 0:
+		g5 += 1
+		await wait(0.1)
+	print("HOST duel invite from ", main.duel_in)
+	main.duel_answer(true)
+	g5 = 0
+	while g5 < 150 and not main.duel.is_empty():
+		g5 += 1
+		await wait(0.1)
+	print("HOST duel over, hp ", roundi(Game.hp), "/", roundi(Game.max_hp()))
+	var gold0 := int(Game.inv["gold"])
+	var erz0 := int(Game.inv.get("erz", 0))
+	g5 = 0
+	while g5 < 150 and main.trade_in.is_empty():
+		g5 += 1
+		await wait(0.1)
+	print("HOST trade in ", main.trade_in)
+	main.trade_answer(true)
+	await wait(2.0)
+	print("HOST trade erz +", int(Game.inv.get("erz", 0)) - erz0, " gold ", int(Game.inv["gold"]) - gold0, " trades ", Chronik.cnt("trades"))
 	await wait(1.5)
 	print("HOST DONE")
 	get_tree().quit()

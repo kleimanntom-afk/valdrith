@@ -89,6 +89,32 @@ func go() -> void:
 			break
 		await wait(0.1)
 	print("CLIENT pvp ", main.pvp.get("state", "-"), " result ", main.pvp.get("result", "-"), " mine ", main.pvp.get("mine", {}), " gold ", Game.inv["gold"])
+	await wait(1.5)
+	# arena duel: challenge the host and hit him until he yields
+	main.duel_invite(1)
+	var g4 := 0
+	while g4 < 100 and (main.duel.is_empty() or main.duel["state"] != "on"):
+		g4 += 1
+		await wait(0.1)
+	print("CLIENT duel ", main.duel, " targets ", main.combat_targets().size())
+	g4 = 0
+	while g4 < 100 and not main.duel.is_empty():
+		g4 += 1
+		var rp: Node = Net.remotes.get(1, null)
+		if rp:
+			rp.take_hit(8.0, Vector2.ZERO)
+		await wait(0.15)
+	print("CLIENT duels won ", Chronik.cnt("duels"))
+	# trade: 3 ore for 100 gold
+	await wait(1.0)
+	Game.inv["erz"] = 5
+	main.trade_out = {"items": {"erz": 3}, "price": 100, "peer": -1}
+	main.trade_send(1)
+	g4 = 0
+	while g4 < 100 and Chronik.cnt("trades") == 0:
+		g4 += 1
+		await wait(0.1)
+	print("CLIENT trade erz ", Game.inv["erz"], " gold ", Game.inv["gold"], " trades ", Chronik.cnt("trades"))
 	await wait(1.0)
 	print("CLIENT DONE")
 	get_tree().quit()

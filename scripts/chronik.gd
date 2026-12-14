@@ -37,9 +37,17 @@ const ACH := [
 	["segen6", "Liebling der Götter", "Erhalte alle sechs Göttersegen.", "blessings", 6, "Götterliebling", 4000],
 	["seefahrer", "Seebär", "Stich 10-mal mit deinem Boot in See.", "voyages", 10, "Seebär", 600],
 	["tiefe", "Herr der Tiefe", "Besiege Nhyra, die Tiefenmutter.", "seaboss", 1, "Bezwinger der Tiefe", 3000],
+	["weltboss1", "Riesentöter", "Besiege einen Weltboss.", "worldbosses", 1, "Riesentöter", 800],
+	["weltboss10", "Geißel der Giganten", "Besiege 10 Weltbosse.", "worldbosses", 10, "Gigantenbezwinger", 5000],
+	["pflicht", "Pflichtbewusst", "Schließe 20 tägliche oder wöchentliche Aufgaben ab.", "tasks", 20, "Unermüdlich", 1500],
+	["fest", "Festgänger", "Gewinne 3 Festspiele.", "festivals", 3, "Festgänger", 600],
 	["heim", "Sesshaft", "Kaufe dein eigenes Haus in Hollerbrunn.", "home", 1, "Hausherr", 500],
 	["gaertner", "Grüner Daumen", "Ernte 10-mal in deinem Kräutergarten.", "harvests", 10, "Gärtner", 800],
 	["abgrund", "Bezwinger des Abgrunds", "Besiege Xal'Vereth in Kapitel VII.", "abyss", 1, "Abgrundbezwinger", 5000],
+	["arena", "Champion von Westmark", "Besiege alle fünf Arena-Champions.", "@arena", 5, "Arenachampion", 3000],
+	["duell", "Duellant", "Gewinne 5 Duelle gegen Mitspieler.", "duels", 5, "Duellant", 800],
+	["handel", "Kaufmann", "Schließe 10 Handel mit Mitspielern ab.", "trades", 10, "Kaufmann", 600],
+	["meister", "Meister seines Fachs", "Wähle deine erste Meisterschaft.", "@mastery", 1, "", 1000],
 	["bestie", "Gelehrter der Bestien", "Trage 16 Monsterarten ins Bestiarium ein.", "@bestiary", 16, "Gelehrter der Bestien", 1200],
 ]
 
@@ -136,6 +144,10 @@ static func lore_mult(kind: String) -> float:
 static func progress(a: Array) -> int:
 	var key: String = a[3]
 	match key:
+		"@arena":
+			return Arena.rank()
+		"@mastery":
+			return Game.flags.get("mastery_ever", []).size()
 		"@set":
 			for s in Game.set_counts():
 				if int(Game.set_counts()[s]) >= 4:
@@ -192,7 +204,7 @@ static func check() -> void:
 
 
 static func titles() -> Array:
-	var out := []
+	var out: Array = Game.flags.get("event_titles", []).duplicate() + Mastery.titles()
 	for a in ACH:
 		if str(a[5]) != "" and done(a[0]):
 			out.append(a[5])

@@ -1119,6 +1119,21 @@ func refresh_progress() -> void:
 	rift_rings.clear()
 	if indoor or main.regions.is_empty() or main.map_name != "world":
 		return
+	var mp: Vector2 = main.market_pos()
+	if mp != Vector2.ZERO:
+		var sc: Color = Events.SEASONS[Events.season()]["col"]
+		for prop in [["res://assets/props/crate_A_big.gltf", Vector2(-1.2, -0.6)], ["res://assets/props/barrel.gltf", Vector2(1.1, -0.7)],
+				["res://assets/props/flag_red.gltf", Vector2(-1.4, 0.6)], ["res://assets/props/crate_open.gltf", Vector2(1.3, 0.5)]]:
+			var pn := _inst(str(prop[0]))
+			var off: Vector2 = prop[1]
+			pn.position = Vector3(mp.x * PX + off.x, ground_h(mp.x * PX + off.x, mp.y * PX + off.y), mp.y * PX + off.y)
+			progress_root.add_child(pn)
+		var ml := OmniLight3D.new()
+		ml.light_color = sc
+		ml.light_energy = 1.6
+		ml.omni_range = 5.0
+		ml.position = Vector3(mp.x * PX, ground_h(mp.x * PX, mp.y * PX) + 2.0, mp.y * PX)
+		progress_root.add_child(ml)
 	if main.sea_dock_open():
 		var dt: Vector2i = main.sea_dock_tile()
 		var wt := dt
@@ -1813,6 +1828,8 @@ func _make_proxy(e: Node) -> Dictionary:
 		var id: String = e.npc_id
 		var defs := {
 			"elder": ["res://assets/chars/Mage.glb", Color(0.75, 0.72, 0.7)],
+			"markt": ["res://assets/chars/Rogue_Hooded.glb", Color(1.2, 0.75, 0.7)],
+			"arena": ["res://assets/chars/Knight.glb", Color(1.15, 0.85, 0.6)],
 			"mage": ["res://assets/chars/Mage.glb", Color(1, 1, 1)],
 			"smith": ["res://assets/chars/Barbarian.glb", Color(0.9, 0.85, 0.8)],
 			"merchant": ["res://assets/chars/Rogue.glb", Color(1.0, 0.9, 0.75)],
@@ -1861,6 +1878,18 @@ func _make_proxy(e: Node) -> Dictionary:
 			_attach(px3["model"], "res://assets/skel/Skeleton_Axe.gltf")
 		elif v == "see":
 			return _sea_serpent()
+		elif Boss.WORLD.has(v):
+			var wd: Array = Boss.WORLD[v]
+			var wpx := _creature(str(wd[1]), wd[2])
+			wpx["node"].scale = Vector3.ONE * (2.6 if wd[1] != "golem" else 2.0)
+			wpx["ckind"] = wd[1]
+			var wl := OmniLight3D.new()
+			wl.light_color = Color(1.0, 0.75, 0.4)
+			wl.light_energy = 1.5
+			wl.omni_range = 4.0
+			wl.position.y = 1.5
+			wpx["node"].add_child(wl)
+			return wpx
 		elif v == "abgrund":
 			px3 = _humanoid("res://assets/skel/Skeleton_Mage.glb", 1.75, Color(1.15, 0.75, 1.05))
 			_attach(px3["model"], "res://assets/skel/Skeleton_Staff.gltf")
@@ -1895,6 +1924,50 @@ func _make_proxy(e: Node) -> Dictionary:
 			var ppx := _humanoid(["res://assets/chars/Rogue.glb", "res://assets/chars/Barbarian.glb"][e.get_instance_id() % 2], 0.5, tint * Color(1.0, 0.75, 0.7))
 			_attach(ppx["model"], "res://assets/weapons/sword_1handed.gltf")
 			return ppx
+		if k == "schneemann":
+			var snpx := {"node": Node3D.new(), "body": Node3D.new(), "ap": null, "anim": "", "oneshot": 0.0, "human": false, "parts": {}}
+			snpx["node"].add_child(snpx["body"])
+			var snow := _std(Color(0.95, 0.97, 1.0))
+			var ys := [0.25, 0.62, 0.92]
+			var rs := [0.28, 0.2, 0.14]
+			for si in 3:
+				var ball := MeshInstance3D.new()
+				var bm2 := SphereMesh.new()
+				bm2.radius = rs[si]
+				bm2.height = rs[si] * 2.0
+				ball.mesh = bm2
+				ball.material_override = snow
+				ball.position.y = ys[si]
+				snpx["body"].add_child(ball)
+			var nose := MeshInstance3D.new()
+			var nm2 := CylinderMesh.new()
+			nm2.top_radius = 0.0
+			nm2.bottom_radius = 0.035
+			nm2.height = 0.16
+			nose.mesh = nm2
+			nose.material_override = _std(Color(1.0, 0.5, 0.1))
+			nose.rotation.x = PI / 2
+			nose.position = Vector3(0, 0.92, 0.18)
+			snpx["body"].add_child(nose)
+			for sx in [-0.05, 0.05]:
+				var eye := MeshInstance3D.new()
+				var em2 := SphereMesh.new()
+				em2.radius = 0.022
+				em2.height = 0.044
+				eye.mesh = em2
+				eye.material_override = _std(Color(0.05, 0.05, 0.05))
+				eye.position = Vector3(sx, 0.97, 0.12)
+				snpx["body"].add_child(eye)
+			var hat := MeshInstance3D.new()
+			var hm2 := CylinderMesh.new()
+			hm2.top_radius = 0.09
+			hm2.bottom_radius = 0.09
+			hm2.height = 0.14
+			hat.mesh = hm2
+			hat.material_override = _std(Color(0.12, 0.1, 0.1))
+			hat.position.y = 1.1
+			snpx["body"].add_child(hat)
+			return snpx
 		if k == "schiff":
 			var spx := {"node": Node3D.new(), "body": Node3D.new(), "ap": null, "anim": "", "oneshot": 0.0, "human": false, "parts": {}}
 			spx["node"].add_child(spx["body"])
@@ -1974,7 +2047,7 @@ func _projectile_proxy(kind: String) -> Dictionary:
 			b.scale = Vector3.ONE * 1.2
 			body.add_child(b)
 		_:
-			var col: Color = {"fireball": Color(1.0, 0.5, 0.15), "poison": Color(0.5, 1.0, 0.3), "orb": Color(0.5, 0.9, 1.0), "ice": Color(0.7, 0.95, 1.0), "void": Color(0.9, 0.15, 0.35), "kugel": Color(0.12, 0.12, 0.14), "wasser": Color(0.3, 0.75, 1.0)}.get(kind, Color.WHITE)
+			var col: Color = {"fireball": Color(1.0, 0.5, 0.15), "poison": Color(0.5, 1.0, 0.3), "orb": Color(0.5, 0.9, 1.0), "ice": Color(0.7, 0.95, 1.0), "void": Color(0.9, 0.15, 0.35), "kugel": Color(0.12, 0.12, 0.14), "schnee": Color(1.0, 1.0, 1.0), "wasser": Color(0.3, 0.75, 1.0)}.get(kind, Color.WHITE)
 			var m := MeshInstance3D.new()
 			var sm := SphereMesh.new()
 			sm.radius = 0.14 if kind == "fireball" else 0.1
@@ -2423,7 +2496,7 @@ func _update_proxy(px: Dictionary, e: Node, delta: float) -> void:
 			var cl: Node3D = px["parts"]["coil%d" % i]
 			cl.position.y = -0.1 + sin(t * 2.0 + i * 1.2) * 0.15
 		return
-	match e.kind if e is Enemy else "":
+	match px.get("ckind", e.kind if e is Enemy else ""):
 		"slime", "toad":
 			body.position.y = -bob * PX * 1.2
 			var sq := 1.0 + bob * 0.04
