@@ -626,6 +626,8 @@ func map_title(n: String) -> String:
 			return "Die Abgrundtiefe"
 		"meer":
 			return "Das Splittermeer"
+		"heim":
+			return "Dein Haus"
 	if n.begins_with("haus-"):
 		return house_info(n)["title"]
 	if n.begins_with("riss-"):
@@ -686,6 +688,10 @@ func load_map(n: String, spawn: String) -> void:
 				text = _house_text(n)
 				map_theme = "house"
 				map_level = 3
+			"heim":
+				text = Home.text()
+				map_theme = "house"
+				map_level = 3
 			"meer":
 				text = Sea.gen()
 				map_theme = "sea"
@@ -709,7 +715,7 @@ func load_map(n: String, spawn: String) -> void:
 				map_level = int(dd["level"])
 				dungeon_enemies = dd["enemies"]
 		# dungeon level follows the region of its entrance
-		if Game.flags.has("return_x") and not n.begins_with("riss-") and not n.begins_with("haus-") and n != "abgrund" and n != "meer":
+		if Game.flags.has("return_x") and not n.begins_with("riss-") and not n.begins_with("haus-") and n != "abgrund" and n != "meer" and n != "heim":
 			map_level = region_level(region_of_tile(int(Game.flags["return_x"]), int(Game.flags["return_y"]) - 1)) + 1
 		world.region = PackedByteArray()
 		markers = world.load_text(text, "_")
@@ -979,7 +985,7 @@ func resident_dialog(npc: Npc) -> Array:
 	var h: int = npc.seed_i
 	var lines: Array = ["Willkommen in meinem Heim, Wanderer. Mach es dir bequem."]
 	if house_info(map_name)["kind"] == "tavern":
-		lines = ["Willkommen in der Taverne! Setz dich, wärm dich auf."]
+		lines = ["Willkommen in der Taverne! Setz dich, wärm dich auf.", "Lust auf ein Spiel? An den Tischen wird um Gold gewürfelt und Runenkarten gespielt. Drück Aktion an einem Tisch."]
 		if not Game.flags.get("tavern_meal_" + map_name, false):
 			Game.flags["tavern_meal_" + map_name] = true
 			Game.hp = Game.max_hp()
@@ -2145,6 +2151,8 @@ func _process(delta: float) -> void:
 	chronik_t -= delta
 	if chronik_t <= 0.0:
 		chronik_t = 4.0
+		if map_name == Home.NAME:
+			view.refresh_home()
 		Chronik.check()
 	if map_name != "world":
 		Game.weather_speed = 1.0
@@ -2169,6 +2177,9 @@ func _check_tile_under_player() -> void:
 			trig = true
 			if not on_trigger:
 				on_trigger = true
+				if front == home_door():
+					home_interact(front, false)
+					return
 				Game.flags["return_x"] = front.x
 				Game.flags["return_y"] = front.y + 1
 				Game.play_sfx("door")
@@ -2476,6 +2487,21 @@ func do_interact() -> void:
 				Game.play_sfx("select", 0.0)
 				hud.show_dialog("", ["Du legst dich kurz hin und ruhst dich aus.", "Leben und Mana sind wieder voll. Das Spiel wurde gespeichert."])
 				return
+			"D" when map_name == "world" and t == home_door():
+				home_interact(t)
+				return
+			"V":
+				hud.open_menu("stash")
+				return
+			"8" when map_name.begins_with("haus-") and house_info(map_name)["kind"] == "tavern":
+				hud.open_menu("tavern")
+				return
+			"^":
+				_trophy_interact(t)
+				return
+			"*":
+				_garden_interact(t)
+				return
 			"D" when map_name == "world":
 				Game.flags["return_x"] = t.x
 				Game.flags["return_y"] = t.y + 1
@@ -2679,6 +2705,214 @@ func start_ng() -> void:
 # ------------------------------------------------------------------ the endless rift
 func tower_level(floor_n: int) -> int:
 	return region_level(regions_open() - 1) + 1 + floor_n
+
+
+# ------------------------------------------------------------------ tavern games against players
+## {peer, g, stake, seed, idx, mine, theirs, state}
+var pvp := {}
+var pvp_invite_in := {}
+
+
+func pvp_invite(pid: int, g: String, stake: int) -> void:
+	if int(Game.inv["gold"]) < stake:
+		Game.toast.emit("Du hast nicht genug Gold für diesen Einsatz.", Color("ffb080"))
+		return
+	pvp = {"peer": pid, "g": g, "stake": stake, "seed": randi(), "idx": 0, "mine": {}, "theirs": {}, "state": "wait"}
+	Net.send_game(pid, {"t": "invite", "g": g, "stake": stake, "seed": pvp["seed"]})
+	hud.menu_msg = "Herausforderung gesendet. Warte auf %s …" % Net.peer_name(pid)
+
+
+func pvp_answer(accept: bool) -> void:
+	if pvp_invite_in.is_empty():
+		return
+	var inv := pvp_invite_in
+	pvp_invite_in = {}
+	if not accept or int(Game.inv["gold"]) < int(inv["stake"]):
+		Net.send_game(int(inv["peer"]), {"t": "decline"})
+		if accept:
+			hud.menu_msg = "Du hast nicht genug Gold für den Einsatz."
+		return
+	pvp = {"peer": int(inv["peer"]), "g": inv["g"], "stake": int(inv["stake"]), "seed": int(inv["seed"]), "idx": 1, "mine": {}, "theirs": {}, "state": "play"}
+	Net.send_game(pvp["peer"], {"t": "accept"})
+	_pvp_begin()
+
+
+func _pvp_begin() -> void:
+	if pvp["g"] == "dice":
+		var d := Tavern.roll()
+		pvp["mine"][0] = d
+		Net.send_game(pvp["peer"], {"t": "move", "r": 0, "v": d})
+		_pvp_check()
+
+
+func pvp_hand() -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(pvp["seed"])
+	var dk := Tavern.deck(rng)
+	return dk.slice(int(pvp["idx"]) * 5, int(pvp["idx"]) * 5 + 5)
+
+
+func pvp_play_card(i: int) -> void:
+	var r: int = pvp["mine"].size()
+	if r >= 3 or pvp["mine"].size() > pvp["theirs"].size():
+		return
+	var used: Array = pvp["mine"].values()
+	var hand := pvp_hand()
+	var c: Array = hand[i]
+	if used.has(c):
+		return
+	pvp["mine"][r] = c
+	Net.send_game(pvp["peer"], {"t": "move", "r": r, "v": c})
+	_pvp_check()
+
+
+func on_game_msg(pid: int, msg: Dictionary) -> void:
+	match str(msg.get("t", "")):
+		"invite":
+			pvp_invite_in = {"peer": pid, "g": msg["g"], "stake": int(msg["stake"]), "seed": int(msg["seed"])}
+			Game.toast.emit("%s fordert dich zu %s heraus (Einsatz %d Gold). Menü → Taverne." % [Net.peer_name(pid), "Knochenwürfeln" if msg["g"] == "dice" else "Runenkarten", int(msg["stake"])], Color("ffe080"))
+		"decline":
+			pvp = {}
+			hud.menu_msg = "%s hat abgelehnt." % Net.peer_name(pid)
+		"accept":
+			if pvp.is_empty() or int(pvp["peer"]) != pid:
+				return
+			pvp["state"] = "play"
+			_pvp_begin()
+		"move":
+			if pvp.is_empty() or int(pvp["peer"]) != pid:
+				return
+			pvp["theirs"][int(msg["r"])] = msg["v"]
+			_pvp_check()
+	if hud.menu and hud.menu_tab == "tavern":
+		hud._build_menu()
+
+
+func _pvp_check() -> void:
+	var res := 0
+	if pvp["g"] == "dice":
+		if not (pvp["mine"].has(0) and pvp["theirs"].has(0)):
+			return
+		res = Tavern.compare(Tavern.score(pvp["mine"][0]), Tavern.score(pvp["theirs"][0]))
+	else:
+		if pvp["mine"].size() < 3 or pvp["theirs"].size() < 3:
+			return
+		var w := 0
+		for r in 3:
+			w += Tavern.card_vs(pvp["mine"][r], pvp["theirs"][r])
+		res = signi(w)
+	if pvp["state"] == "done":
+		return
+	pvp["state"] = "done"
+	pvp["result"] = res
+	var st: int = pvp["stake"]
+	if res > 0:
+		Game.inv["gold"] += st
+		Chronik.count("tavern_wins")
+		Game.play_sfx("victory", 0.0)
+	elif res < 0:
+		Game.inv["gold"] = maxi(0, int(Game.inv["gold"]) - st)
+
+
+# ------------------------------------------------------------------ own house
+var _home_door := Vector2i(-2, -2)
+
+
+func home_door() -> Vector2i:
+	if _home_door.x > -2:
+		return _home_door
+	if map_name != "world":
+		return Vector2i(-1, -1)
+	var st := Vector2i(int(wdata["towns"][0]["stone"][0]), int(wdata["towns"][0]["stone"][1]))
+	for town in wdata["towns"]:
+		if town["name"] == "Hollerbrunn":
+			st = Vector2i(int(town["stone"][0]), int(town["stone"][1]))
+	var best := Vector2i(-1, -1)
+	var bd := 9999.0
+	for y in range(st.y - 25, st.y + 26):
+		for x in range(st.x - 25, st.x + 26):
+			if world.get_c(x, y) == "D":
+				var dd := Vector2(x - st.x, y - st.y).length()
+				# not the closest one (that is usually the elder's), the second ring
+				if dd > 6.0 and dd < bd:
+					bd = dd
+					best = Vector2i(x, y)
+	_home_door = best
+	return best
+
+
+func home_interact(t: Vector2i, buy_ok := true) -> void:
+	if not Home.owned():
+		if not buy_ok and Game.flags.get("home_offer", false):
+			Game.toast.emit("Zu verkaufen: %d Gold. Drück Aktion an der Tür, um das Haus zu kaufen." % Home.PRICE, Color("ffe080"))
+			return
+		if not Game.flags.get("home_offer", false):
+			Game.flags["home_offer"] = true
+			hud.show_dialog("Ein leerstehendes Haus", ["An der Tür hängt ein Schild: „Zu verkaufen. %d Gold. Anfragen bei Ältester Bertolt.“" % Home.PRICE,
+				"Ein eigenes Heim mit Vorratstruhen, Platz für Trophäen deiner Siege und einem Kräutergarten.",
+				"Drück erneut Aktion an der Tür, um das Haus zu kaufen."])
+			return
+		if int(Game.inv["gold"]) < Home.PRICE:
+			Game.toast.emit("Das Haus kostet %d Gold. Du hast %d." % [Home.PRICE, int(Game.inv["gold"])], Color("ffb080"))
+			return
+		Game.inv["gold"] -= Home.PRICE
+		Game.flags["home_owned"] = true
+		Chronik.count("home")
+		Game.play_sfx("victory", 0.0)
+		Game.toast.emit("Das Haus gehört jetzt dir!", Color("ffe080"))
+	Game.flags["return_x"] = t.x
+	Game.flags["return_y"] = t.y + 1
+	Game.play_sfx("door")
+	load_map(Home.NAME, "stairs")
+	if not Game.flags.get("home_seen", false):
+		Game.flags["home_seen"] = true
+		hud.show_dialog("Dein Haus", ["Willkommen daheim! Das Bett speichert und heilt dich.",
+			"Die Truhen oben bewahren Gegenstände sicher auf. Links stehen Sockel für Trophäen besiegter Bosse: Jede Trophäe gibt dir +2 Leben.",
+			"Unten liegt dein Kräutergarten: Pflanze Kräuter oder Pilze und ernte nach einer Viertelstunde das Mehrfache."])
+
+
+func _trophy_interact(t: Vector2i) -> void:
+	var i := Home.TROPHY_TILES.find(t)
+	if i < 0:
+		return
+	var tr: Array = Home.TROPHIES[i]
+	if Game.flags.get(tr[0], false):
+		Game.toast.emit("%s (+2 Leben). Trophäen: %d/%d" % [tr[1], Home.trophy_count(), Home.TROPHIES.size()], tr[2])
+	else:
+		Game.toast.emit("Ein leerer Sockel. Besiege einen großen Gegner, um ihn zu füllen.", Color(0.8, 0.8, 0.8))
+
+
+func _garden_interact(t: Vector2i) -> void:
+	var i := Home.BED_TILES.find(t)
+	if i < 0:
+		return
+	var key := "garden_%d" % i
+	var g := Home.growth(i)
+	if g < 0.0:
+		for seed in ["kraeuter", "pilze"]:
+			if int(Game.inv.get(seed, 0)) > 0:
+				Game.inv[seed] = int(Game.inv[seed]) - 1
+				Game.flags[key] = {"seed": seed, "t": Time.get_unix_time_from_system()}
+				Game.play_sfx("pickup", 0.0)
+				Game.toast.emit("Du pflanzt %s. Erntereif in etwa %d Minuten." % [Items.item_name(seed), roundi(Home.GROW_SECS / 60.0 * (0.5 if Shrines.is_on("gaia") else 1.0))], Color("a0ffa0"))
+				view.refresh_home()
+				Game.save_game()
+				return
+		Game.toast.emit("Du brauchst Kräuter oder Moorpilze zum Pflanzen.", Color(0.9, 0.8, 0.7))
+		return
+	if g < 1.0:
+		Game.toast.emit("Wächst noch … %d %%" % roundi(g * 100.0), Color("c0f0c0"))
+		return
+	var sd: Array = Home.SEEDS[str(Home.bed(i)["seed"])]
+	var n := randi_range(int(sd[1]), int(sd[2])) * (2 if Shrines.is_on("gaia") else 1)
+	Game.add_item(str(sd[0]), n)
+	Game.flags.erase(key)
+	Chronik.count("harvests")
+	Game.use_skill("kochen")
+	Game.play_sfx("pickup", 0.0)
+	Game.toast.emit("Ernte: %d× %s" % [n, Items.item_name(str(sd[0]))], Color("a0ffa0"))
+	view.refresh_home()
+	Game.save_game()
 
 
 # ------------------------------------------------------------------ seafaring

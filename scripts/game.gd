@@ -392,7 +392,7 @@ func _replace_item(old_id: String, new_id: String, where: String) -> void:
 
 
 func max_hp() -> float:
-	return (40.0 + skills["zaehigkeit"] * 0.6 + gear_stat("hp") + 5.0 * Factions.rank("garde")) * (1.1 if Shrines.is_on("solis") else 1.0)
+	return (40.0 + skills["zaehigkeit"] * 0.6 + gear_stat("hp") + 5.0 * Factions.rank("garde") + Home.hp_bonus()) * (1.1 if Shrines.is_on("solis") else 1.0)
 
 
 func crit_chance() -> float:

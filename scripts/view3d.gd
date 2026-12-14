@@ -745,7 +745,7 @@ func _tile_props(x: int, y: int, groups: Dictionary) -> void:
 				_add(groups, "pillar", Transform3D(Basis(), base))
 			"c":
 				_add(groups, "chest", Transform3D(Basis(), base))
-			"K":
+			"K", "V":
 				_add(groups, "chest_gold", Transform3D(Basis(), base))
 			"O":
 				_add(groups, "chest", Transform3D(Basis(Vector3.RIGHT, 0.0), base + Vector3(0, -0.12, 0)))
@@ -888,6 +888,7 @@ func on_map_loaded() -> void:
 		player_light.omni_range = 7.0
 	_build_statics()
 	refresh_progress()
+	refresh_home()
 	if main.player:
 		cam_target = w3(main.player.position)
 	_update_chunks(true)
@@ -2458,6 +2459,80 @@ func _update_proxy(px: Dictionary, e: Node, delta: float) -> void:
 
 
 var _parked_boat: Node3D
+var _home_root: Node3D
+
+
+## Trophies and garden in your own house (rebuilt when they change).
+func refresh_home() -> void:
+	if _home_root and is_instance_valid(_home_root):
+		_home_root.queue_free()
+	_home_root = null
+	if main.map_name != Home.NAME:
+		return
+	_home_root = Node3D.new()
+	static_root.add_child(_home_root)
+	var stone := _std(Color(0.5, 0.47, 0.44))
+	for i in Home.TROPHY_TILES.size():
+		var tt: Vector2i = Home.TROPHY_TILES[i]
+		var ped := MeshInstance3D.new()
+		var pm := CylinderMesh.new()
+		pm.top_radius = 0.3
+		pm.bottom_radius = 0.38
+		pm.height = 0.7
+		pm.radial_segments = 8
+		ped.mesh = pm
+		ped.material_override = stone
+		ped.position = Vector3(tt.x + 0.5, 0.35, tt.y + 0.5)
+		_home_root.add_child(ped)
+		var tr: Array = Home.TROPHIES[i]
+		if not Game.flags.get(tr[0], false):
+			continue
+		var col: Color = tr[2]
+		var item: Node3D
+		var gem := MeshInstance3D.new()
+		if i % 2 == 0:
+			var sph := SphereMesh.new()
+			sph.radius = 0.2
+			sph.height = 0.4
+			gem.mesh = sph
+		else:
+			var pr := PrismMesh.new()
+			pr.size = Vector3(0.3, 0.45, 0.3)
+			gem.mesh = pr
+		gem.material_override = _std(col, 2.5)
+		item = gem
+		item.position = Vector3(tt.x + 0.5, 0.95, tt.y + 0.5)
+		_home_root.add_child(item)
+		var l := OmniLight3D.new()
+		l.light_color = col
+		l.light_energy = 0.9
+		l.omni_range = 2.2
+		l.position = Vector3(tt.x + 0.5, 1.4, tt.y + 0.5)
+		_home_root.add_child(l)
+	var soil := _std(Color(0.26, 0.17, 0.1))
+	for i in Home.BED_TILES.size():
+		var bt: Vector2i = Home.BED_TILES[i]
+		var bed := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.9, 0.22, 0.9)
+		bed.mesh = bm
+		bed.material_override = soil
+		bed.position = Vector3(bt.x + 0.5, 0.11, bt.y + 0.5)
+		_home_root.add_child(bed)
+		var g: float = Home.growth(i)
+		if g < 0.0:
+			continue
+		var herb: bool = str(Home.bed(i)["seed"]) == "kraeuter"
+		for k in 3:
+			var pl := MeshInstance3D.new()
+			var sm := SphereMesh.new()
+			var r := 0.06 + 0.12 * g
+			sm.radius = r
+			sm.height = r * (2.4 if herb else 1.2)
+			pl.mesh = sm
+			pl.material_override = _std(Color(0.3, 0.75, 0.3) if herb else Color(0.75, 0.35, 0.3), 0.6 if g >= 1.0 else 0.0)
+			pl.position = Vector3(bt.x + 0.25 + k * 0.25, 0.22 + r * 0.8, bt.y + 0.5 + (0.15 if k == 1 else -0.1))
+			_home_root.add_child(pl)
 
 
 ## Nhyra, the sea mother: a huge serpent whose coils break the surface.

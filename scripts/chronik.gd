@@ -37,6 +37,8 @@ const ACH := [
 	["segen6", "Liebling der Götter", "Erhalte alle sechs Göttersegen.", "blessings", 6, "Götterliebling", 4000],
 	["seefahrer", "Seebär", "Stich 10-mal mit deinem Boot in See.", "voyages", 10, "Seebär", 600],
 	["tiefe", "Herr der Tiefe", "Besiege Nhyra, die Tiefenmutter.", "seaboss", 1, "Bezwinger der Tiefe", 3000],
+	["heim", "Sesshaft", "Kaufe dein eigenes Haus in Hollerbrunn.", "home", 1, "Hausherr", 500],
+	["gaertner", "Grüner Daumen", "Ernte 10-mal in deinem Kräutergarten.", "harvests", 10, "Gärtner", 800],
 	["abgrund", "Bezwinger des Abgrunds", "Besiege Xal'Vereth in Kapitel VII.", "abyss", 1, "Abgrundbezwinger", 5000],
 	["bestie", "Gelehrter der Bestien", "Trage 16 Monsterarten ins Bestiarium ein.", "@bestiary", 16, "Gelehrter der Bestien", 1200],
 ]

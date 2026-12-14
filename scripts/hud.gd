@@ -608,6 +608,10 @@ func _build_menu() -> void:
 		tab_list.append(["shop", "Handel"])
 	if menu_at_stone:
 		tab_list.append(["travel", "Reisen"])
+	if menu_tab == "stash" or (main.map_name == Home.NAME and Home.owned()):
+		tab_list.append(["stash", "Truhe"])
+	if menu_tab == "tavern" or not main.pvp_invite_in.is_empty() or not main.pvp.is_empty():
+		tab_list.append(["tavern", "Taverne"])
 	if tab_list.size() <= 7:
 		var ttl := Ui.label("VALDRITH", 11, Ui.GOLD, true)
 		ttl.custom_minimum_size = Vector2(62, 0)
@@ -659,6 +663,10 @@ func _build_menu() -> void:
 			_tab_options(body)
 		"travel":
 			_tab_travel(body)
+		"stash":
+			_tab_stash(body)
+		"tavern":
+			_tab_tavern(body)
 	if menu_msg != "":
 		var ml := Ui.label(menu_msg, 9, Color("b8f0a0"))
 		ml.autowrap_mode = TextServer.AUTOWRAP_WORD
@@ -1540,6 +1548,293 @@ func _tab_gear(body: Control) -> void:
 			if int(Game.inv.get(id2, 0)) <= 0:
 				menu_sel = ""
 			_build_menu()))
+
+
+## Tavern game state against an NPC.
+var tav := {"game": "", "stake": 10, "opp": ""}
+
+
+func _die_text(d: Array) -> String:
+	var out := ""
+	for v in d:
+		out += "[%d] " % int(v)
+	return out.strip_edges()
+
+
+func _card_btn(c: Array, cb: Callable, enabled := true) -> Button:
+	var b := _button("%s\n%d" % [Tavern.SUIT_NAMES[c[0]], int(c[1])], cb)
+	b.add_theme_color_override("font_color", Tavern.SUIT_COLS[c[0]])
+	b.add_theme_color_override("font_disabled_color", Color(Tavern.SUIT_COLS[c[0]], 0.4))
+	b.add_theme_font_size_override("font_size", 9)
+	b.custom_minimum_size = Vector2(30, 30)
+	b.disabled = not enabled
+	return b
+
+
+func _tav_settle(res: int) -> void:
+	var st: int = tav["stake"]
+	if res > 0:
+		Game.inv["gold"] += st
+		Chronik.count("tavern_wins")
+		Game.play_sfx("victory", 0.0)
+		tav["msg"] = "Du gewinnst %d Gold!" % st
+	elif res < 0:
+		Game.inv["gold"] = maxi(0, int(Game.inv["gold"]) - st)
+		Game.play_sfx("hurt", 0.0)
+		tav["msg"] = "%s gewinnt. Du verlierst %d Gold." % [tav["opp"], st]
+	else:
+		tav["msg"] = "Unentschieden. Jeder behält seinen Einsatz."
+	tav["phase"] = "done"
+
+
+func _tab_tavern(body: Control) -> void:
+	var left := _column(body, "Spieltisch", true, 95)
+	if tav["opp"] == "":
+		tav["opp"] = Tavern.OPPONENTS[randi() % Tavern.OPPONENTS.size()]
+	left.add_child(Ui.label("Gegenüber: " + str(tav["opp"]), 9, Ui.GOLD))
+	left.add_child(Ui.label("Einsatz:", 8, Ui.TEXT_DIM))
+	var srow := HBoxContainer.new()
+	for st in Tavern.STAKES:
+		var sv: int = st
+		var sb := _button(str(sv), func():
+			tav["stake"] = sv
+			_build_menu())
+		sb.add_theme_font_size_override("font_size", 8)
+		sb.disabled = int(Game.inv["gold"]) < sv or (tav.get("phase", "") not in ["", "done"])
+		if tav["stake"] == sv:
+			sb.add_theme_color_override("font_color", Ui.GOLD)
+		srow.add_child(sb)
+	left.add_child(srow)
+	var can: bool = int(Game.inv["gold"]) >= int(tav["stake"]) and tav.get("phase", "") in ["", "done"]
+	var bd := _button("Knochenwürfel", func():
+		tav["game"] = "dice"
+		tav.erase("msg")
+		tav["pd"] = Tavern.roll()
+		tav["nd"] = Tavern.roll()
+		tav["hold"] = [false, false, false, false, false]
+		tav["phase"] = "reroll"
+		tav["msg"] = "Wähle Würfel zum Behalten, dann einmal nachwürfeln."
+		_build_menu())
+	bd.disabled = not can
+	left.add_child(bd)
+	var bc := _button("Runenkarten", func():
+		var rng := RandomNumberGenerator.new()
+		rng.randomize()
+		var dk := Tavern.deck(rng)
+		tav["game"] = "cards"
+		tav.erase("msg")
+		tav["ph"] = dk.slice(0, 5)
+		tav["nh"] = dk.slice(5, 10)
+		tav["round"] = 0
+		tav["score"] = [0, 0]
+		tav["table"] = []
+		tav["phase"] = "cards"
+		tav["log"] = []
+		_npc_lead()
+		_build_menu())
+	bc.disabled = not can
+	left.add_child(bc)
+	var rl := Ui.label("Knochenwürfel: 5 Würfel, einmal nachwürfeln. Fünfling > Vierling > Full House > Straße > Drilling > zwei Paare > Paar.\nRunenkarten: 3 Stiche. Solis schlägt Umbra, Umbra schlägt Gaia, Gaia schlägt Ferrum, Ferrum schlägt Solis. Sonst zählt der höhere Wert.", 7, Ui.TEXT_DIM)
+	rl.autowrap_mode = TextServer.AUTOWRAP_WORD
+	left.add_child(rl)
+	var mid := _column(body, "Knochenwürfel" if tav["game"] == "dice" else ("Runenkarten" if tav["game"] == "cards" else "Spiel"), true, 140)
+	match str(tav["game"]):
+		"dice":
+			mid.add_child(Ui.label("%s: %s  (%s)" % [tav["opp"], _die_text(tav["nd"]), Tavern.rank_name(tav["nd"])], 9, Ui.TEXT))
+			var drow := HBoxContainer.new()
+			for i in 5:
+				var di: int = i
+				var held: bool = tav["hold"][i]
+				var db := _button(str(int(tav["pd"][i])), func():
+					tav["hold"][di] = not tav["hold"][di]
+					_build_menu())
+				db.custom_minimum_size = Vector2(26, 26)
+				db.disabled = tav["phase"] != "reroll"
+				if held:
+					db.add_theme_color_override("font_color", Ui.GOLD)
+					db.add_theme_stylebox_override("normal", Ui.box(Color(0.26, 0.21, 0.13, 1.0), Ui.GOLD, 1, 3, 3))
+				drow.add_child(db)
+			mid.add_child(drow)
+			mid.add_child(Ui.label("Du: " + Tavern.rank_name(tav["pd"]), 9, Ui.GOLD))
+			if tav["phase"] == "reroll":
+				mid.add_child(_button("Nachwürfeln", func():
+					for i in 5:
+						if not tav["hold"][i]:
+							tav["pd"][i] = randi_range(1, 6)
+					var keep := Tavern.npc_keep(tav["nd"])
+					for i in 5:
+						if not keep[i]:
+							tav["nd"][i] = randi_range(1, 6)
+					_tav_settle(Tavern.compare(Tavern.score(tav["pd"]), Tavern.score(tav["nd"])))
+					_build_menu()))
+				mid.add_child(_button("Stehen lassen", func():
+					var keep2 := Tavern.npc_keep(tav["nd"])
+					for i in 5:
+						if not keep2[i]:
+							tav["nd"][i] = randi_range(1, 6)
+					_tav_settle(Tavern.compare(Tavern.score(tav["pd"]), Tavern.score(tav["nd"])))
+					_build_menu()))
+		"cards":
+			mid.add_child(Ui.label("Stiche: Du %d · %s %d · Runde %d/3" % [tav["score"][0], tav["opp"], tav["score"][1], mini(3, int(tav["round"]) + 1)], 9, Ui.GOLD))
+			var tb: Array = tav["table"]
+			if tav.has("npc_card"):
+				mid.add_child(Ui.label("%s spielt: %s" % [tav["opp"], Tavern.card_name(tav["npc_card"])], 9, Tavern.SUIT_COLS[tav["npc_card"][0]]))
+			elif tav["phase"] == "cards":
+				mid.add_child(Ui.label("Du spielst aus.", 9, Ui.TEXT))
+			var hrow := HBoxContainer.new()
+			for i in tav["ph"].size():
+				var ci: int = i
+				hrow.add_child(_card_btn(tav["ph"][i], func():
+					_play_card(ci)
+					_build_menu(), tav["phase"] == "cards"))
+			mid.add_child(hrow)
+			for ln in tav["log"]:
+				mid.add_child(Ui.label(str(ln), 8, Ui.TEXT_DIM))
+	if tav.has("msg"):
+		var ml := Ui.label(str(tav["msg"]), 9, Color("b8f0a0"))
+		ml.autowrap_mode = TextServer.AUTOWRAP_WORD
+		mid.add_child(ml)
+	_tavern_pvp(body)
+
+
+func _npc_lead() -> void:
+	tav.erase("npc_card")
+	if int(tav["round"]) % 2 == 0:
+		var i: int = randi() % tav["nh"].size()
+		tav["npc_card"] = tav["nh"][i]
+		tav["nh"].remove_at(i)
+
+
+func _play_card(i: int) -> void:
+	var pc: Array = tav["ph"][i]
+	tav["ph"].remove_at(i)
+	var nc: Array
+	if tav.has("npc_card"):
+		nc = tav["npc_card"]
+	else:
+		var j := Tavern.npc_card(tav["nh"], pc)
+		nc = tav["nh"][j]
+		tav["nh"].remove_at(j)
+	var r := Tavern.card_vs(pc, nc)
+	if r > 0:
+		tav["score"][0] += 1
+	elif r < 0:
+		tav["score"][1] += 1
+	tav["log"].append("%s gegen %s: %s" % [Tavern.card_name(pc), Tavern.card_name(nc), "Stich für dich" if r > 0 else ("Stich für " + str(tav["opp"]) if r < 0 else "Gleichstand")])
+	tav["round"] = int(tav["round"]) + 1
+	if int(tav["round"]) >= 3:
+		tav.erase("npc_card")
+		_tav_settle(signi(int(tav["score"][0]) - int(tav["score"][1])))
+	else:
+		_npc_lead()
+
+
+func _tavern_pvp(body: Control) -> void:
+	var col := _column(body, "Gegen Mitspieler", true, 90)
+	if not Net.active or Net.peers.is_empty():
+		var nl := Ui.label("Im Koop kannst du deine Mitspieler hier zu Knochenwürfeln oder Runenkarten herausfordern.", 7, Ui.TEXT_DIM)
+		nl.autowrap_mode = TextServer.AUTOWRAP_WORD
+		col.add_child(nl)
+		return
+	var inv: Dictionary = main.pvp_invite_in
+	if not inv.is_empty():
+		col.add_child(Ui.label("%s fordert dich heraus: %s um %d Gold" % [Net.peer_name(int(inv["peer"])), "Knochenwürfel" if inv["g"] == "dice" else "Runenkarten", int(inv["stake"])], 8, Ui.GOLD))
+		col.add_child(_button("Annehmen", func():
+			main.pvp_answer(true)
+			_build_menu()))
+		col.add_child(_button("Ablehnen", func():
+			main.pvp_answer(false)
+			_build_menu()))
+		return
+	var pv: Dictionary = main.pvp
+	if pv.is_empty() or pv["state"] == "done":
+		if not pv.is_empty():
+			var r: int = pv["result"]
+			col.add_child(Ui.label(("Gewonnen! +%d Gold" if r > 0 else ("Verloren. −%d Gold" if r < 0 else "Unentschieden.")) % int(pv["stake"]) if r != 0 else "Unentschieden.", 9, Ui.GOLD))
+			if pv["g"] == "dice":
+				col.add_child(Ui.label("Du: %s (%s)" % [_die_text(pv["mine"][0]), Tavern.rank_name(pv["mine"][0])], 8, Ui.TEXT))
+				col.add_child(Ui.label("Gegner: %s (%s)" % [_die_text(pv["theirs"][0]), Tavern.rank_name(pv["theirs"][0])], 8, Ui.TEXT))
+		for pid in Net.peers:
+			var p: int = pid
+			col.add_child(Ui.label(Net.peer_name(p), 8, Ui.TEXT))
+			var row := HBoxContainer.new()
+			var b1 := _button("Würfeln", func():
+				main.pvp_invite(p, "dice", int(tav["stake"]))
+				_build_menu())
+			b1.add_theme_font_size_override("font_size", 8)
+			row.add_child(b1)
+			var b2 := _button("Karten", func():
+				main.pvp_invite(p, "cards", int(tav["stake"]))
+				_build_menu())
+			b2.add_theme_font_size_override("font_size", 8)
+			row.add_child(b2)
+			col.add_child(row)
+		col.add_child(Ui.label("Einsatz: %d Gold (links wählen)" % int(tav["stake"]), 7, Ui.TEXT_DIM))
+		return
+	if pv["state"] == "wait":
+		col.add_child(Ui.label("Warte auf %s …" % Net.peer_name(int(pv["peer"])), 8, Ui.TEXT_DIM))
+		return
+	if pv["g"] == "dice":
+		col.add_child(Ui.label("Würfel rollen …", 8, Ui.TEXT_DIM))
+		return
+	col.add_child(Ui.label("Runenkarten um %d Gold · Stich %d/3" % [int(pv["stake"]), mini(3, pv["mine"].size() + 1)], 8, Ui.GOLD))
+	for r2 in 3:
+		if pv["mine"].has(r2) and pv["theirs"].has(r2):
+			var cr := Tavern.card_vs(pv["mine"][r2], pv["theirs"][r2])
+			col.add_child(Ui.label("%s gegen %s: %s" % [Tavern.card_name(pv["mine"][r2]), Tavern.card_name(pv["theirs"][r2]), "dein Stich" if cr > 0 else ("verloren" if cr < 0 else "gleich")], 7, Ui.TEXT_DIM))
+	var hand: Array = main.pvp_hand()
+	var used: Array = pv["mine"].values()
+	var waiting: bool = pv["mine"].size() > pv["theirs"].size()
+	var hrow := HBoxContainer.new()
+	for i in hand.size():
+		var ci: int = i
+		hrow.add_child(_card_btn(hand[i], func():
+			main.pvp_play_card(ci)
+			_build_menu(), not used.has(hand[i]) and not waiting))
+	col.add_child(hrow)
+	if waiting:
+		col.add_child(Ui.label("Warte auf die Karte deines Gegners …", 7, Ui.TEXT_DIM))
+
+
+func _tab_stash(body: Control) -> void:
+	if main.map_name != Home.NAME:
+		body.add_child(Ui.label("Die Truhe steht in deinem Haus in Hollerbrunn.", 9, Ui.TEXT_DIM))
+		return
+	var left := _column(body, "Rucksack")
+	var shown := 0
+	var keys: Array = Game.inv.keys()
+	keys.sort()
+	for k in keys:
+		var ks := str(k)
+		if Home.KEEP_OUT.has(ks) or int(Game.inv[k]) <= 0:
+			continue
+		var row := _item_row(ks, int(Game.inv[k]))
+		var b := _button("Einlagern", func():
+			Home.store(ks, int(Game.inv.get(ks, 0)))
+			Game.play_sfx("select", 0.0)
+			_build_menu())
+		b.add_theme_font_size_override("font_size", 8)
+		row.add_child(b)
+		left.add_child(row)
+		shown += 1
+	if shown == 0:
+		left.add_child(Ui.label("Nichts zum Einlagern.", 8, Ui.TEXT_DIM))
+	var right := _column(body, "Truhe")
+	var st := Home.stash()
+	var sk: Array = st.keys()
+	sk.sort()
+	for k in sk:
+		var ks2 := str(k)
+		var row2 := _item_row(ks2, int(st[k]))
+		var b2 := _button("Nehmen", func():
+			Home.take(ks2, int(Home.stash().get(ks2, 0)))
+			Game.play_sfx("select", 0.0)
+			_build_menu())
+		b2.add_theme_font_size_override("font_size", 8)
+		row2.add_child(b2)
+		right.add_child(row2)
+	if sk.is_empty():
+		right.add_child(Ui.label("Die Truhe ist leer. Hier ist alles sicher aufbewahrt.", 8, Ui.TEXT_DIM))
 
 
 func _item_row(id: String, n := 0) -> HBoxContainer:

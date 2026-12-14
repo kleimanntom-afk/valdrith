@@ -427,6 +427,22 @@ func r_left(id: int) -> void:
 	_on_peer_disconnected(id)
 
 
+# ------------------------------------------------------------------ tavern games between players
+func send_game(pid: int, msg: Dictionary) -> void:
+	if not active or multiplayer.multiplayer_peer == null:
+		return
+	rpc_id(pid, "rx_game", msg)
+
+
+@rpc("any_peer", "reliable")
+func rx_game(msg: Dictionary) -> void:
+	main.on_game_msg(multiplayer.get_remote_sender_id(), msg)
+
+
+func peer_name(pid: int) -> String:
+	return str(peers[pid]["name"]) if peers.has(pid) else "Mitspieler"
+
+
 # ------------------------------------------------------------------ endless rift leaderboard
 func share_board() -> void:
 	if not active or multiplayer.multiplayer_peer == null:

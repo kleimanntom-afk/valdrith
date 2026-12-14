@@ -68,5 +68,20 @@ func go() -> void:
 	main.load_map("world", "return")
 	await wait(3.0)
 	print("HOST board ", main.board())
+	# tavern duel: the client challenges us to Runenkarten
+	Game.inv["gold"] = 500
+	var g2 := 0
+	while g2 < 200:
+		g2 += 1
+		if not main.pvp_invite_in.is_empty():
+			main.pvp_answer(true)
+		if not main.pvp.is_empty() and main.pvp["state"] == "play" and main.pvp["g"] == "cards":
+			for i in 5:
+				main.pvp_play_card(i)
+		if not main.pvp.is_empty() and main.pvp["state"] == "done":
+			break
+		await wait(0.1)
+	print("HOST pvp ", main.pvp.get("state", "-"), " result ", main.pvp.get("result", "-"), " gold ", Game.inv["gold"])
+	await wait(1.5)
 	print("HOST DONE")
 	get_tree().quit()

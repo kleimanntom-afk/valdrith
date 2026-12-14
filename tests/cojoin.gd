@@ -77,6 +77,18 @@ func go() -> void:
 		await wait(0.1)
 	await wait(1.5)
 	print("CLIENT board ", main.board())
+	Game.inv["gold"] = 500
+	main.pvp_invite(1, "cards", 50)
+	var g3 := 0
+	while g3 < 200:
+		g3 += 1
+		if not main.pvp.is_empty() and main.pvp["state"] == "play":
+			for i in 5:
+				main.pvp_play_card(i)
+		if not main.pvp.is_empty() and main.pvp["state"] == "done":
+			break
+		await wait(0.1)
+	print("CLIENT pvp ", main.pvp.get("state", "-"), " result ", main.pvp.get("result", "-"), " mine ", main.pvp.get("mine", {}), " gold ", Game.inv["gold"])
 	await wait(1.0)
 	print("CLIENT DONE")
 	get_tree().quit()
