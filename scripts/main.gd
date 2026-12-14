@@ -3405,6 +3405,8 @@ func _pvp_check() -> void:
 		return
 	pvp["state"] = "done"
 	pvp["result"] = res
+	pvp["roll_t"] = TavernView.now()
+	Game.play_sfx("dice" if pvp["g"] == "dice" else "card", 0.05)
 	var st: int = pvp["stake"]
 	if res > 0:
 		Game.inv["gold"] += st

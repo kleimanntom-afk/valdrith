@@ -1821,8 +1821,9 @@ func _make_proxy(e: Node) -> Dictionary:
 	if e is Npc and not e.quest.is_empty():
 		var bodies := ["res://assets/chars/Barbarian.glb", "res://assets/chars/Rogue.glb", "res://assets/chars/Rogue_Hooded.glb", "res://assets/chars/Mage.glb", "res://assets/chars/Knight.glb"]
 		var wq: Dictionary = e.quest
-		var pxw := _humanoid(bodies[int(wq["body"]) % bodies.size()], 0.55, wq["tint"])
+		var pxw := _humanoid(bodies[int(wq["body"]) % bodies.size()], 0.55)
 		_hide_npc_weapons(pxw["model"], "wanderer")
+		_npc_style(pxw, hash(str(e.display_name)) ^ int(e.seed_i) ^ hash(str(e.npc_id)))
 		return pxw
 	if e is Npc:
 		var id: String = e.npc_id
@@ -1840,8 +1841,11 @@ func _make_proxy(e: Node) -> Dictionary:
 			"reinhold": ["res://assets/chars/Knight.glb", Color(0.9, 0.9, 1.0)],
 		}
 		var d: Array = defs.get(id, defs["elder"])
-		var px2 := _humanoid(d[0], 0.55, d[1])
+		var unique := ["elder", "markt", "arena", "hild", "omarin", "elva", "reinhold"]
+		var px2 := _humanoid(d[0], 0.55, d[1] if unique.has(id) else Color.WHITE)
 		_hide_npc_weapons(px2["model"], id)
+		if not unique.has(id):
+			_npc_style(px2, hash(id) ^ (int(e.position.x / 16.0) * 7919) ^ (int(e.position.y / 16.0) * 104729), id == "smith")
 		return px2
 	if e is Boss or e is Witch:
 		var v: String = e.variant
@@ -2849,3 +2853,145 @@ func to_screen(p: Vector2, lift := 0.0) -> Vector2:
 
 func on_screen(p: Vector2) -> bool:
 	return not cam.is_position_behind(w3(p))
+
+
+# ------------------------------------------------------------------ individual NPC looks
+const NPC_CLOTH := [Color("a8483a"), Color("4a6fa8"), Color("5f9447"), Color("9a7038"), Color("7a4a9a"), Color("3a8a88"),
+	Color("b09a48"), Color("80808a"), Color("b46a80"), Color("4a4a5a"), Color("c88a48"), Color("4a8a6a"),
+	Color("8a3050"), Color("6a8ab0"), Color("a0a070"), Color("604030")]
+const NPC_SKIN := [Color(1, 1, 1), Color(1.06, 0.94, 0.86), Color(0.86, 0.72, 0.62), Color(0.68, 0.53, 0.44), Color(1.08, 1.02, 0.97), Color(0.95, 0.82, 0.7)]
+const NPC_HATS := {"Barbarian_Hat": "res://assets/chars/Barbarian.glb", "Mage_Hat": "res://assets/chars/Mage.glb", "Knight_Helmet": "res://assets/chars/Knight.glb"}
+const NPC_CAPES := {"Barbarian_Cape": "res://assets/chars/Barbarian.glb", "Mage_Cape": "res://assets/chars/Mage.glb", "Knight_Cape": "res://assets/chars/Knight.glb", "Rogue_Cape": "res://assets/chars/Rogue.glb"}
+var _gray_tex := {}
+var _part_cache := {}
+
+
+## Desaturated copy of a character texture so clothes can take any colour.
+func _gray_of(tex: Texture2D) -> Texture2D:
+	var key := str(tex.resource_path) if tex.resource_path != "" else str(tex.get_rid())
+	if _gray_tex.has(key):
+		return _gray_tex[key]
+	var img := tex.get_image()
+	if img == null:
+		return tex
+	img = img.duplicate()
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	for y in img.get_height():
+		for x in img.get_width():
+			var c := img.get_pixel(x, y)
+			var l := c.r * 0.3 + c.g * 0.59 + c.b * 0.11
+			l = clampf(0.3 + l * 0.95, 0.0, 1.0)
+			img.set_pixel(x, y, Color(lerpf(l, c.r, 0.15), lerpf(l, c.g, 0.15), lerpf(l, c.b, 0.15), c.a))
+	var it := ImageTexture.create_from_image(img)
+	_gray_tex[key] = it
+	return it
+
+
+func _part_mesh(path: String, nm: String) -> Array:
+	var key := path + "|" + nm
+	if not _part_cache.has(key):
+		var src := _inst(path)
+		var found: Array = []
+		for mi in src.find_children(nm, "MeshInstance3D", true, false):
+			found = [mi.mesh, (mi as MeshInstance3D).transform]
+			break
+		src.free()
+		_part_cache[key] = found
+	return _part_cache[key]
+
+
+func _recolor(m: MeshInstance3D, col: Color) -> void:
+	if m.mesh == null:
+		return
+	var mat := m.material_override if m.material_override else m.mesh.surface_get_material(0)
+	if not (mat is BaseMaterial3D):
+		return
+	var md: BaseMaterial3D = mat.duplicate()
+	if md.albedo_texture:
+		md.albedo_texture = _gray_of(md.albedo_texture)
+	md.albedo_color = col
+	m.material_override = md
+
+
+## Gives an NPC its own clothes colours, skin tone, hat, cape and build (stable per seed).
+func _npc_style(px: Dictionary, seed_v: int, allow_helmet := false) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_v
+	var model: Node3D = px["model"]
+	var c1: Color = NPC_CLOTH[rng.randi() % NPC_CLOTH.size()]
+	var c2: Color = NPC_CLOTH[rng.randi() % NPC_CLOTH.size()]
+	var c3: Color = NPC_CLOTH[rng.randi() % NPC_CLOTH.size()]
+	c2 = c2.darkened(0.25)
+	var skin: Color = NPC_SKIN[rng.randi() % NPC_SKIN.size()]
+	var head_node: Node3D = null
+	var chest_node: Node3D = null
+	for n in model.find_children("*", "BoneAttachment3D", true, false):
+		if str(n.name) == "head":
+			head_node = n
+		elif str(n.name) == "chest":
+			chest_node = n
+	var hat_roll := rng.randf()
+	var cape_roll := rng.randf()
+	var hat_pick: String = ["Barbarian_Hat", "Mage_Hat", "Knight_Helmet" if allow_helmet else "Barbarian_Hat"][rng.randi() % 3]
+	var cape_pick: String = NPC_CAPES.keys()[rng.randi() % NPC_CAPES.size()]
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		var m: MeshInstance3D = mi
+		var nm := str(m.name)
+		if nm.contains("Head"):
+			if skin != Color(1, 1, 1):
+				var mat := m.material_override if m.material_override else (m.mesh.surface_get_material(0) if m.mesh else null)
+				if mat is BaseMaterial3D:
+					var md: BaseMaterial3D = mat.duplicate()
+					md.albedo_color = md.albedo_color * skin
+					m.material_override = md
+		elif nm.ends_with("_Body"):
+			_recolor(m, c1 * 1.25)
+		elif nm.contains("Arm"):
+			_recolor(m, c1.lightened(0.15) * 1.2)
+		elif nm.contains("Leg"):
+			_recolor(m, c2 * 1.3)
+		elif nm.ends_with("_Hat") or nm.ends_with("_Helmet"):
+			if hat_roll < 0.4:
+				m.visible = false
+			else:
+				_recolor(m, c3 * 1.3)
+		elif nm.ends_with("_Cape"):
+			if cape_roll < 0.35:
+				m.visible = false
+			else:
+				_recolor(m, c3 * 1.2)
+	# borrowed hat for bare heads (Rogue models have none of their own)
+	var has_hat := false
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		var nm2 := str(mi.name)
+		if (nm2.ends_with("_Hat") or nm2.ends_with("_Helmet")) and mi.visible:
+			has_hat = true
+	var hooded := false
+	for mi in model.find_children("*Hooded*", "MeshInstance3D", true, false):
+		hooded = true
+	if not has_hat and not hooded and head_node and hat_roll > 0.7:
+		var pm := _part_mesh(NPC_HATS[hat_pick], hat_pick)
+		if not pm.is_empty():
+			var h := MeshInstance3D.new()
+			h.mesh = pm[0]
+			h.transform = pm[1]
+			head_node.add_child(h)
+			_recolor(h, c3 * 1.3)
+	var has_cape := false
+	for mi in model.find_children("*_Cape", "MeshInstance3D", true, false):
+		if mi.visible:
+			has_cape = true
+	if not has_cape and chest_node and cape_roll > 0.75:
+		var pc := _part_mesh(NPC_CAPES[cape_pick], cape_pick)
+		if not pc.is_empty():
+			var cp := MeshInstance3D.new()
+			cp.mesh = pc[0]
+			cp.transform = pc[1]
+			chest_node.add_child(cp)
+			_recolor(cp, c3 * 1.2)
+	# build: height and width
+	var s := rng.randf_range(0.9, 1.1)
+	var wdt := rng.randf_range(0.9, 1.12)
+	model.scale = Vector3(model.scale.x * s * wdt, model.scale.y * s, model.scale.z * s * wdt)

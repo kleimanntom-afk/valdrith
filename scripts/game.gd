@@ -378,7 +378,7 @@ func _ready() -> void:
 	reset_state()
 	load_game()
 	for n in ["swing", "hit", "arrow", "fireball", "explode", "pickup", "hurt", "skill", "door",
-			"chest", "roar", "enemy_die", "craft", "select", "victory"]:
+			"chest", "roar", "enemy_die", "craft", "select", "victory", "dice", "card"]:
 		_sfx[n] = load("res://audio/%s.wav" % n)
 	for i in 8:
 		var p := AudioStreamPlayer.new()

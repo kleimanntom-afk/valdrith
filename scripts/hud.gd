@@ -979,17 +979,25 @@ func _tab_char(body: Control) -> void:
 var _preview_yaw := 0.4
 
 
-func _preview_view() -> Control:
-	var svc := SubViewportContainer.new()
-	svc.stretch = true
-	svc.custom_minimum_size = Vector2(80, 108)
+func _preview_view(sz := Vector2(66, 86)) -> Control:
+	# Render at the real screen resolution (the UI itself is 480x270 and scaled up),
+	# then show the texture shrunk into the small box -> sharp instead of pixelated.
+	var svc := TextureRect.new()
+	svc.custom_minimum_size = sz
+	svc.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	svc.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	svc.mouse_filter = Control.MOUSE_FILTER_STOP
 	svc.process_mode = Node.PROCESS_MODE_ALWAYS
+	var k := clampf(float(DisplayServer.window_get_size().y) / 270.0, 2.0, 5.0)
 	var sv := SubViewport.new()
+	sv.size = Vector2i(roundi(sz.x * k), roundi(sz.y * k))
 	sv.own_world_3d = true
 	sv.transparent_bg = true
-	sv.msaa_3d = Viewport.MSAA_2X
+	sv.msaa_3d = Viewport.MSAA_4X
+	sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	sv.process_mode = Node.PROCESS_MODE_ALWAYS
 	svc.add_child(sv)
+	svc.texture = sv.get_texture()
 	var root3 := Node3D.new()
 	sv.add_child(root3)
 	var px: Dictionary = main.view.make_preview()
@@ -999,10 +1007,23 @@ func _preview_view() -> Control:
 	if px["ap"]:
 		(px["ap"] as Node).process_mode = Node.PROCESS_MODE_ALWAYS
 	var cam := Camera3D.new()
-	cam.fov = 30.0
+	cam.fov = 27.0
 	cam.position = Vector3(0, 1.3, 5.6)
 	root3.add_child(cam)
 	cam.rotation.x = -atan2(1.3 - 1.0, 5.6)
+	var floor_m := MeshInstance3D.new()
+	var disc := CylinderMesh.new()
+	disc.top_radius = 0.75
+	disc.bottom_radius = 0.8
+	disc.height = 0.04
+	floor_m.mesh = disc
+	var fm := StandardMaterial3D.new()
+	fm.albedo_color = Color(0.12, 0.1, 0.08)
+	fm.metallic = 0.3
+	fm.roughness = 0.5
+	floor_m.material_override = fm
+	floor_m.position.y = -0.02
+	root3.add_child(floor_m)
 	var key := DirectionalLight3D.new()
 	key.rotation = Vector3(-0.6, 0.5, 0)
 	key.light_energy = 1.3
@@ -1034,6 +1055,53 @@ func _preview_view() -> Control:
 
 
 var craft_sel := ""
+
+
+## Character values under the 3D figure: offence, defence, magic, extras, set bonuses.
+func _hero_stats() -> Control:
+	var sc := ScrollContainer.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.follow_focus = true
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_theme_constant_override("separation", 0)
+	sc.add_child(v)
+	var reduce := 1.0 - Game.damage_taken(100.0) / 100.0
+	var rows := [
+		["Leben", "%d" % roundi(Game.max_hp()), Color("ff8080")],
+		["Mana", "%d" % roundi(Game.max_mana()), Color("80a8ff")],
+		["Angriff", "%.0f" % Game.sword_damage(), Ui.TEXT],
+		["Bogen", "%.0f" % Game.bow_damage(), Ui.TEXT],
+		["Magie", "%.0f" % Game.spell_damage(), Ui.TEXT],
+		["Kritisch", "%d %%" % roundi(Game.crit_chance() * 100.0), Ui.TEXT],
+		["Rüstung", "%d" % roundi(Game.defense()), Ui.TEXT],
+		["Schaden −", "%d %%" % roundi(reduce * 100.0), Ui.TEXT],
+		["Block", "%d %%" % roundi(Game.block_chance() * 100.0), Ui.TEXT],
+		["Tempo", "%d" % roundi(Game.move_speed()), Ui.TEXT],
+	]
+	for st in [["regen", "Manaregen", "+%.1f/s"], ["leech", "Lebensraub", "%d %%"], ["cdr", "Abklingzeit", "−%d %%"], ["luck", "Beuteglück", "+%d %%"]]:
+		var val := Game.gear_stat(st[0])
+		if val > 0.0:
+			rows.append([st[1], st[2] % (val if st[0] == "regen" else roundf(val * 100.0)), Color("b8f0a0")])
+	for r in rows:
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 2)
+		var a := Ui.label(r[0], 7, Ui.TEXT_DIM)
+		a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(a)
+		h.add_child(Ui.label(r[1], 7, r[2]))
+		v.add_child(h)
+	var sets := Game.set_counts()
+	for s in sets:
+		var S: Dictionary = Items.SETS[s]
+		var n: int = sets[s]
+		var sl := Ui.label("%s (%d/4)" % [S["name"], n], 7, Color("70e0a0"))
+		sl.autowrap_mode = TextServer.AUTOWRAP_WORD
+		v.add_child(sl)
+		v.add_child(Ui.label(("✓ " if n >= 2 else "○ ") + "2: " + str(S["text2"]), 6, Color("b8f0a0") if n >= 2 else Ui.TEXT_DIM))
+		v.add_child(Ui.label(("✓ " if n >= 4 else "○ ") + "4: " + str(S["text4"]), 6, Color("b8f0a0") if n >= 4 else Ui.TEXT_DIM))
+	return sc
 
 
 ## Stat lines of an item, with the difference to what is equipped in that slot.
@@ -1695,11 +1763,9 @@ func _tab_gear(body: Control) -> void:
 			_build_menu())
 		grid_eq.add_child(sl)
 	# live 3D preview of the hero with the current gear
-	var pv := _card(body, "", 84, false)
+	var pv := _card(body, "", 92, false)
 	pv.add_child(_preview_view())
-	pv.add_child(Ui.label("Angriff %.0f" % Game.sword_damage(), 8, Ui.TEXT_DIM))
-	pv.add_child(Ui.label("Rüstung %d" % roundi(Game.defense()), 8, Ui.TEXT_DIM))
-	pv.add_child(Ui.label("Leben %d" % roundi(Game.max_hp()), 8, Ui.TEXT_DIM))
+	pv.add_child(_hero_stats())
 	# bag
 	var bag := _card(body, "Gepäck")
 	var sc := ScrollContainer.new()
@@ -2123,11 +2189,9 @@ func _die_text(d: Array) -> String:
 
 
 func _card_btn(c: Array, cb: Callable, enabled := true) -> Button:
-	var b := _button("%s\n%d" % [Tavern.SUIT_NAMES[c[0]], int(c[1])], cb)
-	b.add_theme_color_override("font_color", Tavern.SUIT_COLS[c[0]])
-	b.add_theme_color_override("font_disabled_color", Color(Tavern.SUIT_COLS[c[0]], 0.4))
-	b.add_theme_font_size_override("font_size", 9)
-	b.custom_minimum_size = Vector2(30, 30)
+	var b := TavernView.Card.new(c, false, 0, false)
+	b.tooltip_text = Tavern.card_name(c) + "\n%s sticht %s" % [Tavern.SUIT_NAMES[c[0]], Tavern.SUIT_NAMES[Tavern.BEATS[c[0]]]]
+	b.pressed.connect(cb)
 	b.disabled = not enabled
 	return b
 
@@ -2173,6 +2237,7 @@ func _tab_tavern(body: Control) -> void:
 		tav["pd"] = Tavern.roll()
 		tav["nd"] = Tavern.roll()
 		tav["hold"] = [false, false, false, false, false]
+		_dice_start()
 		tav["phase"] = "reroll"
 		tav["msg"] = "Wähle Würfel zum Behalten, dann einmal nachwürfeln."
 		_build_menu())
@@ -2191,71 +2256,163 @@ func _tab_tavern(body: Control) -> void:
 		tav["table"] = []
 		tav["phase"] = "cards"
 		tav["log"] = []
+		tav["tricks"] = []
+		Game.play_sfx("card", 0.05)
 		_npc_lead()
 		_build_menu())
 	bc.disabled = not can
 	left.add_child(bc)
-	var rl := Ui.label("Knochenwürfel: 5 Würfel, einmal nachwürfeln. Fünfling > Vierling > Full House > Straße > Drilling > zwei Paare > Paar.\nRunenkarten: 3 Stiche. Solis schlägt Umbra, Umbra schlägt Gaia, Gaia schlägt Ferrum, Ferrum schlägt Solis. Sonst zählt der höhere Wert.", 7, Ui.TEXT_DIM)
+	var rl := Ui.label("Knochenwürfel: einmal nachwürfeln. Fünfling > Vierling > Full House > Straße > Drilling > zwei Paare > Paar.", 7, Ui.TEXT_DIM)
 	rl.autowrap_mode = TextServer.AUTOWRAP_WORD
 	left.add_child(rl)
-	var mid := _column(body, "Knochenwürfel" if tav["game"] == "dice" else ("Runenkarten" if tav["game"] == "cards" else "Spiel"), true, 140)
+	var rl2 := Ui.label("Runenkarten: 3 Stiche. Die Rune mit Vorrang sticht (Pfeil), sonst der höhere Wert.", 7, Ui.TEXT_DIM)
+	rl2.autowrap_mode = TextServer.AUTOWRAP_WORD
+	left.add_child(rl2)
+	left.add_child(TavernView.SuitCircle.new())
+	var mid := _column(body, "Knochenwürfel" if tav["game"] == "dice" else ("Runenkarten" if tav["game"] == "cards" else "Spiel"), true, 150)
+	var t0: int = tav.get("roll_t", 0)
 	match str(tav["game"]):
 		"dice":
-			mid.add_child(Ui.label("%s: %s  (%s)" % [tav["opp"], _die_text(tav["nd"]), Tavern.rank_name(tav["nd"])], 9, Ui.TEXT))
-			var drow := HBoxContainer.new()
-			for i in 5:
-				var di: int = i
-				var held: bool = tav["hold"][i]
-				var db := _button(str(int(tav["pd"][i])), func():
+			var nl := Ui.label("%s · %s" % [tav["opp"], Tavern.rank_name(tav["nd"])], 8, Ui.TEXT_DIM)
+			nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			mid.add_child(nl)
+			mid.add_child(TavernView.dice_row(tav["nd"], true, t0, tav.get("mask_n", [])))
+			TavernView.reveal(nl, t0)
+			var tray := ColorRect.new()
+			tray.color = Color(0.32, 0.2, 0.1, 0.5)
+			tray.custom_minimum_size = Vector2(0, 1)
+			mid.add_child(tray)
+			mid.add_child(TavernView.dice_row(tav["pd"], false, t0, tav.get("mask_p", []), tav["hold"],
+				func(di: int):
 					tav["hold"][di] = not tav["hold"][di]
-					_build_menu())
-				db.custom_minimum_size = Vector2(26, 26)
-				db.disabled = tav["phase"] != "reroll"
-				if held:
-					db.add_theme_color_override("font_color", Ui.GOLD)
-					db.add_theme_stylebox_override("normal", Ui.box(Color(0.26, 0.21, 0.13, 1.0), Ui.GOLD, 1, 3, 3))
-				drow.add_child(db)
-			mid.add_child(drow)
-			mid.add_child(Ui.label("Du: " + Tavern.rank_name(tav["pd"]), 9, Ui.GOLD))
+					Game.play_sfx("select", 0.0)
+					_build_menu()) if tav["phase"] == "reroll" else TavernView.dice_row(tav["pd"], false, t0, tav.get("mask_p", []), tav["hold"]))
+			var pl := Ui.label("Du · " + Tavern.rank_name(tav["pd"]), 9, Ui.GOLD)
+			pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			mid.add_child(pl)
+			TavernView.reveal(pl, t0)
 			if tav["phase"] == "reroll":
-				mid.add_child(_button("Nachwürfeln", func():
-					for i in 5:
-						if not tav["hold"][i]:
-							tav["pd"][i] = randi_range(1, 6)
-					var keep := Tavern.npc_keep(tav["nd"])
-					for i in 5:
-						if not keep[i]:
-							tav["nd"][i] = randi_range(1, 6)
-					_tav_settle(Tavern.compare(Tavern.score(tav["pd"]), Tavern.score(tav["nd"])))
+				var hint := Ui.label("Tippe Würfel an, die du behalten willst.", 7, Ui.TEXT_DIM)
+				hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				mid.add_child(hint)
+				var brow := HBoxContainer.new()
+				brow.alignment = BoxContainer.ALIGNMENT_CENTER
+				brow.add_child(_button("Nachwürfeln", func():
+					_dice_reroll(true)
 					_build_menu()))
-				mid.add_child(_button("Stehen lassen", func():
-					var keep2 := Tavern.npc_keep(tav["nd"])
-					for i in 5:
-						if not keep2[i]:
-							tav["nd"][i] = randi_range(1, 6)
-					_tav_settle(Tavern.compare(Tavern.score(tav["pd"]), Tavern.score(tav["nd"])))
+				brow.add_child(_button("Stehen lassen", func():
+					_dice_reroll(false)
 					_build_menu()))
+				mid.add_child(brow)
 		"cards":
-			mid.add_child(Ui.label("Stiche: Du %d · %s %d · Runde %d/3" % [tav["score"][0], tav["opp"], tav["score"][1], mini(3, int(tav["round"]) + 1)], 9, Ui.GOLD))
-			var tb: Array = tav["table"]
+			mid.add_child(Ui.label("Stiche: Du %d · %s %d · Runde %d/3" % [tav["score"][0], tav["opp"], tav["score"][1], mini(3, int(tav["round"]) + 1)], 8, Ui.GOLD))
+			var tricks: Array = tav.get("tricks", [])
+			var tt: int = tav.get("trick_t", 0)
+			if tav["phase"] == "done" and not tricks.is_empty():
+				if tav.has("msg"):
+					var em := Ui.label(str(tav["msg"]), 10, Color("b8f0a0"))
+					em.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+					em.autowrap_mode = TextServer.AUTOWRAP_WORD
+					mid.add_child(em)
+					TavernView.reveal(em, tt, 350)
+				var last2: Array = tricks[tricks.size() - 1]
+				mid.add_child(TavernView.trick(last2[0], last2[1], "Du", str(tav["opp"]), tt))
+				var hist2 := HBoxContainer.new()
+				hist2.alignment = BoxContainer.ALIGNMENT_CENTER
+				hist2.add_theme_constant_override("separation", 4)
+				for i in tricks.size():
+					hist2.add_child(TavernView.trick(tricks[i][0], tricks[i][1], "Stich %d" % (i + 1), "", 0, true))
+				mid.add_child(hist2)
+				_tavern_pvp(body)
+				return
+			# opponent hand (backs)
+			var orow := HBoxContainer.new()
+			orow.alignment = BoxContainer.ALIGNMENT_CENTER
+			orow.add_theme_constant_override("separation", -10)
+			for i in tav["nh"].size():
+				var bk := TavernView.Card.new([], true, 0, true, 0.55)
+				bk.disabled = true
+				bk.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				orow.add_child(bk)
+			mid.add_child(orow)
+			# table: last trick or the led card
 			if tav.has("npc_card"):
-				mid.add_child(Ui.label("%s spielt: %s" % [tav["opp"], Tavern.card_name(tav["npc_card"])], 9, Tavern.SUIT_COLS[tav["npc_card"][0]]))
+				var lead := VBoxContainer.new()
+				lead.alignment = BoxContainer.ALIGNMENT_CENTER
+				var ll := Ui.label("%s spielt aus:" % tav["opp"], 7, Ui.TEXT_DIM)
+				ll.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				lead.add_child(ll)
+				var lc := TavernView.Card.new(tav["npc_card"], false, tav.get("lead_t", 0), true)
+				lc.disabled = true
+				lc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				lc.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+				lead.add_child(lc)
+				var wl := Ui.label("Welche deiner Karten sticht sie?", 7, Ui.TEXT_DIM)
+				wl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				lead.add_child(wl)
+				mid.add_child(lead)
+			elif not tricks.is_empty():
+				var last: Array = tricks[tricks.size() - 1]
+				mid.add_child(TavernView.trick(last[0], last[1], "Du", str(tav["opp"]), tt))
 			elif tav["phase"] == "cards":
-				mid.add_child(Ui.label("Du spielst aus.", 9, Ui.TEXT))
+				var yl := Ui.label("Du spielst aus.", 8, Ui.TEXT)
+				yl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				mid.add_child(yl)
+			# own hand
 			var hrow := HBoxContainer.new()
+			hrow.alignment = BoxContainer.ALIGNMENT_CENTER
+			hrow.add_theme_constant_override("separation", 3)
 			for i in tav["ph"].size():
 				var ci: int = i
 				hrow.add_child(_card_btn(tav["ph"][i], func():
 					_play_card(ci)
 					_build_menu(), tav["phase"] == "cards"))
 			mid.add_child(hrow)
-			for ln in tav["log"]:
-				mid.add_child(Ui.label(str(ln), 8, Ui.TEXT_DIM))
+			# earlier tricks, small
+			var upto := tricks.size() if tav.has("npc_card") else tricks.size() - 1
+			if upto > 0:
+				var hist := HBoxContainer.new()
+				hist.alignment = BoxContainer.ALIGNMENT_CENTER
+				hist.add_theme_constant_override("separation", 4)
+				for i in upto:
+					hist.add_child(TavernView.trick(tricks[i][0], tricks[i][1], "Stich %d" % (i + 1), "", 0, true))
+				mid.add_child(hist)
 	if tav.has("msg"):
 		var ml := Ui.label(str(tav["msg"]), 9, Color("b8f0a0"))
 		ml.autowrap_mode = TextServer.AUTOWRAP_WORD
+		ml.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		mid.add_child(ml)
+		if tav.get("phase", "") == "done":
+			TavernView.reveal(ml, t0 if tav["game"] == "dice" else int(tav.get("trick_t", 0)), TavernView.ROLL_MS if tav["game"] == "dice" else 350)
 	_tavern_pvp(body)
+
+
+func _dice_start() -> void:
+	tav["roll_t"] = TavernView.now()
+	tav["mask_p"] = []
+	tav["mask_n"] = []
+	Game.play_sfx("dice", 0.05)
+
+
+func _dice_reroll(reroll: bool) -> void:
+	var mp := [false, false, false, false, false]
+	if reroll:
+		for i in 5:
+			if not tav["hold"][i]:
+				tav["pd"][i] = randi_range(1, 6)
+				mp[i] = true
+	var mn := [false, false, false, false, false]
+	var keep := Tavern.npc_keep(tav["nd"])
+	for i in 5:
+		if not keep[i]:
+			tav["nd"][i] = randi_range(1, 6)
+			mn[i] = true
+	tav["roll_t"] = TavernView.now()
+	tav["mask_p"] = mp
+	tav["mask_n"] = mn
+	if mp.has(true) or mn.has(true):
+		Game.play_sfx("dice", 0.05)
+	_tav_settle(Tavern.compare(Tavern.score(tav["pd"]), Tavern.score(tav["nd"])))
 
 
 func _npc_lead() -> void:
@@ -2264,6 +2421,7 @@ func _npc_lead() -> void:
 		var i: int = randi() % tav["nh"].size()
 		tav["npc_card"] = tav["nh"][i]
 		tav["nh"].remove_at(i)
+		tav["lead_t"] = TavernView.now() + (350 if int(tav["round"]) > 0 else 0)
 
 
 func _play_card(i: int) -> void:
@@ -2281,6 +2439,11 @@ func _play_card(i: int) -> void:
 		tav["score"][0] += 1
 	elif r < 0:
 		tav["score"][1] += 1
+	if not tav.has("tricks"):
+		tav["tricks"] = []
+	tav["tricks"].append([pc, nc])
+	tav["trick_t"] = TavernView.now()
+	Game.play_sfx("card", 0.05)
 	tav["log"].append("%s gegen %s: %s" % [Tavern.card_name(pc), Tavern.card_name(nc), "Stich für dich" if r > 0 else ("Stich für " + str(tav["opp"]) if r < 0 else "Gleichstand")])
 	tav["round"] = int(tav["round"]) + 1
 	if int(tav["round"]) >= 3:
@@ -2313,8 +2476,10 @@ func _tavern_pvp(body: Control) -> void:
 			var r: int = pv["result"]
 			col.add_child(Ui.label(("Gewonnen! +%d Gold" if r > 0 else ("Verloren. −%d Gold" if r < 0 else "Unentschieden.")) % int(pv["stake"]) if r != 0 else "Unentschieden.", 9, Ui.GOLD))
 			if pv["g"] == "dice":
-				col.add_child(Ui.label("Du: %s (%s)" % [_die_text(pv["mine"][0]), Tavern.rank_name(pv["mine"][0])], 8, Ui.TEXT))
-				col.add_child(Ui.label("Gegner: %s (%s)" % [_die_text(pv["theirs"][0]), Tavern.rank_name(pv["theirs"][0])], 8, Ui.TEXT))
+				col.add_child(Ui.label("Du: " + Tavern.rank_name(pv["mine"][0]), 8, Ui.TEXT))
+				col.add_child(TavernView.dice_row(pv["mine"][0], false, int(pv.get("roll_t", 0)), []))
+				col.add_child(Ui.label("Gegner: " + Tavern.rank_name(pv["theirs"][0]), 8, Ui.TEXT))
+				col.add_child(TavernView.dice_row(pv["theirs"][0], true, int(pv.get("roll_t", 0)), []))
 		for pid in Net.peers:
 			var p: int = pid
 			col.add_child(Ui.label(Net.peer_name(p), 8, Ui.TEXT))
@@ -2341,8 +2506,7 @@ func _tavern_pvp(body: Control) -> void:
 	col.add_child(Ui.label("Runenkarten um %d Gold · Stich %d/3" % [int(pv["stake"]), mini(3, pv["mine"].size() + 1)], 8, Ui.GOLD))
 	for r2 in 3:
 		if pv["mine"].has(r2) and pv["theirs"].has(r2):
-			var cr := Tavern.card_vs(pv["mine"][r2], pv["theirs"][r2])
-			col.add_child(Ui.label("%s gegen %s: %s" % [Tavern.card_name(pv["mine"][r2]), Tavern.card_name(pv["theirs"][r2]), "dein Stich" if cr > 0 else ("verloren" if cr < 0 else "gleich")], 7, Ui.TEXT_DIM))
+			col.add_child(TavernView.trick(pv["mine"][r2], pv["theirs"][r2], "Stich %d" % (r2 + 1), "", 0, true))
 	var hand: Array = main.pvp_hand()
 	var used: Array = pv["mine"].values()
 	var waiting: bool = pv["mine"].size() > pv["theirs"].size()
