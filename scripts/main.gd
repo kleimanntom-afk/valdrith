@@ -852,6 +852,7 @@ func load_map(n: String, spawn: String) -> void:
 		_spawn_wanderers()
 		_spawn_market()
 		_spawn_arena_master()
+		_clear_doorways()
 		var rp: Vector2 = Vector2.ZERO
 		if spawn == "return" and Game.flags.has("return_x"):
 			rp = Vector2(Game.flags["return_x"], Game.flags["return_y"])
@@ -1319,6 +1320,58 @@ func weather_mult(kind: String) -> float:
 
 func _wq_state(k: int) -> int:
 	return int(Game.flags.get("wq_%d" % k, 0))
+
+
+## true if tile t is in front of a house door (the door's "porch": 3 tiles down, 2 to each side).
+func _near_door(t: Vector2i) -> bool:
+	for dy in range(1, 5):
+		for dx in range(-2, 3):
+			if world.get_c(t.x + dx, t.y - dy) == "D":
+				return true
+	return false
+
+
+## Moves standing NPCs out of doorways so they don't block house entrances.
+func _clear_doorways() -> void:
+	var taken: Array = []
+	for n in npcs:
+		if is_instance_valid(n):
+			taken.append(world.tile_at(n.position))
+	for n in npcs:
+		if not is_instance_valid(n) or n.following:
+			continue
+		var t := world.tile_at(n.position)
+		if not _near_door(t):
+			continue
+		var best := t
+		var found := false
+		for r in range(1, 10):
+			for i in 16:
+				var a := TAU * i / 16.0
+				var c := t + Vector2i(roundi(cos(a) * r), roundi(sin(a) * r))
+				if _solid_tile(c) or world.get_c(c.x, c.y) in ["~", "b", "U", "Q"] or _near_door(c) or taken.has(c):
+					continue
+				var open := true
+				for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					if _solid_tile(c + d):
+						open = false
+				if open:
+					best = c
+					found = true
+					break
+			if found:
+				break
+		if found:
+			taken.append(best)
+			n.position = Vector2((best.x + 0.5) * T, (best.y + 0.5) * T)
+			n.home = n.position
+
+
+## Solid by terrain only (ignores region locks), for placing things in not-yet-open towns.
+func _solid_tile(t: Vector2i) -> bool:
+	if t.x < 0 or t.y < 0 or t.x >= world.w or t.y >= world.h:
+		return true
+	return world.solid_lut[world.code(t.x, t.y)] == 1
 
 
 func _walkable_near(c: Vector2i, k: int, min_r := 0) -> Vector2i:
