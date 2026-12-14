@@ -1065,7 +1065,21 @@ func _tab_rep(body: Control) -> void:
 		var dl := Ui.label(str(d["desc"]) + " Bonus: " + str(d["perk"]) + (" (aktuell Rang %d)" % rk), 7, Ui.TEXT_DIM)
 		dl.autowrap_mode = TextServer.AUTOWRAP_WORD
 		left.add_child(dl)
-	var right := _column(body, "Belohnungen", true, 180)
+	var gods := _column(body, "Götter & Segen (%d/6)" % Shrines.count(), true, 120)
+	var act := Shrines.active()
+	gods.add_child(Ui.label("Aktiv: " + (str(Shrines.GODS[act]["name"]) if act != "" else "kein Segen"), 9, Ui.GOLD))
+	for g in Shrines.ORDER:
+		var gd: Dictionary = Shrines.GODS[g]
+		var known: bool = main.shrine_open(g)
+		var st := "gesegnet" if Shrines.blessed(g) else ("Schrein offen" if known else "Gebiet %d" % (int(gd["region"]) + 1))
+		gods.add_child(Ui.label(("● " if Shrines.is_on(g) else "") + "%s · %s" % [gd["name"], st], 8, gd["col"] if known else Ui.TEXT_DIM))
+		var gl := Ui.label(str(gd["bless"]), 7, Ui.TEXT if Shrines.blessed(g) else Ui.TEXT_DIM)
+		gl.autowrap_mode = TextServer.AUTOWRAP_WORD
+		gods.add_child(gl)
+	var gh := Ui.label("Bestehe die Prüfung am Schrein eines Gottes. Nur ein Segen ist aktiv; wechseln kannst du an jedem bestandenen Schrein.", 7, Ui.TEXT_DIM)
+	gh.autowrap_mode = TextServer.AUTOWRAP_WORD
+	gods.add_child(gh)
+	var right := _column(body, "Belohnungen", true, 110)
 	right.add_child(Ui.label("Rang: " + Factions.title(), 9, Ui.GOLD))
 	right.add_child(Ui.label("Ab Rang „Geehrt“ verkauft jede Fraktion ein besonderes Stück.", 7, Ui.TEXT_DIM))
 	for f in Factions.ORDER:
@@ -1240,6 +1254,8 @@ func _tab_quest(body: Control) -> void:
 		left.add_child(Ui.label("Keine offenen Aufträge. Neue gibt es in jedem neuen Gebiet.", 8, Ui.TEXT_DIM))
 	var right := _column(body, "Geschichte", true, 170)
 	var ch: Dictionary = Story.CHAPTERS[main.chapter_of(maxi(0, n - 1))]
+	if Abyss.unlocked():
+		ch = Abyss.CHAPTER
 	var tl := Ui.label(ch["title"], 9, Ui.GOLD, true)
 	tl.autowrap_mode = TextServer.AUTOWRAP_WORD
 	right.add_child(tl)

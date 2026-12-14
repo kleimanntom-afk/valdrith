@@ -20,7 +20,7 @@ static func guardian_set(k: int, witch: bool) -> Array:
 
 
 static func _alive(b: Node) -> bool:
-	return is_instance_valid(b) and not b.is_queued_for_deletion() and b.hp > 0.0
+	return is_instance_valid(b) and b.is_inside_tree() and not b.is_queued_for_deletion() and b.hp > 0.0
 
 
 ## Runs a named extra attack; returns how long the boss should stay in "cast".
@@ -41,7 +41,114 @@ static func run(b: Node, name: String) -> float:
 		"frost_nova":
 			_frost_nova(b)
 			return 0.9
+		"void_pull":
+			_void_pull(b)
+			return 1.6
+		"tentacles":
+			_tentacles(b)
+			return 1.3
+		"eclipse":
+			_eclipse(b)
+			return 2.4
+		"clones":
+			_clones(b)
+			return 1.0
 	return 0.6
+
+
+## Xal'Vereth: drags the hero in, then bursts.
+static func _void_pull(b: Node) -> void:
+	var main: Node = b.main
+	main.fx.ring(b.position, 60.0, Color("ff3060"), 30)
+	main.fx.mark(b.position, 34.0, 1.2, Color(0.9, 0.1, 0.3))
+	Game.play_sfx("roar", 0.1)
+	for i in 14:
+		if not _alive(b):
+			return
+		var p: Node2D = main.player
+		var to: Vector2 = b.position - p.position
+		if to.length() > 20.0 and to.length() < 200.0:
+			var step: Vector2 = to.normalized() * 5.0
+			if not main.world.blocked(p.position + step, 5.0):
+				p.position += step
+		await b.get_tree().create_timer(0.08).timeout
+	if not _alive(b):
+		return
+	Game.play_sfx("explode", 0.0)
+	main.shake(5.0)
+	main.fx.burst(b.position, Color("ff3060"), 30)
+	main.area_hit(b.position, 34.0, 14.0 * b.dmg_mult)
+
+
+## Xal'Vereth: void tentacles burst from the ground in lines.
+static func _tentacles(b: Node) -> void:
+	var main: Node = b.main
+	var lines := 4 if b.phase < 2 else (6 if b.phase == 2 else 8)
+	var off: float = (b.position.direction_to(main.boss_target(b.position).position)).angle()
+	var spots := []
+	for l in lines:
+		var a := off + TAU * l / lines
+		for s in range(1, 7):
+			var p: Vector2 = b.position + Vector2.from_angle(a) * (18.0 + s * 20.0)
+			spots.append([p, s])
+			main.fx.mark(p, 11.0, 0.8 + s * 0.08, Color(0.75, 0.1, 0.35))
+	Game.play_sfx("roar", 0.25)
+	await b.get_tree().create_timer(0.8).timeout
+	for s in range(1, 7):
+		if not _alive(b):
+			return
+		for sp in spots:
+			if int(sp[1]) == s:
+				main.fx.burst(sp[0], Color("c02050"), 6)
+				main.area_hit(sp[0], 12.0, 9.0 * b.dmg_mult)
+		Game.play_sfx("hit", 0.3)
+		if not _alive(b):
+			return
+		await b.get_tree().create_timer(0.08).timeout
+
+
+## Xal'Vereth: darkness everywhere except one circle of light.
+static func _eclipse(b: Node) -> void:
+	var main: Node = b.main
+	var target: Vector2 = main.boss_target(b.position).position
+	var safe: Vector2 = target + Vector2.from_angle(randf() * TAU) * randf_range(40.0, 70.0)
+	for i in 8:
+		if not main.world.blocked(safe, 8.0):
+			break
+		safe = target + Vector2.from_angle(randf() * TAU) * randf_range(30.0, 70.0)
+	main.fx.mark(safe, 26.0, 2.0, Color(1.0, 0.95, 0.7))
+	Game.toast.emit("Der Abgrund verschlingt das Licht! Flieh in den hellen Kreis!", Color("ffe0a0"))
+	Game.play_sfx("roar", 0.0)
+	await b.get_tree().create_timer(2.0).timeout
+	if not _alive(b):
+		return
+	main.shake(7.0)
+	Game.play_sfx("explode", 0.0)
+	for p in [main.player] + main.get_tree().get_nodes_in_group("allies"):
+		if is_instance_valid(p) and p.position.distance_to(safe) > 28.0:
+			main.fx.burst(p.position, Color("400818"), 16)
+			main.hurt(p, 20.0 * b.dmg_mult, Vector2.ZERO)
+
+
+## Xal'Vereth: vanishes and leaves shadow copies of itself.
+static func _clones(b: Node) -> void:
+	var main: Node = b.main
+	main.fx.burst(b.position, Color("400818"), 24)
+	if main.count_enemies() < 8:
+		for i in 3:
+			var p: Vector2 = b.position + Vector2.from_angle(TAU * i / 3.0) * 40.0
+			if main.world.blocked(p, 6.0):
+				continue
+			var e: Node = main.spawn_enemy("shade", p, b.level, "schatten")
+			e.display_name = "Abgrundschatten"
+			main.fx.burst(p, Color("c02050"), 14)
+	var target: Vector2 = main.boss_target(b.position).position
+	for i in 10:
+		var np: Vector2 = target + Vector2.from_angle(randf() * TAU) * randf_range(50.0, 80.0)
+		if not main.world.blocked(np, b.radius):
+			b.position = np
+			break
+	main.fx.burst(b.position, Color("c02050"), 24)
 
 
 static func _ground_slam(b: Node) -> void:

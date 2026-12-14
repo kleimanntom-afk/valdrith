@@ -16,6 +16,7 @@ const VARIANTS := {
 	"kaldor": {"name": "Kaldor, der Frostwächter", "hp": 480.0, "tint": Color(0.65, 0.85, 1.3), "flag": "boss3_dead", "drop": "frostklinge", "gold": 120},
 	"zirra": {"name": "Zirra, die Sandseherin", "hp": 560.0, "tint": Color(1.25, 1.0, 0.65), "flag": "boss4_dead", "drop": "sonnenamulett", "gold": 150},
 	"schatten": {"name": "Der Schattenkönig", "hp": 800.0, "tint": Color(0.55, 0.45, 0.8), "flag": "boss5_dead", "drop": "schattenplatte", "gold": 250},
+	"abgrund": {"name": "Xal'Vereth, der Hungernde Abgrund", "hp": 900.0, "tint": Color(0.45, 0.22, 0.5), "flag": "boss7_dead", "drop": "", "gold": 900},
 }
 var variant := ""
 var tint := Color.WHITE
@@ -26,7 +27,7 @@ var rift_k := -1
 var attacks: Array = []
 var phase_sets: Array = []
 var minion := "skeleton" if true else "wisp"
-const HP_FACTOR := {"kaldor": 1.0, "zirra": 1.0, "schatten": 1.9, "": 0.8}
+const HP_FACTOR := {"kaldor": 1.0, "zirra": 1.0, "schatten": 1.9, "abgrund": 2.6, "": 0.8}
 
 
 ## Scales a dungeon boss to the area level.
@@ -78,6 +79,13 @@ func set_variant(v: String) -> void:
 			phase_sets = [["charge", "spiral", "bone_ring"], ["meteor", "leap", "summon", "spiral"],
 				["meteor", "spiral", "frost_nova", "leap", "ground_slam", "charge"]]
 			attacks = phase_sets[0]
+		"abgrund":
+			minion = "shade"
+			set_meta("bullet", "void")
+			phase_sets = [["void_pull", "tentacles", "bone_ring", "tentacles"],
+				["eclipse", "tentacles", "summon", "void_pull", "spiral"],
+				["eclipse", "clones", "tentacles", "meteor", "void_pull", "tentacles", "spiral"]]
+			attacks = phase_sets[0]
 
 
 func _ready() -> void:
@@ -85,7 +93,7 @@ func _ready() -> void:
 	if has_meta("hp_override"):
 		max_hp = get_meta("hp_override")
 	hp = max_hp
-	radius = 10.0
+	radius = 10.0 if variant != "abgrund" else 13.0
 	draw_scale = 2.0
 	tex = Art.sprite("boss")
 	add_to_group("enemies")
@@ -273,6 +281,17 @@ func die() -> void:
 		_drop_legendary(0.5 if rift_k == 29 else 0.1 + 0.004 * level)
 		main.boss_defeated()
 		main.rift_closed(rift_k)
+		queue_free()
+		return
+	if variant == "abgrund":
+		main.spawn_pickup("gold", 900 + 40 * level, position + Vector2(14, 0))
+		main.spawn_pickup(Items.roll_loot(level + 3, true), 1, position + Vector2(-14, 0))
+		main.spawn_pickup(Items.roll_loot(level + 3, true), 1, position + Vector2(0, 14))
+		main.spawn_pickup("essenz", 8, position + Vector2(0, -14))
+		main.spawn_pickup("rissglas", 5, position + Vector2(10, -10))
+		_drop_legendary(0.65)
+		main.boss_defeated()
+		main.abyss_boss_down()
 		queue_free()
 		return
 	var vd: Dictionary = VARIANTS.get(variant, {"flag": "boss_dead", "drop": "ring_leben", "gold": 50})

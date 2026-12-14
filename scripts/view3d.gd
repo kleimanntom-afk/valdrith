@@ -1061,6 +1061,52 @@ func _process(delta: float) -> void:
 
 
 ## Rift veils at sealed region borders and open rift portals (outdoor only).
+func _add_shrine(g: String) -> void:
+	var st: Vector2i = main.shrine_tile(g)
+	if st.x < 0:
+		return
+	var col: Color = Shrines.GODS[g]["col"]
+	var sh := Node3D.new()
+	sh.position = Vector3(st.x + 0.5, tile_h(st.x, st.y), st.y + 0.5)
+	progress_root.add_child(sh)
+	var stone := Color(0.42, 0.4, 0.38)
+	for i in 3:
+		var step := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 1.25 - i * 0.35
+		cm.bottom_radius = 1.3 - i * 0.35
+		cm.height = 0.18
+		cm.radial_segments = 8
+		step.mesh = cm
+		step.position.y = 0.09 + i * 0.18
+		step.material_override = _std(stone.darkened(i * 0.08))
+		sh.add_child(step)
+	var pillar := MeshInstance3D.new()
+	var pm := CylinderMesh.new()
+	pm.top_radius = 0.22
+	pm.bottom_radius = 0.3
+	pm.height = 1.1
+	pm.radial_segments = 6
+	pillar.mesh = pm
+	pillar.position.y = 1.08
+	pillar.material_override = _std(stone.lightened(0.1))
+	sh.add_child(pillar)
+	var orb := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.32
+	sm.height = 0.64
+	orb.mesh = sm
+	orb.position.y = 1.95
+	orb.material_override = _std(col, 4.0 if Shrines.blessed(g) else 1.6)
+	sh.add_child(orb)
+	var l := OmniLight3D.new()
+	l.light_color = col
+	l.light_energy = 2.2 if Shrines.is_on(g) else 1.2
+	l.omni_range = 5.0
+	l.position.y = 2.0
+	sh.add_child(l)
+
+
 func refresh_progress() -> void:
 	for c in progress_root.get_children():
 		c.queue_free()
@@ -1126,6 +1172,30 @@ func refresh_progress() -> void:
 		tl.omni_range = 6.0
 		tl.position.y = 1.5
 		th.add_child(tl)
+	for g in Shrines.ORDER:
+		if main.shrine_open(g):
+			_add_shrine(g)
+	if Abyss.unlocked():
+		var ap: Vector2i = main.abyss_portal_tile()
+		var ah := Node3D.new()
+		ah.position = Vector3(ap.x + 0.5, tile_h(ap.x, ap.y), ap.y + 0.5)
+		progress_root.add_child(ah)
+		var pmats := [_std(Color(0.95, 0.12, 0.3), 2.4), _std(Color(0.03, 0.0, 0.02), 0.4, 0.95), _std(Color(0.18, 0.12, 0.14))]
+		var pi := 0
+		for part in _lib("riftportal"):
+			var mi3 := MeshInstance3D.new()
+			mi3.mesh = part[0]
+			mi3.transform = part[1]
+			mi3.material_override = pmats[mini(pi, 2)]
+			pi += 1
+			ah.add_child(mi3)
+		ah.scale = Vector3.ONE * 2.0
+		var al2 := OmniLight3D.new()
+		al2.light_color = Color(1.0, 0.15, 0.3)
+		al2.light_energy = 3.0
+		al2.omni_range = 7.0
+		al2.position.y = 1.5
+		ah.add_child(al2)
 	for k in n_open:
 		var invaded: bool = not main.invasion.is_empty() and int(main.invasion["k"]) == k
 		if Game.flags.get("rift_%d" % k, false) and not invaded:
@@ -1761,6 +1831,23 @@ func _make_proxy(e: Node) -> Dictionary:
 		elif v == "schatten":
 			px3 = _humanoid("res://assets/skel/Skeleton_Warrior.glb", 1.55, Color(0.5, 0.4, 0.75))
 			_attach(px3["model"], "res://assets/skel/Skeleton_Axe.gltf")
+		elif v == "abgrund":
+			px3 = _humanoid("res://assets/skel/Skeleton_Mage.glb", 1.75, Color(1.15, 0.75, 1.05))
+			_attach(px3["model"], "res://assets/skel/Skeleton_Staff.gltf")
+			var aura := MeshInstance3D.new()
+			var at := TorusMesh.new()
+			at.inner_radius = 1.1
+			at.outer_radius = 1.35
+			aura.mesh = at
+			aura.position.y = 0.08
+			aura.material_override = _std(Color(0.9, 0.1, 0.3), 3.5)
+			px3["node"].add_child(aura)
+			var al := OmniLight3D.new()
+			al.light_color = Color(1.0, 0.5, 0.65)
+			al.light_energy = 5.0
+			al.omni_range = 10.0
+			al.position = Vector3(0, 3.2, 1.2)
+			px3["node"].add_child(al)
 		else:
 			px3 = _humanoid("res://assets/skel/Skeleton_Mage.glb", 1.0, Color(0.9, 0.85, 1.0))
 			_attach(px3["model"], "res://assets/skel/Skeleton_Staff.gltf")
@@ -1847,7 +1934,7 @@ func _projectile_proxy(kind: String) -> Dictionary:
 			b.scale = Vector3.ONE * 1.2
 			body.add_child(b)
 		_:
-			var col: Color = {"fireball": Color(1.0, 0.5, 0.15), "poison": Color(0.5, 1.0, 0.3), "orb": Color(0.5, 0.9, 1.0), "ice": Color(0.7, 0.95, 1.0)}.get(kind, Color.WHITE)
+			var col: Color = {"fireball": Color(1.0, 0.5, 0.15), "poison": Color(0.5, 1.0, 0.3), "orb": Color(0.5, 0.9, 1.0), "ice": Color(0.7, 0.95, 1.0), "void": Color(0.9, 0.15, 0.35)}.get(kind, Color.WHITE)
 			var m := MeshInstance3D.new()
 			var sm := SphereMesh.new()
 			sm.radius = 0.14 if kind == "fireball" else 0.1

@@ -33,6 +33,9 @@ const ACH := [
 	["tief2", "Tiefenbezwinger", "Erreiche Ebene 25 im Endlosen Riss.", "@tower", 25, "Tiefenwandler", 2500],
 	["tief3", "Ohne Boden", "Erreiche Ebene 50 im Endlosen Riss.", "@tower", 50, "Herr des Endlosen Risses", 8000],
 	["fuerst", "Fürstenfall", "Besiege 10 Rissfürsten.", "riftlords", 10, "Fürstentöter", 3000],
+	["segen1", "Erwählt", "Erhalte den Segen eines Gottes.", "blessings", 1, "Erwählter", 500],
+	["segen6", "Liebling der Götter", "Erhalte alle sechs Göttersegen.", "blessings", 6, "Götterliebling", 4000],
+	["abgrund", "Bezwinger des Abgrunds", "Besiege Xal'Vereth in Kapitel VII.", "abyss", 1, "Abgrundbezwinger", 5000],
 	["bestie", "Gelehrter der Bestien", "Trage 16 Monsterarten ins Bestiarium ein.", "@bestiary", 16, "Gelehrter der Bestien", 1200],
 ]
 

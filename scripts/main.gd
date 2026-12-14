@@ -171,6 +171,217 @@ func rebuild_quests() -> void:
 	wanderer_quests = []
 
 
+# ------------------------------------------------------------------ god shrines
+var shrine_tiles := {}
+var trial := {}
+
+
+func shrine_tile(g: String) -> Vector2i:
+	if shrine_tiles.has(g):
+		return shrine_tiles[g]
+	if map_name != "world":
+		return Vector2i(-1, -1)
+	var k: int = Shrines.GODS[g]["region"]
+	var rp: Array = regions[k]["rift"]
+	var t := _walkable_near(Vector2i(int(rp[0]) + 9, int(rp[1]) + 6), k, 2)
+	shrine_tiles[g] = t
+	return t
+
+
+func shrine_open(g: String) -> bool:
+	return regions_open() > int(Shrines.GODS[g]["region"])
+
+
+func shrine_near() -> String:
+	if map_name != "world":
+		return ""
+	var pt := Vector2(world.tile_at(player.position))
+	for g in Shrines.ORDER:
+		if shrine_open(g) and pt.distance_to(Vector2(shrine_tile(g))) < 2.6:
+			return g
+	return ""
+
+
+func shrine_interact(g: String) -> void:
+	var d: Dictionary = Shrines.GODS[g]
+	if not trial.is_empty():
+		Game.toast.emit("Du bist schon mitten in einer Prüfung.", Color(0.9, 0.8, 0.7))
+		return
+	if Shrines.blessed(g):
+		Game.flags["blessing"] = "" if Shrines.is_on(g) else g
+		view.refresh_progress()
+		Game.play_sfx("skill", 0.0)
+		fx.burst(player.position, d["col"], 16)
+		if Shrines.is_on(g):
+			Game.toast.emit("Aktiver Segen: %s" % d["bless"], d["col"])
+		else:
+			Game.toast.emit("Du legst den Segen von %s ab." % d["name"], Color(0.85, 0.85, 0.85))
+		return
+	if not Game.flags.get("shrine_seen_" + g, false):
+		Game.flags["shrine_seen_" + g] = true
+		hud.show_dialog("%s, %s" % [d["name"], d["title"]], d["lines"] + ["Drück erneut Aktion am Schrein, wenn du bereit bist. Belohnung: " + str(d["bless"])])
+		return
+	_trial_start(g)
+
+
+func _trial_start(g: String) -> void:
+	var d: Dictionary = Shrines.GODS[g]
+	var lvl := region_level(int(d["region"])) + 2
+	var center := Vector2((shrine_tile(g).x + 0.5) * T, (shrine_tile(g).y + 0.5) * T)
+	match str(d["trial"]):
+		"offer":
+			if int(Game.inv.get("kraeuter", 0)) < 10 or int(Game.inv.get("pilze", 0)) < 5 or int(Game.inv.get("felle", 0)) < 5:
+				Game.toast.emit("Gaia verlangt 10 Kräuter, 5 Moorpilze und 5 Felle. (Du hast %d / %d / %d)" % [int(Game.inv.get("kraeuter", 0)), int(Game.inv.get("pilze", 0)), int(Game.inv.get("felle", 0))], Color("c0ffc0"))
+				return
+			Game.inv["kraeuter"] -= 10
+			Game.inv["pilze"] -= 5
+			Game.inv["felle"] -= 5
+			_trial_won(g)
+			return
+		"forge":
+			var best := ""
+			for k in Game.inv:
+				var ks := str(k)
+				if int(Game.inv[k]) > 0 and Items.is_gear(ks) and int(Items.def(ks).get("quality", -1)) >= 70:
+					best = ks
+					break
+			if best == "":
+				Game.toast.emit("Ferrum will ein selbst geschmiedetes Stück mit mindestens 70 % Qualität sehen.", Color("ffc080"))
+				return
+			Game.inv[best] = int(Game.inv[best]) - 1
+			Game.toast.emit("Du opferst: %s" % Items.item_name(best), Color("ffc080"))
+			_trial_won(g)
+			return
+	trial = {"g": g, "t": 0.0, "center": center, "lvl": lvl, "wave": 0, "foes": [], "stones": [], "hits": []}
+	match str(d["trial"]):
+		"waves":
+			_trial_wave()
+		"race":
+			for i in 4:
+				var a := TAU * i / 4.0 + randf() * 0.6
+				var st := _walkable_near(shrine_tile(g) + Vector2i(int(cos(a) * 11), int(sin(a) * 11)), int(d["region"]), 0)
+				trial["stones"].append(Vector2((st.x + 0.5) * T, (st.y + 0.5) * T))
+			trial["limit"] = 40.0
+		"shadow":
+			var e := spawn_enemy("shade", center + Vector2(0, -40), lvl + 2, "schatten")
+			e.make_elite()
+			e.max_hp *= 3.0
+			e.hp = e.max_hp
+			e.display_name = "Dein Schatten"
+			trial["foes"] = [e]
+			trial["limit"] = 90.0
+		"storm":
+			trial["limit"] = 40.0
+	Game.play_sfx("roar", 0.0)
+	hud.banner("Prüfung von %s" % d["name"])
+
+
+func _trial_wave() -> void:
+	trial["wave"] = int(trial["wave"]) + 1
+	var foes := []
+	var c: Vector2 = trial["center"]
+	for i in 3 + int(trial["wave"]):
+		var a := TAU * i / (3.0 + int(trial["wave"]))
+		var p := c + Vector2.from_angle(a) * 70.0
+		if world.blocked(p, 5.0):
+			p = c + Vector2.from_angle(a) * 30.0
+		var e := spawn_enemy(["shade", "skeleton", "wolf"][i % 3], p, int(trial["lvl"]), "schatten")
+		if i == 0 and int(trial["wave"]) == 3:
+			e.make_elite()
+		foes.append(e)
+	trial["foes"] = foes
+	Game.toast.emit("Welle %d von 3!" % trial["wave"], Color("ffe080"))
+
+
+func _trial_tick(delta: float) -> void:
+	if trial.is_empty():
+		return
+	var g: String = trial["g"]
+	var c: Vector2 = trial["center"]
+	trial["t"] = float(trial["t"]) + delta
+	if map_name != "world" or player.position.distance_to(c) > 30.0 * T:
+		_trial_fail("Du hast dich zu weit vom Schrein entfernt.")
+		return
+	if trial.has("limit") and float(trial["t"]) > float(trial["limit"]) and Shrines.GODS[g]["trial"] != "storm":
+		_trial_fail("Die Zeit ist abgelaufen.")
+		return
+	var alive := 0
+	for e in trial["foes"]:
+		if is_instance_valid(e) and not e.is_queued_for_deletion():
+			alive += 1
+	match str(Shrines.GODS[g]["trial"]):
+		"waves":
+			if alive == 0:
+				if int(trial["wave"]) >= 3:
+					_trial_won(g)
+				else:
+					_trial_wave()
+		"shadow":
+			if alive == 0:
+				_trial_won(g)
+		"race":
+			var left := []
+			for s in trial["stones"]:
+				if player.position.distance_to(s) < 14.0:
+					fx.burst(s, Color(0.55, 0.85, 1.0), 12)
+					Game.play_sfx("pickup", 0.0)
+				else:
+					left.append(s)
+			trial["stones"] = left
+			if left.is_empty():
+				_trial_won(g)
+				return
+			trial["mk"] = float(trial.get("mk", 0.0)) - delta
+			if float(trial["mk"]) <= 0.0:
+				trial["mk"] = 0.5
+				for s in left:
+					fx.mark(s, 12.0, 0.55, Color(0.55, 0.85, 1.0))
+		"storm":
+			trial["mk"] = float(trial.get("mk", 0.0)) - delta
+			if float(trial["mk"]) <= 0.0:
+				trial["mk"] = maxf(0.35, 0.8 - float(trial["t"]) * 0.01)
+				var p := player.position + Vector2.from_angle(randf() * TAU) * randf_range(0.0, 26.0)
+				fx.mark(p, 18.0, 1.0, Color(0.85, 0.55, 1.0))
+				trial["hits"].append({"p": p, "t": 1.0})
+			var keep := []
+			for h in trial["hits"]:
+				h["t"] = float(h["t"]) - delta
+				if float(h["t"]) <= 0.0:
+					fx.burst(h["p"], Color(0.85, 0.55, 1.0), 8)
+					area_hit(h["p"], 18.0, Game.max_hp() * 0.12)
+				else:
+					keep.append(h)
+			trial["hits"] = keep
+			if float(trial["t"]) >= float(trial["limit"]):
+				_trial_won(g)
+
+
+func _trial_fail(msg: String) -> void:
+	var g: String = trial["g"]
+	for e in trial["foes"]:
+		if is_instance_valid(e) and e.get_parent() == entities:
+			e.queue_free()
+	trial = {}
+	Game.toast.emit("Prüfung von %s gescheitert: %s Versuch es erneut am Schrein." % [Shrines.GODS[g]["name"], msg], Color("ff9070"))
+
+
+func _trial_won(g: String) -> void:
+	var d: Dictionary = Shrines.GODS[g]
+	trial = {}
+	Game.flags["bless_" + g] = true
+	Game.flags["blessing"] = g
+	Chronik.count("blessings")
+	Game.play_sfx("victory", 0.0)
+	fx.burst(player.position, d["col"], 30)
+	var t := shrine_tile(g)
+	spawn_pickup("gold", 100 + 20 * region_level(int(d["region"])), Vector2((t.x + 0.5) * T + 12, (t.y + 1.5) * T))
+	spawn_pickup("essenz", 3, Vector2((t.x + 0.5) * T - 12, (t.y + 1.5) * T))
+	view.refresh_progress()
+	hud.show_dialog("%s, %s" % [d["name"], d["title"]], ["„Du hast meine Prüfung bestanden.“", str(d["bless"]),
+		"Der Segen ist jetzt aktiv. Du kannst immer nur einen Segen tragen. An jedem Schrein, dessen Prüfung du bestanden hast, wechselst du ihn mit Aktion."])
+	Game.save_game()
+
+
 # ------------------------------------------------------------------ regions & rifts
 func regions_open() -> int:
 	if Net.client():
@@ -208,8 +419,14 @@ func rift_ready(k: int) -> bool:
 func current_goal() -> String:
 	var n := regions_open()
 	var k := n - 1
+	if map_name == Abyss.NAME and not Abyss.done():
+		if Abyss.seals() < 3:
+			return "Brich die Siegel der drei Kultführer (%d/3)" % Abyss.seals()
+		return "Stell dich Xal'Vereth in der Kammer des Abgrunds"
+	if Game.flags.get("rift_29", false) and not Abyss.done():
+		return "Kapitel VII: Betritt die Abgrundpforte am Urriss (Stufe %d)" % (region_level(regions.size() - 1) + 3)
 	if Game.flags.get("rift_29", false):
-		return "Das Weltenherz ist geheilt. Aetheria gehört dir."
+		return "Das Weltenherz ist geheilt und der Abgrund besiegt. Aetheria gehört dir."
 	if Game.flags.get("rift_%d" % k, false):
 		k = mini(k + 1, regions.size() - 1)
 	for req in Story.RIFT_REQ.get(k, []):
@@ -295,7 +512,8 @@ func rift_closed(k: int) -> void:
 			"Das Weltenherz schlägt wieder. Sein Licht flutet die Schattenlande, und der Urriss schließt sich für immer.",
 			"Die Erstgeborenen verneigen sich. Die Fraktionen legen die Waffen nieder. Aetheria atmet auf.",
 			"ENDE DER HAUPTGESCHICHTE. Du kannst frei weiterspielen, Aufträge erledigen und deine Fähigkeiten meistern.",
-			"Neu freigeschaltet: der Weltenherz-Modus (Menü „Chronik“). Die Welt beginnt von vorn, stärker – mit besserer Beute."])
+			"Neu freigeschaltet: der Weltenherz-Modus (Menü „Chronik“). Die Welt beginnt von vorn, stärker – mit besserer Beute.",
+			"Doch wo der Urriss war, klafft nun ein schwarzer Schlund: die Abgrundpforte. KAPITEL VII beginnt."])
 		Game.save_game()
 		view.refresh_progress()
 		return
@@ -319,6 +537,8 @@ func on_enemy_killed(e: Node) -> void:
 		Chronik.record_kill(e.kind, e.elite)
 		if e.variant != "" and Chronik.LORE.has(e.variant):
 			Chronik.record_kill(e.variant, false, false)
+	if e.has_meta("abgrund_lt"):
+		_abyss_seal_broken(int(e.get_meta("abgrund_lt")))
 	if map_name != "world":
 		return
 	if e is Enemy and (e.variant == "riss" or e.variant == "schatten") and randf() < 0.5:
@@ -394,6 +614,8 @@ func map_title(n: String) -> String:
 			return "Gruft von Morvenhall"
 		"temple":
 			return "Versunkener Tempel"
+		"abgrund":
+			return "Die Abgrundtiefe"
 	if n.begins_with("haus-"):
 		return house_info(n)["title"]
 	if n.begins_with("riss-"):
@@ -454,6 +676,11 @@ func load_map(n: String, spawn: String) -> void:
 				text = _house_text(n)
 				map_theme = "house"
 				map_level = 3
+			"abgrund":
+				text = Abyss.gen()
+				map_theme = "rift"
+				map_level = region_level(regions.size() - 1) + 3
+				dungeon_enemies = Abyss.ENEMIES.duplicate()
 			_ when n.begins_with("riss-"):
 				var tp := RiftTower.parse(n)
 				text = RiftTower.gen(tp[0], tp[1])
@@ -467,7 +694,7 @@ func load_map(n: String, spawn: String) -> void:
 				map_level = int(dd["level"])
 				dungeon_enemies = dd["enemies"]
 		# dungeon level follows the region of its entrance
-		if Game.flags.has("return_x") and not n.begins_with("riss-") and not n.begins_with("haus-"):
+		if Game.flags.has("return_x") and not n.begins_with("riss-") and not n.begins_with("haus-") and n != "abgrund":
 			map_level = region_level(region_of_tile(int(Game.flags["return_x"]), int(Game.flags["return_y"]) - 1)) + 1
 		world.region = PackedByteArray()
 		markers = world.load_text(text, "_")
@@ -501,6 +728,8 @@ func load_map(n: String, spawn: String) -> void:
 					world.set_c(int(parts[parts.size() - 2]), int(parts[parts.size() - 1]), "O")
 	if n.begins_with("haus-"):
 		_spawn_resident(n)
+	if n == Abyss.NAME and not Net.client():
+		_spawn_abyss_lieutenants()
 	puzzles = []
 	if n.begins_with("dg_"):
 		_build_puzzles(n)
@@ -595,6 +824,17 @@ func _spawn_boss(n: String, pos: Vector2) -> void:
 		b.setup_tower(RiftTower.parse(n)[0], map_level)
 		entities.add_child(b)
 		boss = b
+		return
+	if n == Abyss.NAME:
+		if Abyss.done():
+			return
+		var ab := Boss.new()
+		ab.main = self
+		ab.position = pos
+		ab.set_variant("abgrund")
+		ab.apply_level(map_level)
+		entities.add_child(ab)
+		boss = ab
 		return
 	if n == "dungeon":
 		if Game.flags.get("boss_dead", false):
@@ -1879,6 +2119,7 @@ func _process(delta: float) -> void:
 		_invasion_tick(delta)
 		_fishing_tick(delta)
 	_pet_tick(delta)
+	_trial_tick(delta)
 	chronik_t -= delta
 	if chronik_t <= 0.0:
 		chronik_t = 4.0
@@ -1895,7 +2136,7 @@ func _check_tile_under_player() -> void:
 	var c := world.get_c(t.x, t.y)
 	if c == "h" or c == "m":
 		world.set_c(t.x, t.y, "." if map_name == "world" and c == "h" else ("," if c == "m" else world.base))
-		Game.add_item("kraeuter" if c == "h" else "pilze", 1)
+		Game.add_item("kraeuter" if c == "h" else "pilze", 2 if Shrines.is_on("gaia") else 1)
 		Game.play_sfx("pickup")
 	var trig := false
 	if map_name == "world":
@@ -2152,6 +2393,13 @@ func do_interact() -> void:
 		return
 	if map_name == "world" and taming.is_empty() and _try_tame():
 		return
+	var sg := shrine_near()
+	if sg != "":
+		shrine_interact(sg)
+		return
+	if map_name == "world" and Abyss.unlocked() and Vector2(world.tile_at(player.position)).distance_to(Vector2(abyss_portal_tile())) < 2.6:
+		enter_abyss()
+		return
 	if map_name == "world" and tower_open() and Vector2(world.tile_at(player.position)).distance_to(Vector2(tower_portal_tile())) < 2.6:
 		enter_tower()
 		return
@@ -2278,7 +2526,7 @@ func _on_skill_gained(s: String, amount: float, value: float) -> void:
 
 func boss_intro(b: Entity) -> void:
 	Game.play_sfx("roar", 0.0)
-	Game.play_music("final" if b.variant == "schatten" else "boss")
+	Game.play_music("final" if b.variant in ["schatten", "abgrund"] else "boss")
 	shake(4.0)
 	var bv: String = b.variant
 	if bv == "riss":
@@ -2291,6 +2539,9 @@ func boss_intro(b: Entity) -> void:
 		hud.show_dialog("Kaldor", ["Kälte... Stille... und dann kommst DU.", "Der Splitter hält mein Eis am Leben. Du wirst hier erfrieren wie alle vor dir!"])
 	elif bv == "zirra":
 		hud.show_dialog("Zirra", ["Ich habe dich kommen sehen, Wanderer. Im Sand, in den Sternen.", "Und ich sah auch dein Ende. Hier. Heute."])
+	elif bv == "abgrund":
+		hud.show_dialog("Xal'Vereth", ["Endlich. Der kleine Held, der mein Werkzeug zerbrach.",
+			"Der Schattenkönig, der Kult, die Risse – alles war nur Hunger. MEIN Hunger.", "Komm näher. Ich verschlinge Welten. Du bist nur ein Bissen."])
 	elif bv == "schatten":
 		hud.show_dialog("Der Schattenkönig", ["Vier Splitter... Du hast sie mir gebracht. Wie aufmerksam.", "Ich habe das Weltenherz zerbrochen, und ich werde es auch besitzen. MIR!"])
 	elif b is Witch:
@@ -2304,6 +2555,15 @@ func boss_intro(b: Entity) -> void:
 func boss_phase(b: Node, ph: int) -> void:
 	Game.play_sfx("roar", 0.0)
 	shake(8.0)
+	if b.variant == "abgrund":
+		if ph == 2:
+			hud.show_dialog("Xal'Vereth", ["Du schmeckst nach Licht. Wie widerlich.", "Dann eben Dunkelheit. Nur ein Kreis wird dich noch schützen."])
+		else:
+			Game.play_music("final")
+			hud.show_dialog("Xal'Vereth", ["NEIN! Ich war vor der Welt, und ich werde nach ihr sein!", "Der ganze Abgrund erhebt sich!"])
+			b.tint = Color(0.6, 0.1, 0.2)
+			b.dmg_mult *= 1.25
+		return
 	if ph == 2:
 		hud.show_dialog(str(b.display_name), ["Du bist stärker, als ich dachte...", "Doch die Schatten gehorchen MIR. Steht auf, meine Diener!"])
 	else:
@@ -2351,7 +2611,7 @@ func start_ng() -> void:
 		player.set_mounted(false)
 	for k in Game.flags.keys():
 		var ks := str(k)
-		for pre in ["rift_", "q_", "wq_", "boss", "chest_", "door_open", "tavern_meal_"]:
+		for pre in ["rift_", "q_", "wq_", "boss", "chest_", "door_open", "tavern_meal_", "abgrund_"]:
 			if ks.begins_with(pre):
 				Game.flags.erase(k)
 				break
@@ -2374,6 +2634,76 @@ func start_ng() -> void:
 # ------------------------------------------------------------------ the endless rift
 func tower_level(floor_n: int) -> int:
 	return region_level(regions_open() - 1) + 1 + floor_n
+
+
+# ------------------------------------------------------------------ chapter VII: the abyss
+func abyss_portal_tile() -> Vector2i:
+	var rp: Array = regions[regions.size() - 1]["rift"]
+	return Vector2i(int(rp[0]), int(rp[1]))
+
+
+func enter_abyss() -> void:
+	if Net.client():
+		Game.toast.emit("Im Koop führt der Gastgeber die Gruppe in die Abgrundtiefe.", Color("c0d0ff"))
+		return
+	if player.mounted:
+		player.set_mounted(false)
+	var tp := abyss_portal_tile()
+	Game.flags["return_x"] = tp.x
+	Game.flags["return_y"] = tp.y + 2
+	Game.play_sfx("door")
+	load_map(Abyss.NAME, "stairs")
+	if not Game.flags.get("abgrund_seen", false):
+		Game.flags["abgrund_seen"] = true
+		hud.banner(Abyss.CHAPTER["title"])
+		hud.show_dialog(Abyss.CHAPTER["title"], Abyss.CHAPTER["lines"])
+	elif Abyss.done():
+		Game.toast.emit("Die Kultisten sind zurückgekehrt. Xal'Vereth schweigt – bis zum Weltenherz-Modus.", Color("ff8080"))
+
+
+func _spawn_abyss_lieutenants() -> void:
+	for i in Abyss.LIEUTENANTS.size():
+		if Game.flags.get("abgrund_lt%d" % i, false):
+			continue
+		var ld: Array = Abyss.LIEUTENANTS[i]
+		var t: Vector2i = ld[2]
+		var e := spawn_enemy(str(ld[1]), Vector2((t.x + 0.5) * T, (t.y + 0.5) * T), map_level + 2, "kult")
+		e.make_elite()
+		e.max_hp *= 5.0
+		e.hp = e.max_hp
+		e.display_name = str(ld[0])
+		e.set_meta("abgrund_lt", i)
+
+
+func _abyss_seal_broken(i: int) -> void:
+	Game.flags["abgrund_lt%d" % i] = true
+	var n := Abyss.seals()
+	Game.play_sfx("roar", 0.0)
+	shake(4.0)
+	Game.toast.emit("%s ist gefallen. Ein Siegel bricht! (%d/3)" % [str(Abyss.LIEUTENANTS[i][0]).split(",")[0], n], Color("ff9090"))
+	if n >= 3:
+		Game.flags["door_open_" + Abyss.NAME] = true
+		for y in world.h:
+			for x in world.w:
+				if world.get_c(x, y) == "L":
+					world.set_c(x, y, "_")
+					fx.burst(Vector2((x + 0.5) * T, (y + 0.5) * T), Color("ff4060"), 14)
+		Game.play_sfx("door", 0.0)
+		hud.banner("Das Tor zur Kammer ist offen")
+	Game.save_game()
+
+
+func abyss_boss_down() -> void:
+	Game.flags["boss7_dead"] = true
+	Chronik.count("abyss")
+	Factions.add("garde", 80)
+	Factions.add("zirkel", 80)
+	Factions.add("waldhueter", 60)
+	Factions.add("liga", 60)
+	Game.play_sfx("victory", 0.0)
+	hud.banner("Kapitel VII abgeschlossen")
+	hud.show_dialog("Der Abgrund schweigt", Abyss.EPILOGUE)
+	Game.save_game()
 
 
 func tower_portal_tile() -> Vector2i:
@@ -2482,6 +2812,8 @@ func board_merge(entries: Array) -> void:
 
 
 func player_died() -> void:
+	if not trial.is_empty():
+		_trial_fail("Du bist gefallen.")
 	if map_name.begins_with("riss-"):
 		tower_end(false)
 		Game.toast.emit("Der Riss spuckt dich aus.", Color("ffb080"))

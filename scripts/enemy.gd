@@ -165,6 +165,8 @@ func take_hit(dmg: float, kb: Vector2, crit := false) -> void:
 	if is_queued_for_deletion() or hp <= 0.0:
 		return
 	dmg *= Chronik.lore_mult(kind) * (Chronik.lore_mult(variant) if variant != "" else 1.0)
+	if variant in ["riss", "schatten", "kult"] and Shrines.is_on("solis"):
+		dmg *= 1.15
 	if mirror:
 		Net.send_hit(self, dmg, kb, crit)
 		flash = 0.15

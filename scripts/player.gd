@@ -99,8 +99,8 @@ func _process(delta: float) -> void:
 		flip = false
 	Game.tick_buffs(delta)
 	# regeneration
-	Game.mana = minf(Game.max_mana(), Game.mana + (0.9 + Game.skills["magie"] * 0.02 + Game.gear_stat("regen")) * delta)
-	Game.hp = minf(Game.max_hp(), Game.hp + 0.25 * delta)
+	Game.mana = minf(Game.max_mana(), Game.mana + (0.9 + Game.skills["magie"] * 0.02 + Game.gear_stat("regen")) * delta * (1.25 if Shrines.is_on("aether") else 1.0))
+	Game.hp = minf(Game.max_hp(), Game.hp + (1.75 if Shrines.is_on("gaia") else 0.25) * delta)
 	queue_redraw()
 
 
@@ -120,7 +120,7 @@ func attack() -> void:
 				dmg *= 1.8
 			e.take_hit(dmg, facing * 140.0, crit)
 			hit_any = true
-			var lch := Game.gear_stat("leech")
+			var lch := Game.gear_stat("leech") + (0.02 if Shrines.is_on("umbra") else 0.0)
 			if lch > 0.0:
 				Game.hp = minf(Game.max_hp(), Game.hp + dmg * lch)
 	if hit_any:
@@ -184,7 +184,7 @@ func special() -> void:
 		Game.toast.emit("%s lädt noch (%ds)." % [Game.SPECIALS[id]["name"], ceili(special_cd[id])], Color("d0d0d0"))
 		return
 	var d: Dictionary = Game.SPECIALS[id]
-	special_cd[id] = float(d["cd"]) * (1.0 - minf(0.4, Game.gear_stat("cdr")))
+	special_cd[id] = float(d["cd"]) * (1.0 - minf(0.4, Game.gear_stat("cdr"))) * (0.85 if Shrines.is_on("tempus") else 1.0)
 	attack_cd = 0.4
 	main.fx.text(position + Vector2(0, -22), str(d["name"]), Color("ffe080"))
 	match id:

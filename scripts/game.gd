@@ -392,11 +392,11 @@ func _replace_item(old_id: String, new_id: String, where: String) -> void:
 
 
 func max_hp() -> float:
-	return 40.0 + skills["zaehigkeit"] * 0.6 + gear_stat("hp") + 5.0 * Factions.rank("garde")
+	return (40.0 + skills["zaehigkeit"] * 0.6 + gear_stat("hp") + 5.0 * Factions.rank("garde")) * (1.1 if Shrines.is_on("solis") else 1.0)
 
 
 func crit_chance() -> float:
-	return skills["schwert"] / 300.0 + gear_stat("crit")
+	return skills["schwert"] / 300.0 + gear_stat("crit") + (0.08 if Shrines.is_on("umbra") else 0.0)
 
 
 var weather_speed := 1.0
@@ -404,7 +404,7 @@ var weather_bow := 1.0
 
 
 func move_speed() -> float:
-	return (78.0 + gear_stat("speed")) * weather_speed * (1.08 if buffs.has("m_jaeger") else 1.0) * mount_mult
+	return (78.0 + gear_stat("speed")) * weather_speed * (1.08 if buffs.has("m_jaeger") else 1.0) * mount_mult * (1.08 if Shrines.is_on("tempus") else 1.0)
 
 
 ## Speed factor while riding (set by the player).
@@ -420,7 +420,7 @@ func max_mana() -> float:
 
 
 func defense() -> float:
-	return gear_stat("def") + 3.0 * Factions.rank("garde")
+	return (gear_stat("def") + 3.0 * Factions.rank("garde")) * (1.12 if Shrines.is_on("ferrum") else 1.0)
 
 
 func block_chance() -> float:
@@ -442,7 +442,7 @@ func potion_heal() -> float:
 
 
 func spell_damage() -> float:
-	return (8.0 + skills["magie"] * 0.18 + gear_stat("spell") * 1.5) * (1.0 + 0.04 * Factions.rank("zirkel")) * (1.12 if buffs.has("m_geist") else 1.0)
+	return (8.0 + skills["magie"] * 0.18 + gear_stat("spell") * 1.5) * (1.0 + 0.04 * Factions.rank("zirkel")) * (1.12 if buffs.has("m_geist") else 1.0) * (1.15 if Shrines.is_on("aether") else 1.0)
 
 
 func spell_cost() -> float:
@@ -806,7 +806,7 @@ func _craft(id: String) -> String:
 				return "Die Klinge wird schärfer! (Schärfe +%d)" % weapon_bonus
 			return "Das Metall bricht. Übung macht den Meister."
 	# gear recipes: success depends on how far the skill exceeds the minimum
-	var chance := clampf(0.3 + (h - need) * 0.03, 0.05, 0.95)
+	var chance := clampf(0.3 + (h - need) * 0.03 + (0.1 if Shrines.is_on("ferrum") else 0.0), 0.05, 0.95)
 	if randf() < chance:
 		# roll the quality: the higher the skill above the minimum, the better the odds
 		var bias := 1.0 + maxf(0.0, h - need) / 12.0

@@ -36,6 +36,28 @@ func _draw() -> void:
 			var tw := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
 			draw_string_outline(font, sp4 + Vector2(-tw / 2, 0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, 3, Color(0, 0, 0, 0.8))
 			draw_string(font, sp4 + Vector2(-tw / 2, 0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("e0c0ff"))
+	var sg: String = main.shrine_near()
+	if sg != "" or not main.trial.is_empty():
+		var g2: String = sg if sg != "" else str(main.trial["g"])
+		var gd: Dictionary = Shrines.GODS[g2]
+		var stt: Vector2i = main.shrine_tile(g2)
+		var sp5 := view.to_screen(Vector2((stt.x + 0.5) * 16.0, (stt.y + 0.5) * 16.0), 2.8)
+		var txt := "Schrein von %s" % gd["name"]
+		if not main.trial.is_empty():
+			txt = "Prüfung von %s" % gd["name"]
+			if main.trial.has("limit"):
+				txt += " · %d s" % maxi(0, ceili(float(main.trial["limit"]) - float(main.trial["t"])))
+			if str(gd["trial"]) == "waves":
+				txt += " · Welle %d/3" % int(main.trial["wave"])
+			if str(gd["trial"]) == "race":
+				txt += " · %d Steine" % main.trial["stones"].size()
+		elif Shrines.blessed(g2):
+			txt += " · " + ("aktiv" if Shrines.is_on(g2) else "Aktion: Segen wählen")
+		else:
+			txt += " · Aktion: Prüfung"
+		var tw5 := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
+		draw_string_outline(font, sp5 + Vector2(-tw5 / 2, 0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, 3, Color(0, 0, 0, 0.85))
+		draw_string(font, sp5 + Vector2(-tw5 / 2, 0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, gd["col"])
 	for mk in fx.marks:
 		var k: float = mk["t"] / mk["life"]
 		var pts := PackedVector2Array()
