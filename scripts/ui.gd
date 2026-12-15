@@ -125,6 +125,8 @@ static func slot_kind(id: String) -> String:
 			return "mahl"
 		if id == "angel":
 			return "bogen"
+		if Deco.is_item(id):
+			return "moebel"
 		if Farm.CROPS.has(id) or id.begins_with("saat_") or id in ["ei", "milch", "wolle", "futter"]:
 			return "farm_" + id
 		if id in ["gemuesesuppe", "omelett", "kuerbiskuchen", "erdbeermilch", "maisbrot", "frosttorte"]:
@@ -158,6 +160,13 @@ static func draw_icon(ci: CanvasItem, kind: String, r: Rect2, col: Color) -> voi
 	var s := minf(r.size.x, r.size.y) * 0.36
 	var metal := col
 	var dark := col.darkened(0.45)
+	if kind == "moebel":
+		var wd := Color("a87444")
+		ci.draw_rect(Rect2(c + Vector2(-s * 0.6, -s * 0.1), Vector2(s * 1.2, s * 0.25)), wd)
+		ci.draw_rect(Rect2(c + Vector2(-s * 0.6, -s), Vector2(s * 0.22, s * 1.9)), wd.darkened(0.15))
+		ci.draw_rect(Rect2(c + Vector2(s * 0.4, -s * 0.1), Vector2(s * 0.2, s)), wd.darkened(0.15))
+		ci.draw_rect(Rect2(c + Vector2(-s * 0.6, -s), Vector2(s * 0.8, s * 0.2)), wd.lightened(0.15))
+		return
 	if kind.begins_with("farm_"):
 		var fid := kind.substr(5)
 		if fid.begins_with("saat_"):

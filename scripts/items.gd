@@ -512,6 +512,8 @@ const LOOT := [
 
 
 static func item_name(id: String) -> String:
+	if Deco.is_item(id):
+		return Deco.name(id)
 	if is_gem(id):
 		return gem_name(id)
 	var d := def(id)
@@ -524,6 +526,8 @@ static func price(id: String) -> int:
 	if is_gem(id):
 		var p := id.split(":")
 		return 30 * int(pow(3, clampi(int(p[2]) if p.size() > 2 else 1, 1, 3) - 1)) * (3 if id.contains("diamant") else 1)
+	if Deco.is_item(id):
+		return Deco.price(id)
 	var d := def(id)
 	if not d.is_empty():
 		return int(d["price"])

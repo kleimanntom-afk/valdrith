@@ -608,6 +608,8 @@ func _vm(i: int, j: int) -> Color:
 func tile_col(x: int, y: int) -> Color:
 	var c := String.chr(world.code(x, y))
 	if indoor:
+		if main.map_name == Home.NAME:
+			return Deco.floor_col()
 		var th: Dictionary = THEMES.get(theme, THEMES["crypt"])
 		return th["floor"]
 	return GROUND.get(c, GROUND["."])
@@ -929,7 +931,8 @@ func on_map_loaded() -> void:
 	water.visible = not indoor
 	if indoor:
 		var th: Dictionary = THEMES.get(theme, THEMES["crypt"])
-		mats["wall"].set_shader_parameter("col", Vector3(th["wall"].r, th["wall"].g, th["wall"].b))
+		var wc: Color = Deco.wall_col() if main.map_name == Home.NAME else th["wall"]
+		mats["wall"].set_shader_parameter("col", Vector3(wc.r, wc.g, wc.b))
 		env.background_color = th["fog"]
 		env.fog_light_color = th["fog"]
 		env.fog_density = 0.035
@@ -2028,6 +2031,7 @@ func _make_proxy(e: Node) -> Dictionary:
 			"markt": ["res://assets/chars/Rogue_Hooded.glb", Color(1.2, 0.75, 0.7)],
 			"arena": ["res://assets/chars/Knight.glb", Color(1.15, 0.85, 0.6)],
 			"greta": ["res://assets/chars/Rogue_Hooded.glb", Color(1.1, 0.95, 0.7)],
+			"zimmermann": ["res://assets/chars/Barbarian.glb", Color(1.1, 0.9, 0.7)],
 			"wache": ["res://assets/chars/Knight.glb", Color(0.78, 0.82, 0.9)],
 			"mage": ["res://assets/chars/Mage.glb", Color(1, 1, 1)],
 			"smith": ["res://assets/chars/Barbarian.glb", Color(0.9, 0.85, 0.8)],
@@ -2044,7 +2048,7 @@ func _make_proxy(e: Node) -> Dictionary:
 			"jorin": ["res://assets/chars/Rogue.glb", Color(1.05, 0.95, 0.75)],
 		}
 		var d: Array = defs.get(id, defs["elder"])
-		var unique := ["greta", "wache", "elder", "markt", "arena", "hild", "omarin", "elva", "reinhold", "runa", "kasimir", "berta", "tarek", "jorin"]
+		var unique := ["zimmermann", "greta", "wache", "elder", "markt", "arena", "hild", "omarin", "elva", "reinhold", "runa", "kasimir", "berta", "tarek", "jorin"]
 		var px2 := _humanoid(d[0], 0.55, d[1] if unique.has(id) else Color.WHITE)
 		_hide_npc_weapons(px2["model"], id)
 		if not unique.has(id):
@@ -2784,6 +2788,7 @@ func refresh_home() -> void:
 		return
 	_home_root = Node3D.new()
 	static_root.add_child(_home_root)
+	_place_deco()
 	var stone := _std(Color(0.5, 0.47, 0.44))
 	for i in Home.TROPHY_TILES.size():
 		var tt: Vector2i = Home.TROPHY_TILES[i]
@@ -3934,3 +3939,46 @@ func _farm_animal(kind: String) -> Dictionary:
 				_mesh(lg2, _box(Vector3(0.09, 0.36 if cow else 0.3, 0.09)), white if cow else dark, Vector3(0, -0.18 if cow else -0.15, 0))
 				px["parts"]["leg%d" % i] = lg2
 	return px
+
+
+# ------------------------------------------------------------------ v2.2 house furniture
+func _place_deco() -> void:
+	var pl: Dictionary = Deco.placed()
+	for key in pl:
+		var e: Dictionary = pl[key]
+		var k := str(e["k"])
+		if not Deco.LIST.has(k):
+			continue
+		var p := str(key).split(",")
+		var x := int(p[0])
+		var y := int(p[1])
+		var d: Array = Deco.LIST[k]
+		var rot := float(int(e["r"])) * PI / 2.0
+		if str(d[1]) == "rug":
+			var col: Color = Deco.RUG_COL.get(k, Color(0.5, 0.2, 0.2))
+			var rug := _mesh(_home_root, _box(Vector3(1.0, 0.02, 1.0)), _std(col), Vector3(x + 0.5, 0.012, y + 0.5))
+			rug.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			# border pattern, where the neighbour is not the same rug
+			var edge := _std(col.lightened(0.35) if k != "teppich_gold" else Color(0.95, 0.85, 0.5), 0.3 if k == "teppich_gold" else 0.0)
+			for dv in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var nb: Dictionary = pl.get("%d,%d" % [x + dv.x, y + dv.y], {})
+				if str(nb.get("k", "")) == k:
+					continue
+				var ep := Vector3(x + 0.5 + dv.x * 0.42, 0.026, y + 0.5 + dv.y * 0.42)
+				_mesh(_home_root, _box(Vector3(0.08 if dv.x != 0 else 0.9, 0.012, 0.9 if dv.x != 0 else 0.08)), edge, ep)
+			_mesh(_home_root, _box(Vector3(0.3, 0.012, 0.3)), edge, Vector3(x + 0.5, 0.026, y + 0.5), Vector3(0, PI / 4, 0))
+			continue
+		var n := _inst(str(d[1]))
+		n.scale = Vector3.ONE * float(d[2])
+		n.rotation.y = rot
+		n.position = Vector3(x + 0.5, 0, y + 0.5)
+		if int(e.get("w", 0)) != 0:
+			_tint_tree(n, Deco.wood_tint(e))
+		_home_root.add_child(n)
+		if bool(d[6]):
+			var l := _omni()
+			l.light_color = Color(1.0, 0.7, 0.4) if k != "schaedelkerze" else Color(0.6, 1.0, 0.7)
+			l.light_energy = 1.1
+			l.omni_range = 3.5
+			l.position = Vector3(x + 0.5, 1.0, y + 0.5)
+			_home_root.add_child(l)

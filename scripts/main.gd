@@ -848,6 +848,8 @@ func load_map(n: String, spawn: String) -> void:
 					world.set_c(int(parts[parts.size() - 2]), int(parts[parts.size() - 1]), "O")
 	if n.begins_with("haus-"):
 		_spawn_resident(n)
+	if n == Home.NAME:
+		Deco.apply(world)
 	if n == Farm.NAME:
 		Farm.apply(world)
 		weather = str(Farm.data().get("weather", "klar"))
@@ -914,6 +916,7 @@ func load_map(n: String, spawn: String) -> void:
 		_spawn_wanderers()
 		_spawn_market()
 		_spawn_arena_master()
+		_spawn_carpenter()
 		_clear_doorways()
 		var rp: Vector2 = Vector2.ZERO
 		if spawn == "return" and Game.flags.has("return_x"):
@@ -2729,6 +2732,9 @@ func do_interact() -> void:
 						spawn_pickup(Items.roll_gem(map_level), 1, player.position + player.facing * 10.0 + Vector2(-6, 0))
 					spawn_pickup(Items.roll_loot(map_level + 1, true), 1, player.position + player.facing * 10.0)
 				elif map_name.begins_with("dg_") or map_name == Abyss.NAME:
+					var fur := Deco.roll_loot(0.08)
+					if fur != "":
+						spawn_pickup(fur, 1, player.position + player.facing * 10.0 + Vector2(0, 8))
 					if randf() < 0.35:
 						spawn_pickup(Items.roll_gem(map_level), 1, player.position + player.facing * 10.0 + Vector2(-6, 0))
 					Game.add_item("trank", 1)
@@ -2815,6 +2821,9 @@ func do_interact() -> void:
 		if n.near(player.position) and n.npc_id == "greta":
 			hud.open_menu("hof")
 			return
+		if n.near(player.position) and n.npc_id == "zimmermann":
+			hud.open_menu("zimmermann")
+			return
 		if n.near(player.position):
 			var shop_id: String = n.npc_id
 			if Items.SHOPS.has(shop_id) and Game.flags.get(shop_id + "_talk", false):
@@ -2832,6 +2841,12 @@ func do_interact() -> void:
 			"D":
 				Game.toast.emit("Die Tür ist verriegelt.", Color("d0d0d0"))
 				return
+	if map_name == Home.NAME:
+		var dt := world.tile_at(front)
+		if Deco.can_place(world, dt):
+			hud.deco_tile = dt
+			hud.open_menu("deko")
+			return
 	if map_name == "world":
 		for p2 in [player.position + player.facing * 14.0, player.position + player.facing * 24.0]:
 			var wt := world.tile_at(p2)
@@ -4116,3 +4131,30 @@ func _farm_interact(front: Vector2) -> bool:
 		if Farm.interact(self, world.tile_at(p)):
 			return true
 	return false
+
+
+# ------------------------------------------------------------------ v2.2 carpenter
+var _carp_pos := Vector2.ZERO
+
+
+func carpenter_pos() -> Vector2:
+	if _carp_pos != Vector2.ZERO or map_name != "world":
+		return _carp_pos
+	for town in wdata["towns"]:
+		if town["name"] == "Hollerbrunn":
+			var st := Vector2i(int(town["stone"][0]), int(town["stone"][1]))
+			# open square in the south-east of the village, inside the palisade
+			var t := st + Vector2i(7, 10)
+			if _solid_tile(t):
+				t = _walkable_near(t, world.region_at(st.x, st.y), 0)
+			_carp_pos = Vector2((t.x + 0.5) * T, (t.y + 0.5) * T)
+	return _carp_pos
+
+
+func _spawn_carpenter() -> void:
+	var npc := Npc.new()
+	npc.main = self
+	npc.setup_special("zimmermann", "Zimmermann Anselm")
+	npc.position = carpenter_pos()
+	entities.add_child(npc)
+	npcs.append(npc)

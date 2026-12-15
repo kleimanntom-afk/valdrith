@@ -359,6 +359,9 @@ func die() -> void:
 func _drop_legendary(chance: float) -> void:
 	chance = minf(0.95, chance * Game.ng_legend_mult())
 	main.spawn_pickup(Items.roll_gem(level + 2), 1, position + Vector2(-16, 0))
+	var fur := Deco.roll_loot(0.25)
+	if fur != "":
+		main.spawn_pickup(fur, 1, position + Vector2(-16, 14))
 	if randf() < (0.2 if rift_k >= 0 else 0.3):
 		main.spawn_pickup(Items.roll_set(maxi(level, 1) + 1), 1, position + Vector2(16, 8))
 	var lid := Items.roll_legendary(maxi(level, 1) + 1, chance)

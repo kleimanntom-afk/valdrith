@@ -187,6 +187,10 @@ const RECIPES := [
 	{"id": "maisbrot", "name": "Maisbrot", "skill": "kochen", "cost": {"mais": 2, "ei": 1}, "min": 12.0, "station": "fire"},
 	{"id": "frosttorte", "name": "Frostbeerentorte", "skill": "kochen", "cost": {"frostbeere": 2, "milch": 1, "ei": 1}, "min": 20.0, "station": "fire"},
 	{"id": "kuerbiskuchen", "name": "Kürbiskuchen", "skill": "kochen", "cost": {"kuerbis": 1, "ei": 1, "milch": 1}, "min": 25.0, "station": "fire"},
+	{"id": "moebel_hocker", "name": "Möbel: Hocker", "skill": "handwerk", "cost": {"holz": 3}, "station": "bench"},
+	{"id": "moebel_kisten", "name": "Möbel: Kistenstapel", "skill": "handwerk", "cost": {"holz": 6}, "min": 5.0, "station": "bench"},
+	{"id": "moebel_fass", "name": "Möbel: Fässerstapel", "skill": "handwerk", "cost": {"holz": 5, "erz": 1}, "min": 10.0, "station": "bench"},
+	{"id": "moebel_weinfass", "name": "Möbel: Weinfass", "skill": "handwerk", "cost": {"holz": 6, "erz": 2}, "min": 15.0, "station": "bench"},
 	{"id": "futter", "name": "Tierfutter mahlen", "skill": "landwirtschaft", "cost": {"mais": 1}, "station": ""},
 	{"id": "trank", "name": "Heiltrank brauen", "skill": "heilkunde", "cost": {"kraeuter": 2}, "station": "brew"},
 	{"id": "manatrank", "name": "Manatrank", "skill": "heilkunde", "cost": {"pilze": 2, "kraeuter": 1}, "min": 8.0, "station": "brew"},
@@ -945,6 +949,9 @@ func _craft(id: String) -> String:
 			inv[id] = int(inv.get(id, 0)) + 1
 			return "Geschliffen: %s!" % Items.gem_name(id)
 		return "Der Stein zerspringt beim Schleifen."
+	if id.begins_with("moebel_"):
+		inv[id] = int(inv.get(id, 0)) + 1
+		return "Gebaut: %s. Stell es in deinem Haus auf." % Deco.name(id)
 	if id == "futter":
 		inv["futter"] = int(inv.get("futter", 0)) + 4
 		return "Du mahlst 4× Tierfutter."

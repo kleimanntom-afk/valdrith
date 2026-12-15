@@ -771,10 +771,17 @@ func _build_menu() -> void:
 		tab_list.append(["arena", "Arena"])
 	if menu_tab == "hof":
 		tab_list.append(["hof", "Hof"])
+	if menu_tab == "deko":
+		tab_list.append(["deko", "Einrichten"])
+	if menu_tab == "zimmermann":
+		tab_list.append(["zimmermann", "Zimmermann"])
 	if menu_tab == "keys":
 		tab_list.append(["keys", "Steuerung"])
 	if menu_tab == "look":
 		tab_list = [["look", "Aussehen"]]
+	# workplace menus: only the workplace and the inventory, so the bar never overflows
+	if menu_tab in ["hof", "deko", "zimmermann"]:
+		tab_list = [[menu_tab, {"hof": "Hof", "deko": "Einrichten", "zimmermann": "Zimmermann"}[menu_tab]], ["gear", "Inventar"]]
 	if menu_tab == "players" or (Net.active and not Net.peers.is_empty()):
 		tab_list.append(["players", "Spieler"])
 	if menu_tab == "tavern" or not main.pvp_invite_in.is_empty() or not main.pvp.is_empty():
@@ -843,6 +850,10 @@ func _build_menu() -> void:
 			_tab_arena(body)
 		"hof":
 			_tab_farm(body)
+		"deko":
+			_tab_deco(body)
+		"zimmermann":
+			_tab_carpenter(body)
 		"keys":
 			_tab_keys(body)
 		"look":
@@ -1969,7 +1980,7 @@ func _tab_gear(body: Control) -> void:
 		if int(Game.inv.get(k, 0)) > 0:
 			keys.append(k)
 	for k in Game.inv:
-		if Items.is_gem(str(k)) and int(Game.inv[k]) > 0:
+		if (Items.is_gem(str(k)) or Deco.is_item(str(k))) and int(Game.inv[k]) > 0:
 			keys.append(k)
 	var shown := 0
 	for k in keys:
@@ -3073,3 +3084,139 @@ func _tab_farm(body: Control) -> void:
 	var tl := Ui.label("Greta zahlt den vollen Preis. Am Lagerfeuer kochst du aus Ernte, Eiern und Milch starke Mahlzeiten.", 6, Ui.TEXT_DIM)
 	tl.autowrap_mode = TextServer.AUTOWRAP_WORD
 	right.add_child(tl)
+
+
+# ------------------------------------------------------------------ v2.2 house design
+var deco_tile := Vector2i(-1, -1)
+var deco_rot := 0
+var deco_wood := 0
+
+
+func _wood_row(parent: Control, cur: int, cb: Callable) -> void:
+	parent.add_child(Ui.label("Holz", 8, Ui.GOLD))
+	var grid := GridContainer.new()
+	grid.columns = 3
+	for i in Deco.WOODS.size():
+		var wi: int = i
+		var wb := _button(("● " if cur == i else "") + str(Deco.WOODS[i][0]), func(): cb.call(wi))
+		wb.add_theme_font_size_override("font_size", 7)
+		var tc: Color = Color(0.78, 0.55, 0.35) * (Deco.WOODS[i][1] as Color)
+		wb.add_theme_color_override("font_color", tc.lightened(0.25))
+		grid.add_child(wb)
+	parent.add_child(grid)
+
+
+func _deco_msg(t: String) -> void:
+	menu_msg = t
+	Game.save_game()
+	_build_menu()
+
+
+func _tab_deco(body: Control) -> void:
+	var t := deco_tile
+	var e := Deco.at(t)
+	var left := _column(body, "Platz", true, 170)
+	if not e.is_empty():
+		var nm := Deco.name(Deco.item(str(e["k"])))
+		left.add_child(Ui.label(nm, 9, Ui.GOLD))
+		left.add_child(_button("Drehen ⟳", func():
+			Deco.rotate(main, t)
+			Game.save_game()
+			_build_menu()))
+		if Deco.LIST[str(e["k"])][1] != "rug":
+			_wood_row(left, int(e.get("w", 0)), func(w: int):
+				Deco.set_wood(main, t, w)
+				Game.save_game()
+				_build_menu())
+		left.add_child(_button("Einlagern (zurück ins Inventar)", func():
+			_deco_msg(Deco.store(main, t))))
+		var hint := Ui.label("Zum Verschieben: einlagern und an anderer Stelle neu aufstellen.", 7, Ui.TEXT_DIM)
+		hint.autowrap_mode = TextServer.AUTOWRAP_WORD
+		left.add_child(hint)
+	else:
+		var rr := HBoxContainer.new()
+		rr.add_child(Ui.label("Ausrichtung: %s" % ["Süden", "Osten", "Norden", "Westen"][deco_rot], 8, Ui.TEXT))
+		rr.add_child(_button("⟳", func():
+			deco_rot = (deco_rot + 1) % 4
+			_build_menu()))
+		left.add_child(rr)
+		_wood_row(left, deco_wood, func(w: int):
+			deco_wood = w
+			_build_menu())
+		var any := false
+		for k in Deco.LIST:
+			var id := Deco.item(k)
+			var n := int(Game.inv.get(id, 0))
+			if n <= 0:
+				continue
+			any = true
+			var kk: String = k
+			var b := _button("%s (%d) aufstellen" % [Deco.name(id), n], func():
+				_deco_msg(Deco.place(main, t, kk, deco_rot, deco_wood)))
+			b.add_theme_font_size_override("font_size", 7)
+			left.add_child(b)
+		if not any:
+			var nl := Ui.label("Du hast keine Möbel dabei. Zimmermann Anselm in Hollerbrunn verkauft welche, einfache baust du an der Werkbank, und seltene Stücke findest du in Truhen und bei Bossen.", 7, Ui.TEXT_DIM)
+			nl.autowrap_mode = TextServer.AUTOWRAP_WORD
+			left.add_child(nl)
+	var right := _column(body, "Raum gestalten", true, 150)
+	right.add_child(Ui.label("Boden", 8, Ui.GOLD))
+	var cur_f := str(Game.flags.get("home_floor", "holz"))
+	for f in Deco.FLOORS:
+		var fk: String = f[0]
+		var fb := _button(("● " if cur_f == fk else "") + str(f[1]), func():
+			Game.flags["home_floor"] = fk
+			main.view.on_map_loaded()
+			_deco_msg("Neuer Boden: %s." % str(f[1])))
+		fb.add_theme_font_size_override("font_size", 7)
+		right.add_child(fb)
+	right.add_child(Ui.label("Wandfarbe", 8, Ui.GOLD))
+	var grid := GridContainer.new()
+	grid.columns = 3
+	for i in Deco.WALLS.size():
+		var wi: int = i
+		var wb := _button(("● " if int(Game.flags.get("home_wall", 0)) == i else "") + str(Deco.WALLS[i][0]), func():
+			Game.flags["home_wall"] = wi
+			main.view.on_map_loaded()
+			_deco_msg("Neue Wandfarbe: %s." % str(Deco.WALLS[wi][0])))
+		wb.add_theme_font_size_override("font_size", 7)
+		wb.add_theme_color_override("font_color", (Deco.WALLS[i][1] as Color).lightened(0.4))
+		grid.add_child(wb)
+	right.add_child(grid)
+	var tip := Ui.label("Teppiche nebeneinander verschmelzen zu einem großen Teppich.", 7, Ui.TEXT_DIM)
+	tip.autowrap_mode = TextServer.AUTOWRAP_WORD
+	right.add_child(tip)
+
+
+func _tab_carpenter(body: Control) -> void:
+	var left := _column(body, "Möbel von Anselm", true, 200)
+	for k in Deco.LIST:
+		var d: Array = Deco.LIST[k]
+		if d[4] != "shop":
+			continue
+		var kk: String = k
+		var row := HBoxContainer.new()
+		var have := int(Game.inv.get(Deco.item(k), 0))
+		var nm := Ui.label("%s%s" % [d[0], (" (%d)" % have) if have > 0 else ""], 8, Ui.TEXT)
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(nm)
+		var b := _button("%d Gold" % int(d[3]), func(): _deco_msg(Deco.buy(kk)))
+		b.add_theme_font_size_override("font_size", 7)
+		row.add_child(b)
+		left.add_child(row)
+	var right := _column(body, "Werkbank & Beute", true, 120)
+	var t1 := Ui.label("An jeder Werkbank baust du selbst:", 7, Ui.TEXT_DIM)
+	t1.autowrap_mode = TextServer.AUTOWRAP_WORD
+	right.add_child(t1)
+	for k in Deco.CRAFT:
+		var cost: Dictionary = Deco.CRAFT[k]
+		var parts := []
+		for c in cost:
+			parts.append("%d %s" % [cost[c], Items.item_name(c)])
+		right.add_child(Ui.label("%s: %s" % [Deco.LIST[k][0], ", ".join(parts)], 7, Ui.TEXT))
+	var t2 := Ui.label("Seltene Stücke wie die Goldene Waffenwand, die Prunksäule oder der Goldene Prunkteppich liegen manchmal in Gewölbetruhen oder fallen bei Bossen.", 7, Ui.TEXT_DIM)
+	t2.autowrap_mode = TextServer.AUTOWRAP_WORD
+	right.add_child(t2)
+	var t3 := Ui.label("Aufstellen: In deinem Haus vor einen freien Platz stellen und Aktion drücken.", 7, Color("c8e0a8"))
+	t3.autowrap_mode = TextServer.AUTOWRAP_WORD
+	right.add_child(t3)
