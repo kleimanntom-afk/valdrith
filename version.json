@@ -1,0 +1,17 @@
+{
+ "code": 24,
+ "name": "2.2.0",
+ "notes": "Hof mit Feldern und Tieren, Haus einrichten, sichere Städte, Charaktererstellung, neuer Talentbaum.",
+ "win": {
+  "parts": [
+   "win/Valdrith.exe.part00",
+   "win/Valdrith.exe.part01",
+   "win/Valdrith.exe.part02",
+   "win/Valdrith.exe.part03"
+  ],
+  "sha256": "291279fc66677b5a6b4a96b84703bac1fc9a87f2f810294d8750871a75c54c74"
+ },
+ "apk": {
+  "file": "Valdrith.apk"
+ }
+}
