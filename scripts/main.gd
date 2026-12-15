@@ -110,6 +110,9 @@ void fragment() {
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--test") or a == "--autotest":
 			testing = true
+	if not testing:
+		Updater.changed.connect(_on_update_state)
+		Updater.check()
 	if not testing and not Game.intro_seen:
 		play_intro(true)
 	else:
@@ -4158,3 +4161,14 @@ func _spawn_carpenter() -> void:
 	npc.position = carpenter_pos()
 	entities.add_child(npc)
 	npcs.append(npc)
+
+
+func _on_update_state() -> void:
+	if Updater.state == "available" and not _update_told:
+		_update_told = true
+		Game.toast.emit("Update: Valdrith %s ist da! Installieren unter Optionen › Spiel." % str(Updater.info.get("name", "")), Color("ffe080"))
+	if hud.menu != null and hud.menu_tab == "options":
+		hud._build_menu()
+
+
+var _update_told := false

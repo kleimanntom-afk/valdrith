@@ -1362,6 +1362,23 @@ func _options_game(body: Control) -> void:
 		menu_tab = "keys"
 		menu_msg = ""
 		_build_menu()))
+	right.add_child(Ui.label("Updates · installiert: %s" % Updater.NAME, 8, Ui.GOLD))
+	if Updater.message != "":
+		right.add_child(Ui.label(Updater.message, 7, Color("ffe080") if Updater.available() else Ui.TEXT_DIM))
+	if Updater.state == "downloading":
+		right.add_child(Ui.label("%d %%" % roundi(Updater.progress * 100.0), 8, Ui.TEXT))
+	elif Updater.available():
+		var notes := str(Updater.info.get("notes", ""))
+		if notes != "":
+			right.add_child(Ui.label(notes, 7, Ui.TEXT_DIM))
+		right.add_child(_button("Jetzt installieren", func():
+			Updater.install()
+			_build_menu()))
+	else:
+		right.add_child(_button("Nach Updates suchen", func():
+			Updater.check()
+			menu_msg = "Suche nach Updates …"
+			_build_menu()))
 	var qa := _button(("☑" if Game.flags.get("quest_arrow", true) else "☐") + " Questpfeil anzeigen", func():
 		Game.flags["quest_arrow"] = not Game.flags.get("quest_arrow", true)
 		_build_menu())
