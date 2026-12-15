@@ -2003,6 +2003,7 @@ func _make_proxy(e: Node) -> Dictionary:
 			"elder": ["res://assets/chars/Mage.glb", Color(0.75, 0.72, 0.7)],
 			"markt": ["res://assets/chars/Rogue_Hooded.glb", Color(1.2, 0.75, 0.7)],
 			"arena": ["res://assets/chars/Knight.glb", Color(1.15, 0.85, 0.6)],
+			"wache": ["res://assets/chars/Knight.glb", Color(0.78, 0.82, 0.9)],
 			"mage": ["res://assets/chars/Mage.glb", Color(1, 1, 1)],
 			"smith": ["res://assets/chars/Barbarian.glb", Color(0.9, 0.85, 0.8)],
 			"merchant": ["res://assets/chars/Rogue.glb", Color(1.0, 0.9, 0.75)],
@@ -2018,7 +2019,7 @@ func _make_proxy(e: Node) -> Dictionary:
 			"jorin": ["res://assets/chars/Rogue.glb", Color(1.05, 0.95, 0.75)],
 		}
 		var d: Array = defs.get(id, defs["elder"])
-		var unique := ["elder", "markt", "arena", "hild", "omarin", "elva", "reinhold", "runa", "kasimir", "berta", "tarek", "jorin"]
+		var unique := ["wache", "elder", "markt", "arena", "hild", "omarin", "elva", "reinhold", "runa", "kasimir", "berta", "tarek", "jorin"]
 		var px2 := _humanoid(d[0], 0.55, d[1] if unique.has(id) else Color.WHITE)
 		_hide_npc_weapons(px2["model"], id)
 		if not unique.has(id):
@@ -2177,6 +2178,8 @@ func _hide_npc_weapons(model: Node, id: String) -> void:
 		for w in ["Sword", "Shield", "Axe", "Crossbow", "Dagger", "Wand", "Spellbook", "Mug", "Knife", "Throwable", "Staff"]:
 			if nm.contains(w):
 				weapon = true
+		if id == "wache" and (nm == "1H_Sword" or nm == "Badge_Shield"):
+			weapon = false
 		if id == "mage" and nm == "2H_Staff":
 			weapon = false
 		if id == "smith" and nm.contains("Axe") and nm.begins_with("1H"):

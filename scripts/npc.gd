@@ -95,6 +95,8 @@ func _process(delta: float) -> void:
 			if stuck_t > 2.0 or d > 200.0:
 				stuck_t = 0.0
 				position = main.player.position - main.player.facing * 14.0
+	elif main and npc_id == "wache":
+		SafeZone.guard_tick(self, delta)
 	elif main and npc_id != "" and not main.map_name.begins_with("arena"):
 		_idle_walk(delta)
 	bob = -absf(sin(t * (9.0 if moving else 1.5))) * (1.2 if moving else 0.8)
@@ -204,6 +206,13 @@ func dialog() -> Array:
 		return main.wanderer_dialog(self)
 	if npc_id == "resident":
 		return main.resident_dialog(self)
+	if npc_id == "wache":
+		var lines := [
+			"Innerhalb der Palisaden bist du sicher. Kein Ungeheuer kommt an uns vorbei.",
+			"Halte die Augen offen da draußen. Hier drinnen passen wir auf dich auf.",
+			"Seit die Risse aufbrachen, stehen wir Tag und Nacht am Tor.",
+		]
+		return [lines[seed_i % lines.size()]]
 	var f := Game.flags
 	match npc_id:
 		"elder":

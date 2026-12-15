@@ -48,15 +48,22 @@ func move(v: Vector2) -> bool:
 	var hit := false
 	if slow_t > 0.0:
 		v *= 0.45
+	var keep_out := (self is Enemy and not (self is Companion)) or self is Boss
+	if keep_out and SafeZone.safe_at(main, position):
+		keep_out = false
 	if v.x != 0.0:
 		var np := position + Vector2(v.x, 0)
-		if not (main.world.blocked_naval(np, radius) if naval else main.world.blocked(np, radius)):
+		if keep_out and SafeZone.safe_at(main, np):
+			hit = true
+		elif not (main.world.blocked_naval(np, radius) if naval else main.world.blocked(np, radius)):
 			position = np
 		else:
 			hit = true
 	if v.y != 0.0:
 		var np2 := position + Vector2(0, v.y)
-		if not (main.world.blocked_naval(np2, radius) if naval else main.world.blocked(np2, radius)):
+		if keep_out and SafeZone.safe_at(main, np2):
+			hit = true
+		elif not (main.world.blocked_naval(np2, radius) if naval else main.world.blocked(np2, radius)):
 			position = np2
 		else:
 			hit = true

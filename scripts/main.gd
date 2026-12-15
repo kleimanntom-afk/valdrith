@@ -898,6 +898,8 @@ func load_map(n: String, spawn: String) -> void:
 					entities.add_child(npc)
 					npcs.append(npc)
 	if n == "world":
+		SafeZone.build(self)
+		SafeZone.spawn_guards(self)
 		_spawn_wanderers()
 		_spawn_market()
 		_spawn_arena_master()
@@ -2329,6 +2331,9 @@ func get_move_input() -> Vector2:
 	return v
 
 
+var _was_safe := false
+
+
 func _process(delta: float) -> void:
 	if player == null:
 		return
@@ -2340,6 +2345,11 @@ func _process(delta: float) -> void:
 	var vs := get_viewport_rect().size
 	world.view_rect = Rect2(camera.get_screen_center_position() - vs / 2.0, vs)
 	_check_tile_under_player()
+	var now_safe := SafeZone.safe_at(self, player.position)
+	if now_safe != _was_safe:
+		_was_safe = now_safe
+		if now_safe:
+			Game.toast.emit("Sichere Zone: %s" % in_town(world.tile_at(player.position), 0), Color("a0e0a0"))
 	if map_name == "world" and player:
 		_spawner(delta)
 		_discover(delta)

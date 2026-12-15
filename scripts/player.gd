@@ -388,6 +388,8 @@ func dodge() -> void:
 func take_damage(d: float, dir: Vector2, elem := "") -> void:
 	if invuln > 0.0 or Game.hp <= 0.0:
 		return
+	if main.duel.is_empty() and SafeZone.safe_at(main, position):
+		return
 	var res := Game.resist(elem) if elem != "" else 0.0
 	var dmg := Game.damage_taken(d) * (1.0 - res)
 	if elem != "":
