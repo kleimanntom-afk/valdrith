@@ -10,7 +10,7 @@ const LEN := 42.0
 const CAPTIONS := [
 	[1.5, 6.5, "Einst schlug im Herzen von Aetheria das Weltenherz."],
 	[7.0, 11.8, "Sein Licht hielt die Welt zusammen: Götter, Völker und Land."],
-	[12.6, 16.6, "Doch der Kult des Abgrunds zerschlug es in fünf Splitter."],
+	[12.3, 16.7, "Doch der Kult des Abgrunds zerschlug es in fünf Splitter."],
 	[18.0, 25.0, "Risse brachen auf, und aus ihnen kroch das Grauen."],
 	[26.0, 32.5, "Nur in Hollerbrunn glimmt noch Hoffnung."],
 	[33.5, 40.5, "Die Splitter warten. Dein Weg beginnt."],
@@ -42,6 +42,8 @@ var hero := Vector3.ZERO
 var spawned: Array = []
 var _day := 0.0
 var _world_on := false
+var _vo: AudioStreamPlayer
+var _vo_next := 0
 
 
 func _ready() -> void:
@@ -60,6 +62,10 @@ func _ready() -> void:
 	main.overlay.visible = false
 	_day = main.day_time
 	Game.play_music("title")
+	_vo = AudioStreamPlayer.new()
+	_vo.process_mode = Node.PROCESS_MODE_ALWAYS
+	_vo.volume_db = 2.0
+	add_child(_vo)
 
 
 # ------------------------------------------------------------------ heart scene
@@ -317,6 +323,13 @@ func _process(delta: float) -> void:
 	if done:
 		return
 	t += delta
+	# narration: a dark male voice reads each caption as it appears
+	if _vo_next < CAPTIONS.size() and t >= float(CAPTIONS[_vo_next][0]):
+		var path := "res://audio/intro_vo_%d.ogg" % (_vo_next + 1)
+		if ResourceLoader.exists(path):
+			_vo.stream = load(path)
+			_vo.play()
+		_vo_next += 1
 	if t < WORLD_T:
 		var a := t * 0.25
 		var dist := lerpf(8.5, 6.2, clampf(t / SHATTER_T, 0.0, 1.0))
@@ -412,6 +425,8 @@ func finish() -> void:
 	if done:
 		return
 	done = true
+	if _vo:
+		_vo.stop()
 	for e in spawned:
 		if is_instance_valid(e):
 			e.queue_free()

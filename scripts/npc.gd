@@ -95,8 +95,80 @@ func _process(delta: float) -> void:
 			if stuck_t > 2.0 or d > 200.0:
 				stuck_t = 0.0
 				position = main.player.position - main.player.facing * 14.0
+	elif main and npc_id != "" and not main.map_name.begins_with("arena"):
+		_idle_walk(delta)
 	bob = -absf(sin(t * (9.0 if moving else 1.5))) * (1.2 if moving else 0.8)
 	queue_redraw()
+
+
+# ------------------------------------------------------------------ v2.2 idle life
+var _goal := Vector2.ZERO
+var _wait := -1.0
+var _route: Array = []
+var _route_i := 0
+
+
+## Town folk take a few steps now and then and return; wandering quest NPCs walk a small route.
+func _idle_walk(delta: float) -> void:
+	if home == Vector2.ZERO:
+		home = position
+	if _wait < 0.0:
+		_wait = randf_range(1.0, 6.0)
+	var p: Vector2 = main.player.position
+	# stand still and face the hero while he is close (talking, shopping)
+	if p.distance_to(position) < 34.0:
+		flip = p.x < position.x
+		_goal = Vector2.ZERO
+		return
+	if _goal == Vector2.ZERO:
+		_wait -= delta
+		if _wait > 0.0:
+			return
+		_wait = randf_range(3.0, 9.0)
+		if region_k >= 0:
+			if _route.is_empty():
+				_make_route()
+			_route_i = (_route_i + 1) % maxi(1, _route.size())
+			_goal = _route[_route_i] if not _route.is_empty() else home
+		else:
+			# a few steps around the own spot, then back home
+			if position.distance_to(home) > 6.0:
+				_goal = home
+			else:
+				var ang := randf() * TAU
+				_goal = home + Vector2(cos(ang), sin(ang)) * randf_range(10.0, 26.0)
+		var gt: Vector2i = main.world.tile_at(_goal)
+		if main.world.blocked(_goal, radius) or main.world.get_c(gt.x, gt.y) == "D" or main.world.get_c(gt.x, gt.y - 1) == "D" or main.world.get_c(gt.x, gt.y + 1) == "D":
+			_goal = Vector2.ZERO
+			return
+	var to := _goal - position
+	if to.length() < 2.0:
+		_goal = Vector2.ZERO
+		return
+	var spd := 26.0 if region_k < 0 else 32.0
+	var blocked := move(to.normalized() * spd * delta)
+	moving = true
+	flip = to.x < 0.0
+	if blocked:
+		stuck_t += delta
+		if stuck_t > 1.2:
+			stuck_t = 0.0
+			_goal = Vector2.ZERO
+	else:
+		stuck_t = 0.0
+
+
+func _make_route() -> void:
+	_route = [home]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(npc_id)
+	for i in 3:
+		for tries in 12:
+			var ang := rng.randf() * TAU
+			var c := home + Vector2(cos(ang), sin(ang)) * rng.randf_range(60.0, 140.0)
+			if not main.world.blocked(c, radius):
+				_route.append(c)
+				break
 
 
 ## Escorted NPCs can be hurt by monsters.

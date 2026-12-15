@@ -2351,43 +2351,48 @@ func _tab_event(body: Control) -> void:
 	_tasks_column(body)
 
 
+var talent_sel := ""
+
+
 func _tab_talents(body: Control) -> void:
-	for b in Talents.BRANCHES:
-		var br: String = b
-		var col := _column(body, "%s · %d" % [Talents.BRANCHES[br], Talents.in_branch(br)], true, 100)
-		for row in Talents.ROW_NEED.size():
-			var open := Talents.row_open(br, row)
-			if row > 0:
-				col.add_child(Ui.label(("Reihe %d" % (row + 1)) + ("" if open else " · ab %d Punkten hier" % Talents.ROW_NEED[row]), 6, Ui.GOLD_DIM if open else Color(0.5, 0.45, 0.4)))
-			for id in Talents.LIST:
-				var t: Array = Talents.LIST[id]
-				if t[0] != br or int(t[1]) != row:
-					continue
-				var tid: String = id
-				var rk := Talents.rank(tid)
-				var mx := int(t[5])
-				var h := HBoxContainer.new()
-				h.add_theme_constant_override("separation", 3)
-				var v := VBoxContainer.new()
-				v.add_theme_constant_override("separation", 0)
-				v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				var nl := Ui.label("%s  %d/%d" % [t[2], rk, mx], 7, Ui.GOLD if rk >= mx else (Ui.TEXT if open else Color(0.5, 0.48, 0.45)))
-				v.add_child(nl)
-				var dl := Ui.label(Talents.describe(tid, maxi(1, rk)), 6, Color("b8f0a0") if rk > 0 else Ui.TEXT_DIM)
-				dl.autowrap_mode = TextServer.AUTOWRAP_WORD
-				v.add_child(dl)
-				h.add_child(v)
-				var pb := _button("+", func():
-					menu_msg = Talents.learn(tid)
-					_build_menu())
-				pb.add_theme_font_size_override("font_size", 8)
-				pb.custom_minimum_size = Vector2(16, 14)
-				pb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-				pb.disabled = not Talents.can_learn(tid)
-				h.add_child(pb)
-				col.add_child(h)
+	var holder := _card(body, "", 0, true)
+	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var tree := TalentTreeView.new()
+	tree.sel = talent_sel
+	tree.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tree.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tree.custom_minimum_size = Vector2(250, 190)
+	holder.add_child(tree)
+	tree.selected.connect(func(id: String):
+		talent_sel = id
+		Game.play_sfx("select", 0.0)
+		_build_menu())
+	tree.learned.connect(func(id: String):
+		talent_sel = id
+		menu_msg = Talents.learn(id)
+		_build_menu())
 	var right := _column(body, "Punkte & Boni", true, 120)
 	right.add_child(Ui.label("Freie Talentpunkte: %d" % Talents.free_points(), 9, Ui.GOLD if Talents.free_points() > 0 else Ui.TEXT))
+	if talent_sel != "" and Talents.LIST.has(talent_sel):
+		var td: Array = Talents.LIST[talent_sel]
+		var trk := Talents.rank(talent_sel)
+		right.add_child(Ui.label("%s  %d/%d" % [td[2], trk, int(td[5])], 9, TalentTreeView.BR_COL[td[0]].lightened(0.3)))
+		var dl := Ui.label(Talents.describe(talent_sel, maxi(1, trk)), 7, Color("b8f0a0") if trk > 0 else Ui.TEXT)
+		dl.autowrap_mode = TextServer.AUTOWRAP_WORD
+		right.add_child(dl)
+		if trk < int(td[5]):
+			var nx := Ui.label("Nächster Rang: " + Talents.describe(talent_sel, trk + 1), 7, Ui.TEXT_DIM)
+			nx.autowrap_mode = TextServer.AUTOWRAP_WORD
+			right.add_child(nx)
+		var lb := _button("Lernen", func():
+			menu_msg = Talents.learn(talent_sel)
+			_build_menu())
+		lb.disabled = not Talents.can_learn(talent_sel)
+		right.add_child(lb)
+	else:
+		var hl := Ui.label("Tippe auf ein Talent für Infos, ein zweites Mal lernt es.", 7, Ui.TEXT_DIM)
+		hl.autowrap_mode = TextServer.AUTOWRAP_WORD
+		right.add_child(hl)
 	var il := Ui.label("Jeder geschlossene Riss gibt 1 Punkt (bisher %d)." % Talents.earned(), 7, Ui.TEXT_DIM)
 	il.autowrap_mode = TextServer.AUTOWRAP_WORD
 	right.add_child(il)
