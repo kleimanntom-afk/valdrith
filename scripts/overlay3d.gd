@@ -62,11 +62,13 @@ func _draw() -> void:
 	for mk in fx.marks:
 		var k: float = mk["t"] / mk["life"]
 		var pts := PackedVector2Array()
-		for i in 25:
+		for i in 24:
 			var a := TAU * i / 24.0
 			pts.append(view.to_screen(mk["p"] + Vector2.from_angle(a) * mk["r"], 0.05))
 		var mc: Color = mk["c"]
-		draw_colored_polygon(pts, Color(mc.r, mc.g, mc.b, 0.12 + 0.2 * k))
+		if (pts[0] - pts[12]).length() > 2.0:
+			draw_colored_polygon(pts, Color(mc.r, mc.g, mc.b, 0.12 + 0.2 * k))
+		pts.append(pts[0])
 		draw_polyline(pts, Color(mc.r, mc.g, mc.b, 0.9), 1.5)
 		var inner := PackedVector2Array()
 		for i in 25:
