@@ -867,6 +867,42 @@ func _card(parent: Control, title_text: String, min_w := 0.0, expand := true) ->
 	return v
 
 
+## Sub-tabs inside a menu tab: draws a row of buttons and returns [selected id, content box].
+var sub_tab := {}
+
+
+func _subtabs(body: Control, key: String, defs: Array) -> Array:
+	var ids := defs.map(func(d): return d[0])
+	var cur: String = sub_tab.get(key, defs[0][0])
+	if not ids.has(cur):
+		cur = defs[0][0]
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_theme_constant_override("separation", 4)
+	body.add_child(v)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 3)
+	v.add_child(row)
+	for d in defs:
+		var did: String = d[0]
+		var b := _button(str(d[1]), func():
+			sub_tab[key] = did
+			menu_msg = ""
+			_build_menu())
+		b.add_theme_font_size_override("font_size", 8)
+		if did == cur:
+			b.add_theme_stylebox_override("normal", Ui.box(Color(0.2, 0.17, 0.11, 1.0), Ui.GOLD_DIM, 1, 3, 3))
+			b.add_theme_color_override("font_color", Ui.GOLD)
+		row.add_child(b)
+	var content := HBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("separation", 8)
+	v.add_child(content)
+	return [cur, content]
+
+
 func _column(parent: Control, title_text: String, scroll := true, min_w := 0.0) -> VBoxContainer:
 	var outer := _card(parent, title_text, min_w)
 	var col := VBoxContainer.new()
@@ -1144,7 +1180,22 @@ func _compare_rows(det: Control, id2: String) -> void:
 	det.add_child(cl)
 
 
-func _tab_options(body: Control) -> void:
+func _tab_options(body0: Control) -> void:
+	var st: Array = _subtabs(body0, "options", [["ton", "Ton & Grafik"], ["spiel", "Spiel"], ["koop", "Koop"], ["transfer", "Spielstand übertragen"]])
+	var body: Control = st[1]
+	match st[0]:
+		"koop":
+			var kc := _column(body, "Koop")
+			_coop_section(kc)
+			return
+		"transfer":
+			var tc := _column(body, "Spielstand übertragen")
+			_transfer_section(tc)
+			_wrap_labels(tc)
+			return
+		"spiel":
+			_options_game(body)
+			return
 	var left := _column(body, "Lautstärke")
 	for bus in Game.VOLUME_BUSES:
 		var row := HBoxContainer.new()
@@ -1188,8 +1239,10 @@ func _tab_options(body: Control) -> void:
 	var gi := Ui.label("Niedrig läuft auf Handys am flüssigsten: geringere Auflösung, kürzere Sichtweite, ohne Schatten und Lichter.", 7, Ui.TEXT_DIM)
 	gi.autowrap_mode = TextServer.AUTOWRAP_WORD
 	left.add_child(gi)
-	_coop_section(left)
-	var right := _column(body, "Spiel", true, 170)
+
+
+func _options_game(body: Control) -> void:
+	var right := _column(body, "Spiel")
 	right.add_child(_button("Spiel speichern", func():
 		Game.save_game()
 		Game.play_sfx("chest", 0.0)
@@ -1198,6 +1251,9 @@ func _tab_options(body: Control) -> void:
 	var info := Ui.label("Das Spiel speichert außerdem automatisch beim Betreten neuer Orte, beim Schließen des Menüs und beim Beenden.", 8, Ui.TEXT_DIM)
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD
 	right.add_child(info)
+	right.add_child(_button("Intro ansehen", func():
+		close_menu()
+		main.play_intro(false)))
 	right.add_child(_button("Steuerung anpassen (Tastatur & Controller)", func():
 		menu_tab = "keys"
 		menu_msg = ""
@@ -1207,7 +1263,6 @@ func _tab_options(body: Control) -> void:
 		_build_menu())
 	qa.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	right.add_child(qa)
-	_transfer_section(right)
 	_wrap_labels(right)
 
 
@@ -1643,9 +1698,17 @@ func _coop_section(col: VBoxContainer) -> void:
 	col.add_child(hint)
 
 
-func _tab_quest(body: Control) -> void:
-	var left := _column(body, "Aufträge")
+func _tab_quest(body0: Control) -> void:
+	var qst: Array = _subtabs(body0, "quest", [["auftraege", "Aufträge"], ["aufgaben", "Tägliche & wöchentliche Aufgaben"], ["story", "Geschichte & Ausrüstung"]])
+	var body: Control = qst[1]
 	var n: int = main.regions_open()
+	if qst[0] == "aufgaben":
+		_tasks_column(body)
+		return
+	if qst[0] == "story":
+		_story_column(body, n)
+		return
+	var left := _column(body, "Aufträge")
 	var shown := 0
 	# requests of wandering NPCs
 	for k in range(n - 1, -1, -1):
@@ -1699,7 +1762,9 @@ func _tab_quest(body: Control) -> void:
 			shown += 1
 	if shown == 0:
 		left.add_child(Ui.label("Keine offenen Aufträge. Neue gibt es in jedem neuen Gebiet.", 8, Ui.TEXT_DIM))
-	_tasks_column(body)
+
+
+func _story_column(body: Control, n: int) -> void:
 	var right := _column(body, "Geschichte", true, 130)
 	var ch: Dictionary = Story.CHAPTERS[main.chapter_of(maxi(0, n - 1))]
 	if Abyss.unlocked():

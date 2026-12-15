@@ -35,6 +35,11 @@ var night := 0.0
 var flash_mat: StandardMaterial3D
 var progress_root: Node3D
 var rift_rings: Array = []
+## Intro cinematic: when cine is on, the camera uses cine_eye/cine_look and chunks follow cine_focus.
+var cine := false
+var cine_focus := Vector3.ZERO
+var cine_eye := Vector3(0, 10, 10)
+var cine_look := Vector3.ZERO
 const VEIL_SHADER := """
 shader_type spatial;
 render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabled;
@@ -1129,7 +1134,7 @@ func _update_chunks(force := false) -> void:
 	var off: Vector2 = main.camera.offset * PX
 	var tx := cam_target.x + off.x
 	var tz := cam_target.z + off.y
-	var ext: Array = VIEW_EXT[Game.gfx]
+	var ext: Array = VIEW_EXT[2] if cine else VIEW_EXT[Game.gfx]
 	var cx0 := floori((tx - ext[0]) / CH)
 	var cx1 := floori((tx + ext[0]) / CH)
 	var cz0 := floori((tz - ext[1]) / CH)
@@ -1143,7 +1148,7 @@ func _update_chunks(force := false) -> void:
 				continue
 			want[cc] = true
 			if (not chunks.has(cc)) or dirty.has(cc):
-				if not force and built >= 1:
+				if not force and built >= (3 if cine else 1):
 					continue
 				if chunks.has(cc):
 					chunks[cc].queue_free()
@@ -1163,7 +1168,10 @@ func _process(delta: float) -> void:
 	if world == null or main.player == null or not is_instance_valid(main.player):
 		return
 	var pp: Vector3 = w3(main.player.position)
-	cam_target = cam_target.lerp(pp, clampf(delta * 7.0, 0.0, 1.0))
+	if cine:
+		cam_target = cine_focus
+	else:
+		cam_target = cam_target.lerp(pp, clampf(delta * 7.0, 0.0, 1.0))
 	_place_camera(delta)
 	_update_chunks()
 	_cull_static(delta)
@@ -1399,6 +1407,11 @@ func refresh_progress() -> void:
 
 
 func _place_camera(_delta: float) -> void:
+	if cine:
+		cam.position = cine_eye
+		cam.look_at(cine_look, Vector3.UP)
+		sun.position = cam_target
+		return
 	var off: Vector2 = main.camera.offset * PX
 	cam.position = cam_target + CAM_OFFSET + Vector3(off.x, 0, off.y)
 	cam.look_at(cam_target + Vector3(off.x, 0.6, off.y), Vector3.UP)

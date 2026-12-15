@@ -106,7 +106,14 @@ void fragment() {
 	layer.add_child(hud)
 	Game.skill_gained.connect(_on_skill_gained)
 	load_map("world", "start")
-	hud.show_title()
+	var testing := false
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--test") or a == "--autotest":
+			testing = true
+	if not testing and not Game.intro_seen:
+		play_intro(true)
+	else:
+		hud.show_title()
 	Game.play_music("title")
 	if Game.migrated:
 		Game.migrated = false
@@ -122,6 +129,27 @@ void fragment() {
 	if OS.get_cmdline_user_args().has("--autotest") and ResourceLoader.exists("res://tests/autotest.gd"):
 		var at: Node = load("res://tests/autotest.gd").new()
 		add_child(at)
+
+
+## Plays the opening cinematic. At game start it ends on the title screen, from the menu back in the game.
+func play_intro(at_start := false) -> void:
+	if map_name != "world":
+		Game.toast.emit("Das Intro läuft nur in der Oberwelt.", Color("ffb080"))
+		return
+	var layer := CanvasLayer.new()
+	layer.layer = 20
+	layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(layer)
+	var it := Intro.new()
+	it.main = self
+	layer.add_child(it)
+	get_tree().paused = false
+	it.finished.connect(func():
+		layer.queue_free()
+		if at_start:
+			hud.show_title()
+		else:
+			Game.play_music("world"))
 
 
 # ------------------------------------------------------------------ maps

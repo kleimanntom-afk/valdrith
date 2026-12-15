@@ -241,6 +241,7 @@ var volumes := {"Master": 1.0, "Music": 0.8, "Combat": 0.9, "Ui": 0.8}
 ## Graphics quality: 0 Niedrig, 1 Mittel, 2 Hoch. Phones start on Niedrig.
 const GFX_NAMES := ["Niedrig", "Mittel", "Hoch"]
 var gfx := 2
+var intro_seen := false
 signal gfx_changed
 
 
@@ -352,7 +353,7 @@ static func key_name(k: int) -> String:
 func save_settings() -> void:
 	var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"volumes": volumes, "keys": keys, "pad": pad_keys, "gfx": gfx}))
+		f.store_string(JSON.stringify({"volumes": volumes, "keys": keys, "pad": pad_keys, "gfx": gfx, "intro": intro_seen}))
 
 
 func _setup_buses() -> void:
@@ -370,6 +371,7 @@ func _setup_buses() -> void:
 			for k in d.get("volumes", {}):
 				if volumes.has(k):
 					volumes[k] = clampf(float(d["volumes"][k]), 0.0, 1.0)
+			intro_seen = bool(d.get("intro", false))
 			if d.has("gfx"):
 				gfx = clampi(int(d["gfx"]), 0, 2)
 			for a in d.get("pad", {}):
