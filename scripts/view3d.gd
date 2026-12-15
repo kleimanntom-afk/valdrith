@@ -79,6 +79,7 @@ const GROUND := {
 	"R": Color(0.3, 0.29, 0.28), "C": Color(0.22, 0.21, 0.2), "Q": Color(0.25, 0.25, 0.23), "~": Color(0.1, 0.12, 0.1),
 	"b": Color(0.33, 0.24, 0.15), "H": Color(0.22, 0.19, 0.16), "I": Color(0.22, 0.19, 0.16), "r": Color(0.22, 0.19, 0.16),
 	"D": Color(0.22, 0.19, 0.16), "Z": Color(0.3, 0.24, 0.17), "Y": Color(0.3, 0.24, 0.17),
+	"u": Color(0.46, 0.31, 0.18), "+": Color(0.2, 0.12, 0.07),
 }
 
 # key -> [scene path, scale, tint]
@@ -577,7 +578,7 @@ func tile_h(x: int, y: int) -> float:
 
 
 const CH_COBBLE := ":GWHIrDC"
-const CH_DIRT := "=ZYbs"
+const CH_DIRT := "=ZYbsu+"
 const CH_GRASS := ".ThxXoF,md"
 const CH_WET := "%qj~"
 
@@ -904,7 +905,7 @@ func _tile_props(x: int, y: int, groups: Dictionary) -> void:
 # ------------------------------------------------------------------ map load
 func on_map_loaded() -> void:
 	world = main.world
-	indoor = main.map_name != "world" and main.map_theme != "sea"
+	indoor = main.map_name != "world" and not main.map_theme in ["sea", "farm"]
 	_parked_boat = null
 	theme = main.map_theme
 	for c in chunk_root.get_children():
@@ -946,6 +947,7 @@ func on_map_loaded() -> void:
 	_build_statics()
 	refresh_progress()
 	refresh_home()
+	refresh_farm()
 	if main.player:
 		cam_target = w3(main.player.position)
 	_update_chunks(true)
@@ -970,6 +972,26 @@ func _build_statics() -> void:
 						_light(Vector3(x + 0.5, 1.2, y + 0.2), Color(1.0, 0.85, 0.6), 1.5, 4.0)
 					else:
 						_light(Vector3(x + 0.5, 1.2, y + 0.5), Color(0.6, 0.75, 1.0), 1.5, 4.0)
+		return
+	if main.map_name == Farm.NAME:
+		var fh := _inst("res://assets/buildings/building_home_B_blue.gltf")
+		var fs := minf(Farm.HOUSE.size.x / 0.85, Farm.HOUSE.size.y / 0.95) * 0.98
+		fh.scale = Vector3(fs, fs * 0.9, fs)
+		fh.position = Vector3(Farm.HOUSE.position.x + Farm.HOUSE.size.x / 2.0, 0, Farm.HOUSE.position.y + Farm.HOUSE.size.y / 2.0)
+		_tint_tree(fh, Color(0.95, 0.85, 0.72))
+		static_root.add_child(fh)
+		_light(Vector3(Farm.DOOR.x + 0.5, 1.4, Farm.DOOR.y + 1.3), Color(1.0, 0.62, 0.3), 1.4, 4.5)
+		_light(Vector3(Farm.FIRE.x + 0.5, 0.8, Farm.FIRE.y + 0.5), Color(1.0, 0.55, 0.2), 2.5, 5.0)
+		var mill := _inst("res://assets/buildings/building_windmill_blue.gltf")
+		mill.position = Vector3(44.5, 0, 9.0)
+		mill.scale = Vector3.ONE * 2.6
+		_tint_tree(mill, Color(0.85, 0.78, 0.7))
+		static_root.add_child(mill)
+		var well := _inst("res://assets/buildings/building_well_blue.gltf")
+		well.position = Vector3(14.5, 0, 20.0)
+		well.scale = Vector3.ONE * 1.2
+		_tint_tree(well, Color(0.85, 0.8, 0.75))
+		static_root.add_child(well)
 		return
 	var wd: Dictionary = main.wdata
 	for tw in wd["towns"]:
@@ -1990,6 +2012,8 @@ func _make_proxy(e: Node) -> Dictionary:
 		pxr["gear_key"] = ""
 		pxr["body_path"] = "res://assets/chars/Rogue.glb"
 		return pxr
+	if e is FarmAnimal:
+		return _farm_animal(e.kind)
 	if e is Npc and not e.quest.is_empty():
 		var bodies := ["res://assets/chars/Barbarian.glb", "res://assets/chars/Rogue.glb", "res://assets/chars/Rogue_Hooded.glb", "res://assets/chars/Mage.glb", "res://assets/chars/Knight.glb"]
 		var wq: Dictionary = e.quest
@@ -2003,6 +2027,7 @@ func _make_proxy(e: Node) -> Dictionary:
 			"elder": ["res://assets/chars/Mage.glb", Color(0.75, 0.72, 0.7)],
 			"markt": ["res://assets/chars/Rogue_Hooded.glb", Color(1.2, 0.75, 0.7)],
 			"arena": ["res://assets/chars/Knight.glb", Color(1.15, 0.85, 0.6)],
+			"greta": ["res://assets/chars/Rogue_Hooded.glb", Color(1.1, 0.95, 0.7)],
 			"wache": ["res://assets/chars/Knight.glb", Color(0.78, 0.82, 0.9)],
 			"mage": ["res://assets/chars/Mage.glb", Color(1, 1, 1)],
 			"smith": ["res://assets/chars/Barbarian.glb", Color(0.9, 0.85, 0.8)],
@@ -2019,7 +2044,7 @@ func _make_proxy(e: Node) -> Dictionary:
 			"jorin": ["res://assets/chars/Rogue.glb", Color(1.05, 0.95, 0.75)],
 		}
 		var d: Array = defs.get(id, defs["elder"])
-		var unique := ["wache", "elder", "markt", "arena", "hild", "omarin", "elva", "reinhold", "runa", "kasimir", "berta", "tarek", "jorin"]
+		var unique := ["greta", "wache", "elder", "markt", "arena", "hild", "omarin", "elva", "reinhold", "runa", "kasimir", "berta", "tarek", "jorin"]
 		var px2 := _humanoid(d[0], 0.55, d[1] if unique.has(id) else Color.WHITE)
 		_hide_npc_weapons(px2["model"], id)
 		if not unique.has(id):
@@ -2697,6 +2722,17 @@ func _update_proxy(px: Dictionary, e: Node, delta: float) -> void:
 		for i in 3:
 			var cl: Node3D = px["parts"]["coil%d" % i]
 			cl.position.y = -0.1 + sin(t * 2.0 + i * 1.2) * 0.15
+		return
+	if px.has("fkind"):
+		var walk := spd > 3.0
+		var sw4 := sin(t * (16.0 if px["fkind"] == "huhn" else 9.0)) * 0.5 if walk else 0.0
+		for i in 4:
+			if px["parts"].has("leg%d" % i):
+				(px["parts"]["leg%d" % i] as Node3D).rotation.x = sw4 * (1.0 if i in [0, 3] else -1.0)
+		if px["parts"].has("head"):
+			var hd2: Node3D = px["parts"]["head"]
+			hd2.rotation.x = (0.6 if fmod(t + float(e.idx), 6.0) < 1.2 else 0.0) if not walk else sin(t * 16.0) * 0.15
+		body.position.y = absf(sin(t * 16.0)) * 0.03 if walk else 0.0
 		return
 	if px.has("ckind") and _animate_v2(px, e, t, spd, body, scale_k):
 		return
@@ -3694,3 +3730,207 @@ func apply_look(px: Dictionary, look: Dictionary) -> void:
 		model.scale = Vector3(base_s.x * 0.93, base_s.y * 0.97, base_s.z * 0.95)
 	else:
 		model.scale = base_s
+
+
+# ------------------------------------------------------------------ v2.2 farm
+var _farm_root: Node3D
+var _farm_mats := {}
+var _farm_meshes := {}
+
+
+func _fmat(c: Color, emit := 0.0, alpha := 1.0) -> StandardMaterial3D:
+	var k := "%s|%f|%f" % [c.to_html(), emit, alpha]
+	if not _farm_mats.has(k):
+		_farm_mats[k] = _std(c, emit, alpha)
+	return _farm_mats[k]
+
+
+func _fmesh(k: String, make: Callable) -> Mesh:
+	if not _farm_meshes.has(k):
+		_farm_meshes[k] = make.call()
+	return _farm_meshes[k]
+
+
+func refresh_farm() -> void:
+	if _farm_root and is_instance_valid(_farm_root):
+		_farm_root.queue_free()
+	_farm_root = null
+	if main.map_name != Farm.NAME:
+		return
+	_farm_root = Node3D.new()
+	static_root.add_child(_farm_root)
+	var wood := _fmat(Color(0.45, 0.32, 0.2))
+	# buildings / building lots
+	var models := {"stall": "building_home_B_blue", "huehner": "building_home_A_blue"}
+	for b in Farm.BUILDINGS:
+		var lot: Rect2i = Farm.BUILDINGS[b]["lot"]
+		var center := Vector3(lot.position.x + lot.size.x / 2.0, 0, lot.position.y + lot.size.y / 2.0)
+		if not Farm.built(b):
+			var sc := _inst("res://assets/buildings/building_scaffolding.gltf")
+			sc.position = center
+			sc.scale = Vector3.ONE * minf(lot.size.x, lot.size.y) * 0.45
+			_farm_root.add_child(sc)
+			_sign(Vector3(lot.position.x + 0.5, 0, lot.end.y + 0.3), Color(0.95, 0.8, 0.3))
+			continue
+		if b == "glashaus":
+			_greenhouse(lot)
+			continue
+		var hn := _inst("res://assets/buildings/%s.gltf" % models[b])
+		var s := minf(lot.size.x / 0.85, lot.size.y / 0.95) * 0.98
+		hn.scale = Vector3(s, s * 0.9, s)
+		hn.position = center
+		_tint_tree(hn, Color(1.05, 0.62, 0.5) if b == "stall" else Color(1.0, 0.85, 0.6))
+		_farm_root.add_child(hn)
+		# feeding trough in the pen
+		var pen: Rect2i = Farm.BUILDINGS[b]["pen"]
+		var tr := _mesh(_farm_root, _fmesh("trough", func(): return _box(Vector3(1.4, 0.3, 0.45))), wood, Vector3(pen.end.x - 1.2, 0.15, pen.position.y + 0.6))
+		tr.name = "trough"
+	# for-sale signs on the fields
+	for i in Farm.PLOTS.size():
+		if not Farm.plot_owned(i):
+			var r: Rect2i = Farm.PLOTS[i]
+			_sign(Vector3(r.position.x + r.size.x / 2.0, 0, r.position.y + r.size.y / 2.0), Color(0.95, 0.8, 0.3))
+	# crops
+	var d := Farm.data()
+	for k in d["crop"]:
+		var c: Dictionary = d["crop"][k]
+		var t := Farm.tile_of(k)
+		_crop(Vector3(t.x + 0.5, tile_h(t.x, t.y), t.y + 0.5), str(c["k"]), float(c["g"]) / float(Farm.CROPS[str(c["k"])][0]), _hash(t.x, t.y))
+
+
+func _sign(p: Vector3, col: Color) -> void:
+	var post := _fmat(Color(0.4, 0.28, 0.18))
+	_mesh(_farm_root, _fmesh("post", func(): return _box(Vector3(0.08, 0.8, 0.08))), post, p + Vector3(0, 0.4, 0))
+	_mesh(_farm_root, _fmesh("board", func(): return _box(Vector3(0.6, 0.36, 0.06))), _fmat(col.darkened(0.3)), p + Vector3(0, 0.75, 0.05))
+	_mesh(_farm_root, _fmesh("coin", func(): return _sphere(0.09)), _fmat(col, 1.2), p + Vector3(0, 0.75, 0.1))
+
+
+func _greenhouse(lot: Rect2i) -> void:
+	var frame := _fmat(Color(0.55, 0.57, 0.55))
+	var glass := _fmat(Color(0.7, 0.9, 1.0), 0.0, 0.13)
+	var x0 := float(lot.position.x) + 0.5
+	var x1 := float(lot.end.x) - 0.5
+	var z0 := float(lot.position.y) + 0.5
+	var z1 := float(lot.end.y) - 0.5
+	for p in [Vector3(x0, 0, z0), Vector3(x1, 0, z0), Vector3(x0, 0, z1), Vector3(x1, 0, z1)]:
+		_mesh(_farm_root, _fmesh("ghpost", func(): return _box(Vector3(0.14, 2.2, 0.14))), frame, p + Vector3(0, 1.1, 0))
+	var w := x1 - x0
+	var dd := z1 - z0
+	var roof := _mesh(_farm_root, _box(Vector3(w + 0.3, 0.06, dd * 0.56)), glass, Vector3((x0 + x1) / 2.0, 2.45, z0 + dd * 0.25), Vector3(-0.45, 0, 0))
+	roof.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var roof2 := _mesh(_farm_root, _box(Vector3(w + 0.3, 0.06, dd * 0.56)), glass, Vector3((x0 + x1) / 2.0, 2.45, z1 - dd * 0.25), Vector3(0.45, 0, 0))
+	roof2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_mesh(_farm_root, _box(Vector3(w + 0.3, 0.08, 0.08)), frame, Vector3((x0 + x1) / 2.0, 2.68, (z0 + z1) / 2.0))
+	for zz in [z0, z1]:
+		_mesh(_farm_root, _box(Vector3(w, 0.06, 0.06)), frame, Vector3((x0 + x1) / 2.0, 2.2, zz))
+	var gl := _omni()
+	gl.light_color = Color(0.9, 1.0, 0.85)
+	gl.light_energy = 0.8
+	gl.omni_range = 4.0
+	gl.position = Vector3((x0 + x1) / 2.0, 2.0, (z0 + z1) / 2.0)
+	_farm_root.add_child(gl)
+
+
+func _crop(p: Vector3, k: String, g: float, hs: int) -> void:
+	var leaf := _fmat(Color(0.28, 0.62, 0.25) if k != "frostbeere" else Color(0.35, 0.6, 0.6))
+	var fc: Color = Farm.CROPS[k][3]
+	var rot := float(hs % 628) / 100.0
+	if g <= 0.01:
+		_mesh(_farm_root, _fmesh("mound", func(): return _sphere(0.16, 0.12)), _fmat(Color(0.25, 0.16, 0.09)), p + Vector3(0, 0.03, 0))
+		_mesh(_farm_root, _fmesh("sprout", func(): return _cone(0.05, 0.14)), leaf, p + Vector3(0, 0.1, 0))
+		return
+	var ripe := g >= 1.0
+	var sz := clampf(0.35 + g * 0.65, 0.35, 1.0)
+	match k:
+		"mais":
+			for i in 3:
+				var o := Vector3(cos(rot + i * 2.1), 0, sin(rot + i * 2.1)) * 0.16
+				_mesh(_farm_root, _fmesh("stalk", func(): return _cone(0.05, 1.0)), leaf, p + o + Vector3(0, 0.5 * sz, 0), Vector3.ZERO, Vector3(1, sz, 1))
+				if ripe:
+					_mesh(_farm_root, _fmesh("cob", func(): return _sphere(0.07, 0.26)), _fmat(fc), p + o + Vector3(0.05, 0.6, 0))
+		"kuerbis", "melone", "kohl":
+			_mesh(_farm_root, _fmesh("bush", func(): return _sphere(0.26, 0.3)), leaf, p + Vector3(0, 0.12 * sz, 0), Vector3.ZERO, Vector3.ONE * sz)
+			if g > 0.5:
+				var fr := (0.17 if k != "kohl" else 0.2) * (g if not ripe else 1.25)
+				_mesh(_farm_root, _sphere(fr, fr * (1.6 if k == "kuerbis" else 1.9)), _fmat(fc, 0.25 if ripe else 0.0), p + Vector3(0.08, fr * 0.8, 0.1))
+		"tomate", "erdbeere", "frostbeere":
+			if k == "tomate":
+				_mesh(_farm_root, _fmesh("stake", func(): return _box(Vector3(0.04, 0.9, 0.04))), _fmat(Color(0.5, 0.38, 0.22)), p + Vector3(0, 0.45, 0))
+			var bh := 0.5 if k == "tomate" else 0.18
+			_mesh(_farm_root, _fmesh("bush_" + k, func(): return _sphere(0.2, 0.22 if k != "tomate" else 0.55)), leaf, p + Vector3(0, bh * sz, 0), Vector3.ZERO, Vector3.ONE * sz)
+			if ripe:
+				for i in 4:
+					var o2 := Vector3(cos(rot + i * 1.6) * 0.17, bh * (0.6 + 0.25 * (i % 2)) + 0.05, sin(rot + i * 1.6) * 0.17)
+					_mesh(_farm_root, _fmesh("berry", func(): return _sphere(0.055)), _fmat(fc, 0.5), p + o2)
+		"mondblume":
+			_mesh(_farm_root, _fmesh("fstem", func(): return _cone(0.03, 0.7)), leaf, p + Vector3(0, 0.35 * sz, 0), Vector3.ZERO, Vector3(1, sz, 1))
+			if g > 0.6:
+				var bloom := _mesh(_farm_root, _fmesh("bloom", func(): return _sphere(0.14, 0.12)), _fmat(fc, 0.9 if ripe else 0.3), p + Vector3(0, 0.72 * sz, 0))
+				bloom.name = "bloom"
+		_:
+			# root crops: leafy tuft, coloured top shows when ripe
+			for i in 3:
+				var o3 := Vector3(cos(rot + i * 2.1), 0, sin(rot + i * 2.1)) * 0.08
+				_mesh(_farm_root, _fmesh("tuft", func(): return _cone(0.07, 0.34)), leaf, p + o3 + Vector3(0, 0.17 * sz, 0), Vector3(0.4 * o3.z * 5.0, 0, -0.4 * o3.x * 5.0), Vector3.ONE * sz)
+			if ripe:
+				_mesh(_farm_root, _fmesh("root_" + k, func(): return _sphere(0.14, 0.18)), _fmat(fc), p + Vector3(0, 0.08, 0))
+	if ripe:
+		# a soft sparkle shows what is ready
+		_mesh(_farm_root, _fmesh("ripe", func(): return _sphere(0.035)), _fmat(Color(1.0, 0.95, 0.6), 3.0), p + Vector3(0, 0.95 if k == "mais" else 0.55, 0))
+
+
+func _farm_animal(kind: String) -> Dictionary:
+	var root := Node3D.new()
+	var body := Node3D.new()
+	root.add_child(body)
+	var px := {"node": root, "body": body, "ap": null, "anim": "", "oneshot": 0.0, "human": false, "parts": {}, "fkind": kind}
+	var white := _fmat(Color(0.92, 0.9, 0.85))
+	var dark := _fmat(Color(0.15, 0.13, 0.12))
+	match kind:
+		"huhn":
+			var b := _mesh(body, _sphere(0.16, 0.26), white, Vector3(0, 0.24, 0))
+			b.scale = Vector3(1, 1, 1.25)
+			var hd := Node3D.new()
+			hd.position = Vector3(0, 0.38, 0.14)
+			body.add_child(hd)
+			_mesh(hd, _sphere(0.09), white, Vector3.ZERO)
+			_mesh(hd, _cone(0.03, 0.08), _fmat(Color(0.95, 0.7, 0.2)), Vector3(0, -0.01, 0.1), Vector3(PI / 2, 0, 0))
+			_mesh(hd, _box(Vector3(0.03, 0.07, 0.09)), _fmat(Color(0.85, 0.15, 0.15)), Vector3(0, 0.1, 0))
+			_mesh(hd, _sphere(0.015), dark, Vector3(0.05, 0.02, 0.05))
+			_mesh(hd, _sphere(0.015), dark, Vector3(-0.05, 0.02, 0.05))
+			_mesh(body, _box(Vector3(0.05, 0.14, 0.12)), white, Vector3(0, 0.3, -0.2), Vector3(-0.5, 0, 0))
+			px["parts"]["head"] = hd
+			for i in 2:
+				var lg := Node3D.new()
+				lg.position = Vector3(-0.05 + i * 0.1, 0.12, 0)
+				body.add_child(lg)
+				_mesh(lg, _box(Vector3(0.025, 0.12, 0.025)), _fmat(Color(0.95, 0.7, 0.2)), Vector3(0, -0.06, 0))
+				px["parts"]["leg%d" % i] = lg
+		"kuh", "schaf":
+			var cow := kind == "kuh"
+			var coat := white if cow else _fmat(Color(0.95, 0.93, 0.88))
+			if cow:
+				_mesh(body, _box(Vector3(0.42, 0.36, 0.78)), coat, Vector3(0, 0.55, 0))
+				for sp in [Vector3(0.21, 0.6, 0.1), Vector3(-0.21, 0.5, -0.2), Vector3(0.1, 0.74, -0.25)]:
+					_mesh(body, _box(Vector3(0.02, 0.16, 0.2)) if absf(sp.x) > 0.15 else _box(Vector3(0.2, 0.02, 0.16)), dark, sp)
+			else:
+				for i in 5:
+					_mesh(body, _sphere(0.22), coat, Vector3(sin(i * 1.3) * 0.12, 0.5 + (i % 2) * 0.08, -0.24 + i * 0.12))
+			var hd3 := Node3D.new()
+			hd3.position = Vector3(0, 0.68 if cow else 0.58, 0.46 if cow else 0.38)
+			body.add_child(hd3)
+			_mesh(hd3, _box(Vector3(0.26, 0.24, 0.3)) if cow else _box(Vector3(0.16, 0.18, 0.22)), white if cow else dark, Vector3.ZERO)
+			if cow:
+				_mesh(hd3, _box(Vector3(0.22, 0.12, 0.08)), _fmat(Color(0.9, 0.65, 0.65)), Vector3(0, -0.06, 0.16))
+				_mesh(hd3, _cone(0.03, 0.12), _fmat(Color(0.9, 0.85, 0.7)), Vector3(0.12, 0.15, -0.05), Vector3(0, 0, -0.6))
+				_mesh(hd3, _cone(0.03, 0.12), _fmat(Color(0.9, 0.85, 0.7)), Vector3(-0.12, 0.15, -0.05), Vector3(0, 0, 0.6))
+			_mesh(hd3, _sphere(0.025), dark if cow else white, Vector3(0.08, 0.05, 0.13 if cow else 0.1))
+			_mesh(hd3, _sphere(0.025), dark if cow else white, Vector3(-0.08, 0.05, 0.13 if cow else 0.1))
+			px["parts"]["head"] = hd3
+			for i in 4:
+				var lg2 := Node3D.new()
+				lg2.position = Vector3(-0.14 + (i % 2) * 0.28, 0.37 if cow else 0.32, 0.26 * (1.0 if i < 2 else -1.0))
+				body.add_child(lg2)
+				_mesh(lg2, _box(Vector3(0.09, 0.36 if cow else 0.3, 0.09)), white if cow else dark, Vector3(0, -0.18 if cow else -0.15, 0))
+				px["parts"]["leg%d" % i] = lg2
+	return px

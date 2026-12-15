@@ -424,6 +424,8 @@ func _draw_bars() -> void:
 	_text_f(line, Vector2(37, 37), 8, Color("e8dcc0"))
 	if main and main.map_name != "" and not main.regions.is_empty():
 		_text_f("◈ " + main.current_goal(), Vector2(6, 54), 7, Color("d8b8ff"))
+	if main and main.map_name == Farm.NAME:
+		_text_f(("☾ " if main.day_time > 0.66 and main.day_time < 0.92 else "☀ ") + Farm.status_line(), Vector2(6, 64), 6, Color("c8e0a8"))
 	if main and main.map_name == "world":
 		var wl: String = ("☾ Nacht" if main.is_night() else "☀ Tag") + " · " + str(main.WEATHER_NAMES.get(main.weather, ""))
 		_text_f(wl, Vector2(6, 64), 6, Color("a8b8d8"))
@@ -767,6 +769,8 @@ func _build_menu() -> void:
 		tab_list.append(["event", "Fest"])
 	if menu_tab == "arena":
 		tab_list.append(["arena", "Arena"])
+	if menu_tab == "hof":
+		tab_list.append(["hof", "Hof"])
 	if menu_tab == "keys":
 		tab_list.append(["keys", "Steuerung"])
 	if menu_tab == "look":
@@ -837,6 +841,8 @@ func _build_menu() -> void:
 			_tab_event(body)
 		"arena":
 			_tab_arena(body)
+		"hof":
+			_tab_farm(body)
 		"keys":
 			_tab_keys(body)
 		"look":
@@ -1959,7 +1965,7 @@ func _tab_gear(body: Control) -> void:
 	for k in ["trank", "trank_klein", "manatrank", "kraft", "schutz", "fackel", "pfeile", "eisenpfeile", "feuerpfeile", "frostpfeile", "giftpfeile", "holz", "erz", "felle", "kraeuter", "pilze",
 			"spinnenseide", "giftdruese", "frostkristall", "golemkern", "chitin", "sonnenstaub", "essenz", "rissglas", "schluessel",
 			"zuegel", "boot", "seekarte", "perle", "festmarke", "angel", "forelle", "aal", "eisfisch", "goldkarpfen", "schattenfisch", "riesenhecht",
-			"bratfisch", "aaleintopf", "eissuppe", "karpfen_gewuerzt", "schattenmahl", "festmahl"]:
+			"bratfisch", "aaleintopf", "eissuppe", "karpfen_gewuerzt", "schattenmahl", "festmahl"] + Farm.items():
 		if int(Game.inv.get(k, 0)) > 0:
 			keys.append(k)
 	for k in Game.inv:
@@ -2957,3 +2963,113 @@ func _button(text_: String, cb: Callable) -> Button:
 
 func _label(s: String, size: int, c: Color) -> Label:
 	return Ui.label(s, size, c)
+
+
+# ------------------------------------------------------------------ v2.2 farm (Bäuerin Greta)
+func _farm_msg(t: String) -> void:
+	menu_msg = t
+	Game.save_game()
+	_build_menu()
+
+
+func _tab_farm(body: Control) -> void:
+	var d := Farm.data()
+	var left := _column(body, "Hof · " + Farm.status_line(), true, 150)
+	left.add_child(Ui.label("Felder", 8, Ui.GOLD))
+	for i in Farm.PLOTS.size():
+		var ci: int = i
+		var row := HBoxContainer.new()
+		var owned := Farm.plot_owned(i)
+		var nm := Ui.label("Feld %d%s" % [i + 1, " · deins" if owned else ""], 8, Ui.TEXT if owned else Ui.TEXT_DIM)
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(nm)
+		if not owned:
+			var b := _button("Kaufen · %d Gold" % Farm.PLOT_PRICE[i], func(): _farm_msg(Farm.buy_plot(ci)))
+			b.add_theme_font_size_override("font_size", 7)
+			b.disabled = i > 0 and not Farm.plot_owned(i - 1)
+			row.add_child(b)
+		left.add_child(row)
+	left.add_child(Ui.label("Gebäude", 8, Ui.GOLD))
+	for bk in Farm.BUILDINGS:
+		var bkey: String = bk
+		var bd: Dictionary = Farm.BUILDINGS[bk]
+		var row2 := HBoxContainer.new()
+		var nm2 := Ui.label(str(bd["name"]), 8, Ui.TEXT if Farm.built(bk) else Ui.TEXT_DIM)
+		nm2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nm2.tooltip_text = str(bd["info"])
+		row2.add_child(nm2)
+		if Farm.built(bk):
+			row2.add_child(Ui.label("steht", 7, Color("a0e0a0")))
+		else:
+			var b2 := _button("Bauen · %d Gold" % int(bd["price"]), func():
+				_farm_msg(Farm.build(main, bkey)))
+			b2.add_theme_font_size_override("font_size", 7)
+			row2.add_child(b2)
+		left.add_child(row2)
+		var il := Ui.label(str(bd["info"]), 6, Ui.TEXT_DIM)
+		il.autowrap_mode = TextServer.AUTOWRAP_WORD
+		left.add_child(il)
+	# seeds
+	var mid := _column(body, "Saatgut", true, 150)
+	var tip := Ui.label("Tipp: Säen nimmt die markierte Saat. Gießen jeden Tag, Regen gießt mit. Falsche Jahreszeit = die Pflanze verdorrt.", 6, Ui.TEXT_DIM)
+	tip.autowrap_mode = TextServer.AUTOWRAP_WORD
+	mid.add_child(tip)
+	for crop in Farm.CROPS:
+		var ck: String = crop
+		var sk := Farm.seed_of(ck)
+		var cd: Array = Farm.CROPS[ck]
+		var avail := (cd[1] as Array).has(Farm.season()) or (ck == "mondblume" and Farm.built("glashaus")) or (Farm.built("glashaus") and not (cd[1] as Array).is_empty())
+		var row3 := HBoxContainer.new()
+		var sel := str(d.get("seed", "")) == sk
+		var nb := _button(("● " if sel else "") + "%s (%d)" % [Items.item_name(ck), int(Game.inv.get(sk, 0))], func():
+			Farm.data()["seed"] = sk
+			_build_menu())
+		nb.add_theme_font_size_override("font_size", 7)
+		nb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nb.tooltip_text = "%d Tage · %s · Verkauf %d Gold%s" % [int(cd[0]), Farm.season_text(ck), Items.price(ck), (" · wächst nach" if int(cd[2]) > 0 else "")]
+		row3.add_child(nb)
+		var bb := _button("5× %d" % (Items.price(sk) * 5), func():
+			if int(Game.inv["gold"]) < Items.price(sk) * 5:
+				_farm_msg("Nicht genug Gold.")
+				return
+			Game.inv["gold"] -= Items.price(sk) * 5
+			Game.add_item(sk, 5, false)
+			Farm.data()["seed"] = sk
+			_farm_msg("5× %s gekauft." % Items.item_name(sk)))
+		bb.add_theme_font_size_override("font_size", 7)
+		bb.disabled = not avail
+		row3.add_child(bb)
+		mid.add_child(row3)
+		mid.add_child(Ui.label("   %d Tage · %s" % [int(cd[0]), Farm.season_text(ck)], 6, Ui.TEXT_DIM if avail else Color(0.55, 0.45, 0.4)))
+	# animals + selling
+	var right := _column(body, "Tiere & Verkauf", true, 130)
+	for ak in Farm.ANIMALS:
+		var akey: String = ak
+		var ad: Array = Farm.ANIMALS[ak]
+		var b3 := _button("%s kaufen · %d" % [ad[0], int(ad[1])], func():
+			_farm_msg(Farm.buy_animal(akey))
+			main.refresh_farm_animals())
+		b3.add_theme_font_size_override("font_size", 7)
+		b3.disabled = not Farm.built(str(ad[3]))
+		right.add_child(b3)
+	var arr: Array = d["animals"]
+	if not arr.is_empty():
+		for a in arr:
+			var st := "fertig ✓" if a.get("ready", false) else ("satt" if a.get("fed", false) else "hungrig")
+			right.add_child(Ui.label("%s (%s) %s · %s" % [a["n"], Farm.ANIMALS[str(a["k"])][0], Farm.hearts(a), st], 6, Ui.TEXT))
+	var fb := _button("10× Tierfutter · 60 Gold", func():
+		if int(Game.inv["gold"]) < 60:
+			_farm_msg("Nicht genug Gold.")
+			return
+		Game.inv["gold"] -= 60
+		Game.add_item("futter", 10, false)
+		_farm_msg("10× Tierfutter gekauft (du hast %d)." % int(Game.inv["futter"])))
+	fb.add_theme_font_size_override("font_size", 7)
+	right.add_child(fb)
+	right.add_child(Ui.label("Futter: %d" % int(Game.inv.get("futter", 0)), 7, Ui.TEXT_DIM))
+	var sb := _button("Ernte & Tierwaren verkaufen", func(): _farm_msg(Farm.sell_produce()))
+	sb.add_theme_font_size_override("font_size", 7)
+	right.add_child(sb)
+	var tl := Ui.label("Greta zahlt den vollen Preis. Am Lagerfeuer kochst du aus Ernte, Eiern und Milch starke Mahlzeiten.", 6, Ui.TEXT_DIM)
+	tl.autowrap_mode = TextServer.AUTOWRAP_WORD
+	right.add_child(tl)

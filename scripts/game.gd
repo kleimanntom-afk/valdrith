@@ -5,12 +5,12 @@ signal skill_gained(skill: String, amount: float, value: float)
 signal toast(text: String, color: Color)
 
 const SKILL_ORDER := ["schwert", "bogen", "magie", "parieren", "heilkunde", "zaehigkeit",
-	"handwerk", "schmieden", "holzfaellen", "bergbau", "angeln", "kochen", "tierkunde"]
+	"handwerk", "schmieden", "holzfaellen", "bergbau", "angeln", "kochen", "tierkunde", "landwirtschaft"]
 const SKILL_NAMES := {
 	"schwert": "Schwertkampf", "bogen": "Bogenschießen", "magie": "Magie",
 	"parieren": "Parieren", "heilkunde": "Heilkunde", "zaehigkeit": "Zähigkeit",
 	"handwerk": "Handwerk", "schmieden": "Schmiedekunst", "holzfaellen": "Holzfällen", "bergbau": "Bergbau",
-	"angeln": "Angeln", "kochen": "Kochen", "tierkunde": "Tierkunde",
+	"angeln": "Angeln", "kochen": "Kochen", "tierkunde": "Tierkunde", "landwirtschaft": "Landwirtschaft",
 }
 const ITEM_NAMES := {
 	"gold": "Gold", "holz": "Holz", "kraeuter": "Kräuter", "erz": "Erz",
@@ -23,6 +23,14 @@ const ITEM_NAMES := {
 	"schattenfisch": "Schattenfisch", "riesenhecht": "Riesenhecht", "boot": "Segelboot", "seekarte": "Salzherz' Seekarte", "perle": "Meeresperle", "festmarke": "Festmarken", "festgut": "Festgut",
 	"bratfisch": "Gebratene Forelle", "aaleintopf": "Aal-Eintopf", "eissuppe": "Eisfisch-Suppe",
 	"karpfen_gewuerzt": "Gewürzter Goldkarpfen", "schattenmahl": "Schattenfisch-Ragout", "festmahl": "Hecht-Festmahl",
+	"ruebe": "Rübe", "kartoffel": "Kartoffel", "erdbeere": "Erdbeere", "tomate": "Tomate", "mais": "Mais", "melone": "Melone",
+	"kuerbis": "Kürbis", "kohl": "Kohlkopf", "frostbeere": "Frostbeere", "mondblume": "Mondblume",
+	"saat_ruebe": "Rübensaat", "saat_kartoffel": "Saatkartoffeln", "saat_erdbeere": "Erdbeersaat", "saat_tomate": "Tomatensaat",
+	"saat_mais": "Maissaat", "saat_melone": "Melonensaat", "saat_kuerbis": "Kürbissaat", "saat_kohl": "Kohlsaat",
+	"saat_frostbeere": "Frostbeerensaat", "saat_mondblume": "Mondblumensamen",
+	"ei": "Ei", "milch": "Milch", "wolle": "Wolle", "futter": "Tierfutter",
+	"gemuesesuppe": "Gemüsesuppe", "omelett": "Kräuter-Omelett", "kuerbiskuchen": "Kürbiskuchen", "erdbeermilch": "Erdbeermilch",
+	"maisbrot": "Maisbrot", "frosttorte": "Frostbeerentorte",
 }
 ## Meals: buff key, duration and description. Only one meal works at a time.
 const MEALS := {
@@ -32,6 +40,12 @@ const MEALS := {
 	"karpfen_gewuerzt": ["m_jaeger", 300.0, "Tempo +8 %% und Bogen +10 %% für 5 Minuten."],
 	"schattenmahl": ["m_schatten", 300.0, "Erlittener Schaden -12 %% für 5 Minuten."],
 	"festmahl": ["m_fest", 600.0, "Leben-Regeneration, Schaden +8 %% und Schaden -8 %% für 10 Minuten."],
+	"gemuesesuppe": ["m_leben", 600.0, "Regeneriert 10 Minuten lang Leben."],
+	"omelett": ["m_kraft", 480.0, "Nahkampf und Bogen +12 %% für 8 Minuten."],
+	"erdbeermilch": ["m_geist", 480.0, "Zauberkraft +12 %% und Manaregeneration für 8 Minuten."],
+	"maisbrot": ["m_jaeger", 480.0, "Tempo +8 %% und Bogen +10 %% für 8 Minuten."],
+	"frosttorte": ["m_schatten", 600.0, "Erlittener Schaden -12 %% für 10 Minuten."],
+	"kuerbiskuchen": ["m_fest", 900.0, "Leben-Regeneration, Schaden +8 %% und Schaden -8 %% für 15 Minuten."],
 }
 const MEAL_NAMES := {"m_leben": "Sattheit", "m_kraft": "Kraftmahl", "m_geist": "Geistmahl", "m_jaeger": "Jägermahl", "m_schatten": "Schattenmahl", "m_fest": "Festmahl"}
 ## Fish per biome (the rare Riesenhecht can bite everywhere).
@@ -167,6 +181,13 @@ const RECIPES := [
 	{"id": "karpfen_gewuerzt", "name": "Gewürzter Goldkarpfen", "skill": "kochen", "cost": {"goldkarpfen": 1, "sonnenstaub": 1}, "min": 20.0, "station": "fire"},
 	{"id": "schattenmahl", "name": "Schattenfisch-Ragout", "skill": "kochen", "cost": {"schattenfisch": 1, "kraeuter": 1}, "min": 30.0, "station": "fire"},
 	{"id": "festmahl", "name": "Hecht-Festmahl", "skill": "kochen", "cost": {"riesenhecht": 1, "kraeuter": 2, "pilze": 1}, "min": 25.0, "station": "fire"},
+	{"id": "gemuesesuppe", "name": "Gemüsesuppe", "skill": "kochen", "cost": {"ruebe": 1, "kartoffel": 1, "kraeuter": 1}, "station": "fire"},
+	{"id": "omelett", "name": "Kräuter-Omelett", "skill": "kochen", "cost": {"ei": 2, "kraeuter": 1, "tomate": 1}, "min": 8.0, "station": "fire"},
+	{"id": "erdbeermilch", "name": "Erdbeermilch", "skill": "kochen", "cost": {"erdbeere": 2, "milch": 1}, "min": 10.0, "station": "fire"},
+	{"id": "maisbrot", "name": "Maisbrot", "skill": "kochen", "cost": {"mais": 2, "ei": 1}, "min": 12.0, "station": "fire"},
+	{"id": "frosttorte", "name": "Frostbeerentorte", "skill": "kochen", "cost": {"frostbeere": 2, "milch": 1, "ei": 1}, "min": 20.0, "station": "fire"},
+	{"id": "kuerbiskuchen", "name": "Kürbiskuchen", "skill": "kochen", "cost": {"kuerbis": 1, "ei": 1, "milch": 1}, "min": 25.0, "station": "fire"},
+	{"id": "futter", "name": "Tierfutter mahlen", "skill": "landwirtschaft", "cost": {"mais": 1}, "station": ""},
 	{"id": "trank", "name": "Heiltrank brauen", "skill": "heilkunde", "cost": {"kraeuter": 2}, "station": "brew"},
 	{"id": "manatrank", "name": "Manatrank", "skill": "heilkunde", "cost": {"pilze": 2, "kraeuter": 1}, "min": 8.0, "station": "brew"},
 	{"id": "kraft", "name": "Stärketrank", "skill": "heilkunde", "cost": {"giftdruese": 1, "kraeuter": 2}, "min": 15.0, "station": "brew"},
@@ -924,6 +945,9 @@ func _craft(id: String) -> String:
 			inv[id] = int(inv.get(id, 0)) + 1
 			return "Geschliffen: %s!" % Items.gem_name(id)
 		return "Der Stein zerspringt beim Schleifen."
+	if id == "futter":
+		inv["futter"] = int(inv.get("futter", 0)) + 4
+		return "Du mahlst 4× Tierfutter."
 	if id == "angel":
 		inv["angel"] = int(inv.get("angel", 0)) + 1
 		return "Du baust eine Angel. Stell dich ans Wasser und drück Aktion."

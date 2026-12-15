@@ -697,7 +697,7 @@ func claim_quest(k: int, i: int) -> String:
 
 
 func is_outdoor() -> bool:
-	return map_name == "world"
+	return map_name == "world" or map_name == Farm.NAME
 
 
 func map_title(n: String) -> String:
@@ -714,6 +714,8 @@ func map_title(n: String) -> String:
 			return "Das Splittermeer"
 		"heim":
 			return "Dein Haus"
+		"hof":
+			return "Dein Hof"
 		"arena":
 			return "Arena von Westmark"
 	if n.begins_with("haus-"):
@@ -785,6 +787,10 @@ func load_map(n: String, spawn: String) -> void:
 				text = Home.text()
 				map_theme = "house"
 				map_level = 3
+			"hof":
+				text = Farm.text()
+				map_theme = "farm"
+				map_level = 3
 			"meer":
 				text = Sea.gen()
 				map_theme = "sea"
@@ -808,12 +814,12 @@ func load_map(n: String, spawn: String) -> void:
 				map_level = int(dd["level"])
 				dungeon_enemies = dd["enemies"] + MonsterAI.dungeon_extra(str(dd["theme"]), int(dd["level"]))
 		# dungeon level follows the region of its entrance
-		if Game.flags.has("return_x") and not n.begins_with("riss-") and not n.begins_with("haus-") and n != "abgrund" and n != "meer" and n != "heim" and n != "arena":
+		if Game.flags.has("return_x") and not n.begins_with("riss-") and not n.begins_with("haus-") and n != "abgrund" and n != "meer" and n != "heim" and n != "hof" and n != "arena":
 			map_level = region_level(region_of_tile(int(Game.flags["return_x"]), int(Game.flags["return_y"]) - 1)) + 1
 		world.region = PackedByteArray()
 		markers = world.load_text(text, "_")
 		base_tint = THEME_TINT.get(map_theme, Color.WHITE)
-		Game.play_music("town" if map_theme == "house" else ("music_overworld" if map_theme == "sea" else "music_dungeon"))
+		Game.play_music("town" if map_theme in ["house", "farm"] else ("music_overworld" if map_theme == "sea" else "music_dungeon"))
 	for l in lights.get_children():
 		l.queue_free()
 	if n != "world":
@@ -842,6 +848,11 @@ func load_map(n: String, spawn: String) -> void:
 					world.set_c(int(parts[parts.size() - 2]), int(parts[parts.size() - 1]), "O")
 	if n.begins_with("haus-"):
 		_spawn_resident(n)
+	if n == Farm.NAME:
+		Farm.apply(world)
+		weather = str(Farm.data().get("weather", "klar"))
+	elif n == "world":
+		_weather_biome = ""
 	if n == Abyss.NAME and not Net.client():
 		_spawn_abyss_lieutenants()
 	if n == Sea.NAME:
@@ -915,6 +926,9 @@ func load_map(n: String, spawn: String) -> void:
 			rp = Vector2(wdata["start"][0], wdata["start"][1])
 		start = Vector2((rp.x + 0.5) * T, (rp.y + 0.5) * T)
 		player.facing = Vector2.DOWN
+	elif n == Farm.NAME and spawn == "door":
+		start = Vector2((Farm.DOOR.x + 0.5) * T, (Farm.DOOR.y + 1.4) * T)
+		player.facing = Vector2.DOWN
 	else:
 		var found := _find_tile("U")
 		if found.x >= 0:
@@ -922,6 +936,8 @@ func load_map(n: String, spawn: String) -> void:
 		player.facing = Vector2.UP
 	player.position = start
 	entities.add_child(player)
+	if n == Farm.NAME:
+		_farm_spawn()
 	on_trigger = true
 	var sz := world.pixel_size()
 	camera.limit_left = 0
@@ -2385,6 +2401,20 @@ func _check_tile_under_player() -> void:
 		Game.add_item("kraeuter" if c == "h" else "pilze", 2 if Shrines.is_on("gaia") else 1)
 		Game.play_sfx("pickup")
 	var trig := false
+	if map_name == Farm.NAME:
+		var ft := world.tile_at(player.position + Vector2(0, -12))
+		if player.facing.y < -0.3 and Rect2i(Farm.HOUSE.position.x, Farm.DOOR.y, Farm.HOUSE.size.x, 1).has_point(ft) and absi(ft.x - Farm.DOOR.x) <= 2:
+			trig = true
+			if not on_trigger:
+				on_trigger = true
+				Game.play_sfx("door")
+				load_map(Home.NAME, "stairs")
+				if not Game.flags.get("home_seen", false):
+					Game.flags["home_seen"] = true
+					hud.show_dialog("Dein Haus", ["Willkommen daheim! Das Bett speichert, heilt dich und lässt dich bis zum Morgen schlafen.",
+						"Die Truhen oben bewahren Gegenstände sicher auf. Links stehen Sockel für Trophäen besiegter Bosse: Jede Trophäe gibt dir +2 Leben.",
+						"Unten liegt dein Kräutergarten: Pflanze Kräuter oder Pilze und ernte nach einer Viertelstunde das Mehrfache."])
+				return
 	if map_name == "world":
 		# entrances are solid-looking cave tiles; trigger when touching from below
 		var front := world.tile_at(player.position + Vector2(0, -12))
@@ -2430,7 +2460,14 @@ func _check_tile_under_player() -> void:
 			else:
 				tower_descend()
 				return
-	elif c == "U" and Net.client() and not map_name.begins_with("haus-"):
+	elif c == "U" and map_name == Home.NAME:
+		trig = true
+		if not on_trigger:
+			on_trigger = true
+			Game.play_sfx("door")
+			load_map(Farm.NAME, "door")
+			return
+	elif c == "U" and Net.client() and not map_name.begins_with("haus-") and map_name != Farm.NAME:
 		trig = true
 		if not on_trigger:
 			on_trigger = true
@@ -2452,7 +2489,10 @@ func _update_light(delta: float) -> void:
 	var outdoor := is_outdoor()
 	var night := 0.0
 	if outdoor:
+		var prev_t := day_time
 		day_time = fmod(day_time + delta / DAY_LENGTH, 1.0)
+		if day_time < prev_t and Game.flags.has("farm"):
+			Farm.new_day(self)
 		# 0..0.6 day, 0.6..0.7 dusk, 0.7..0.9 night, 0.9..1 dawn
 		if day_time < 0.6:
 			night = 0.0
@@ -2665,6 +2705,8 @@ func do_interact() -> void:
 		enter_tower()
 		return
 	var front := player.position + player.facing * 12.0
+	if map_name == Farm.NAME and _farm_interact(front):
+		return
 	for p in [front, player.position + player.facing * 17.0, player.position + player.facing * 6.0]:
 		var t := world.tile_at(p)
 		var c := world.get_c(t.x, t.y)
@@ -2703,9 +2745,17 @@ func do_interact() -> void:
 			"z":
 				Game.hp = Game.max_hp()
 				Game.mana = Game.max_mana()
+				var slept := false
+				if map_name == Home.NAME and day_time > 0.45:
+					day_time = 0.05
+					Farm.new_day(self)
+					slept = true
 				Game.save_game()
 				Game.play_sfx("select", 0.0)
-				hud.show_dialog("", ["Du legst dich kurz hin und ruhst dich aus.", "Leben und Mana sind wieder voll. Das Spiel wurde gespeichert."])
+				if slept:
+					hud.show_dialog("", ["Du schläfst bis zum nächsten Morgen.", "Auf dem Hof beginnt %s. Leben und Mana sind wieder voll, das Spiel wurde gespeichert." % Farm.status_line()])
+				else:
+					hud.show_dialog("", ["Du legst dich kurz hin und ruhst dich aus.", "Leben und Mana sind wieder voll. Das Spiel wurde gespeichert.", "Ab dem Abend kannst du hier bis zum nächsten Morgen schlafen."])
 				return
 			"D" when map_name == "world" and t == home_door():
 				home_interact(t)
@@ -2761,6 +2811,9 @@ func do_interact() -> void:
 			return
 		if n.near(player.position) and n.npc_id == "arena":
 			hud.open_menu("arena")
+			return
+		if n.near(player.position) and n.npc_id == "greta":
+			hud.open_menu("hof")
 			return
 		if n.near(player.position):
 			var shop_id: String = n.npc_id
@@ -3587,12 +3640,13 @@ func home_interact(t: Vector2i, buy_ok := true) -> void:
 	Game.flags["return_x"] = t.x
 	Game.flags["return_y"] = t.y + 1
 	Game.play_sfx("door")
-	load_map(Home.NAME, "stairs")
-	if not Game.flags.get("home_seen", false):
-		Game.flags["home_seen"] = true
-		hud.show_dialog("Dein Haus", ["Willkommen daheim! Das Bett speichert und heilt dich.",
-			"Die Truhen oben bewahren Gegenstände sicher auf. Links stehen Sockel für Trophäen besiegter Bosse: Jede Trophäe gibt dir +2 Leben.",
-			"Unten liegt dein Kräutergarten: Pflanze Kräuter oder Pilze und ernte nach einer Viertelstunde das Mehrfache."])
+	load_map(Farm.NAME, "stairs")
+	Farm.data()
+	if not Game.flags.get("farm_seen", false):
+		Game.flags["farm_seen"] = true
+		hud.show_dialog("Dein Hof", ["Hinter dem Haus wartet dein eigener Hof! Bäuerin Greta hilft dir beim Anfang.",
+			"Das erste Feld gehört dir schon. Stell dich davor und drück Aktion: einmal zum Umgraben, einmal zum Säen und dann jeden Tag zum Gießen.",
+			"Jede Pflanze wächst nur in ihrer Jahreszeit. Bei Greta kaufst du Saatgut, weitere Felder, Stall, Hühnerstall, Gewächshaus und Tiere."])
 
 
 func _trophy_interact(t: Vector2i) -> void:
@@ -4018,3 +4072,47 @@ func player_died() -> void:
 	load_map("world", "start")
 	hud.show_dialog("", ["Alles wird schwarz...",
 		"Du erwachst in Hollerbrunn. Deine Fähigkeiten hast du behalten%s." % (", aber %d Gold verloren" % lost if lost > 0 else "")])
+
+
+# ------------------------------------------------------------------ v2.2 farm
+func _farm_spawn() -> void:
+	var g := Npc.new()
+	g.main = self
+	g.setup_special("greta", "Bäuerin Greta")
+	g.position = Vector2((Farm.GRETA.x + 0.5) * T, (Farm.GRETA.y + 0.5) * T)
+	entities.add_child(g)
+	npcs.append(g)
+	var arr: Array = Farm.data()["animals"]
+	for i in arr.size():
+		var k := str(arr[i]["k"])
+		var a := FarmAnimal.new()
+		a.main = self
+		a.setup(k, i, Farm.BUILDINGS[Farm.ANIMALS[k][3]]["pen"])
+		entities.add_child(a)
+
+
+func refresh_farm_animals() -> void:
+	for c in entities.get_children():
+		if c is FarmAnimal:
+			c.queue_free()
+	var arr: Array = Farm.data()["animals"]
+	for i in arr.size():
+		var k := str(arr[i]["k"])
+		var a := FarmAnimal.new()
+		a.main = self
+		a.setup(k, i, Farm.BUILDINGS[Farm.ANIMALS[k][3]]["pen"])
+		entities.add_child(a)
+
+
+func _farm_interact(front: Vector2) -> bool:
+	for e in entities.get_children():
+		if e is FarmAnimal and (e.near(front) or e.near(player.position)):
+			var info: Dictionary = e.info()
+			if not info.is_empty():
+				Game.toast.emit(Farm.animal_action(info), Color("f0e0b0"))
+				e.flash = 0.15
+				return true
+	for p in [front, player.position + player.facing * 6.0]:
+		if Farm.interact(self, world.tile_at(p)):
+			return true
+	return false

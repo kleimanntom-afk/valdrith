@@ -497,7 +497,11 @@ const GOODS := {"essenz": 40, "trank": 25, "pfeile": 15, "holz": 5, "erz": 15, "
 	"eisenpfeile": 3, "feuerpfeile": 4, "frostpfeile": 5, "giftpfeile": 4, "frostkristall": 20, "sonnenstaub": 25, "giftdruese": 15, "rissglas": 60, "spinnenseide": 18, "golemkern": 30, "chitin": 28,
 	"trank_klein": 10, "manatrank": 30, "kraft": 45, "schutz": 45, "fackel": 6,
 	"zuegel": 1200, "boot": 1500, "seekarte": 0, "perle": 120, "festmarke": 0, "festgut": 0, "angel": 30, "forelle": 6, "aal": 10, "eisfisch": 14, "goldkarpfen": 20, "schattenfisch": 30, "riesenhecht": 80,
-	"bratfisch": 15, "aaleintopf": 30, "eissuppe": 40, "karpfen_gewuerzt": 55, "schattenmahl": 70, "festmahl": 150}
+	"bratfisch": 15, "aaleintopf": 30, "eissuppe": 40, "karpfen_gewuerzt": 55, "schattenmahl": 70, "festmahl": 150,
+	"ruebe": 35, "kartoffel": 50, "erdbeere": 30, "tomate": 40, "mais": 60, "melone": 140, "kuerbis": 160, "kohl": 55, "frostbeere": 70, "mondblume": 240,
+	"saat_ruebe": 12, "saat_kartoffel": 18, "saat_erdbeere": 30, "saat_tomate": 25, "saat_mais": 22, "saat_melone": 50, "saat_kuerbis": 55,
+	"saat_kohl": 20, "saat_frostbeere": 40, "saat_mondblume": 90, "ei": 30, "milch": 50, "wolle": 70, "futter": 6,
+	"gemuesesuppe": 90, "omelett": 110, "erdbeermilch": 120, "maisbrot": 140, "frosttorte": 200, "kuerbiskuchen": 260}
 
 ## Legacy loot tiers (still used by a few hand-placed chests).
 const LOOT := [

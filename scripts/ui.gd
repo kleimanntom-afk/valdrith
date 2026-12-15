@@ -125,6 +125,10 @@ static func slot_kind(id: String) -> String:
 			return "mahl"
 		if id == "angel":
 			return "bogen"
+		if Farm.CROPS.has(id) or id.begins_with("saat_") or id in ["ei", "milch", "wolle", "futter"]:
+			return "farm_" + id
+		if id in ["gemuesesuppe", "omelett", "kuerbiskuchen", "erdbeermilch", "maisbrot", "frosttorte"]:
+			return "mahl"
 		if id == "fackel":
 			return "holz"
 		if id in ["zuegel", "boot"]:
@@ -154,6 +158,35 @@ static func draw_icon(ci: CanvasItem, kind: String, r: Rect2, col: Color) -> voi
 	var s := minf(r.size.x, r.size.y) * 0.36
 	var metal := col
 	var dark := col.darkened(0.45)
+	if kind.begins_with("farm_"):
+		var fid := kind.substr(5)
+		if fid.begins_with("saat_"):
+			var sc: Color = Farm.CROPS.get(fid.substr(5), [0, [], 0, Color.WHITE])[3]
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-s * 0.7, -s * 0.5), c + Vector2(s * 0.7, -s * 0.5), c + Vector2(s * 0.6, s), c + Vector2(-s * 0.6, s)]), Color("c8a878"))
+			ci.draw_circle(c + Vector2(0, s * 0.2), s * 0.35, sc)
+			ci.draw_line(c + Vector2(-s * 0.7, -s * 0.5), c + Vector2(s * 0.7, -s * 0.5), Color("8a6a40"), 1.5)
+			return
+		match fid:
+			"ei":
+				ci.draw_set_transform(c, 0.0, Vector2(0.8, 1.0))
+				ci.draw_circle(Vector2.ZERO, s * 0.75, Color("f2e8d4"))
+				ci.draw_set_transform(Vector2.ZERO)
+			"milch":
+				ci.draw_rect(Rect2(c + Vector2(-s * 0.5, -s * 0.4), Vector2(s, s * 1.4)), Color("f4f4f0"))
+				ci.draw_rect(Rect2(c + Vector2(-s * 0.3, -s * 0.8), Vector2(s * 0.6, s * 0.4)), Color("d8d8d0"))
+				ci.draw_rect(Rect2(c + Vector2(-s * 0.5, s * 0.1), Vector2(s, s * 0.35)), Color("6a9ad8"))
+			"wolle":
+				for i in 5:
+					ci.draw_circle(c + Vector2(cos(i * 1.25) * s * 0.45, sin(i * 1.25) * s * 0.35), s * 0.4, Color("efe8da"))
+			"futter":
+				ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-s * 0.6, -s * 0.2), c + Vector2(s * 0.6, -s * 0.2), c + Vector2(s * 0.7, s), c + Vector2(-s * 0.7, s)]), Color("b89a60"))
+				ci.draw_circle(c + Vector2(0, -s * 0.35), s * 0.4, Color("e8c860"))
+			_:
+				var fc: Color = Farm.CROPS.get(fid, [0, [], 0, Color.WHITE])[3]
+				ci.draw_circle(c + Vector2(0, s * 0.15), s * 0.7, fc)
+				ci.draw_circle(c + Vector2(-s * 0.2, -s * 0.1), s * 0.22, fc.lightened(0.35))
+				ci.draw_line(c + Vector2(0, -s * 0.5), c + Vector2(s * 0.25, -s), Color("4a8a3a"), 2.0, true)
+		return
 	if kind.begins_with("gem_"):
 		var gc: Color = Items.GEMS.get(kind.substr(4), {"col": Color.WHITE})["col"]
 		ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -s), c + Vector2(s * 0.8, -s * 0.2), c + Vector2(0, s), c + Vector2(-s * 0.8, -s * 0.2)]), gc)

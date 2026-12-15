@@ -67,6 +67,7 @@ const PERKS := {
 	"angeln": [["Geduld", "regen", 0.3], ["Eisangler", "res_frost", 0.06]],
 	"kochen": [["Feinschmecker", "hp", 8.0], ["Würzkunde", "mana", 8.0]],
 	"tierkunde": [["Rudelführer", "pet", 0.1], ["Wildes Herz", "speed", 2.0]],
+	"landwirtschaft": [["Grüner Daumen", "gather", 0.05], ["Bauernkraft", "hp", 10.0]],
 }
 const PERK_AT := [25.0, 50.0, 75.0]
 

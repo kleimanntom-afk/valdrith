@@ -17,6 +17,7 @@ const LIST := {
 	"angeln": ["Meisterangler", "Fische entkommen nie, Riesenhechte dreimal so oft"],
 	"kochen": ["Meisterkoch", "Mahlzeiten wirken doppelt so lange"],
 	"tierkunde": ["Bestienmeister", "Dein Gefährte macht 30 % mehr Schaden"],
+	"landwirtschaft": ["Großbauer", "Doppelte Ernte auf deinem Hof"],
 }
 
 
