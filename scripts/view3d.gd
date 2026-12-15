@@ -937,6 +937,7 @@ func on_map_loaded() -> void:
 		sun.visible = false
 		player_light.light_energy = 3.0
 		player_light.omni_range = 10.0
+		_pl_base = Vector2(3.0, 10.0)
 		mats["wall"].set_shader_parameter("brick", 0.0 if theme in ["cave", "bog", "ice"] else 1.0)
 	else:
 		sun.visible = true
@@ -1180,10 +1181,54 @@ func _process(delta: float) -> void:
 	_update_lighting()
 	water.position = Vector3(cam_target.x, -0.3, cam_target.z)
 	player_light.position = pp + Vector3(0, 2.8, 1.2)
+	_torch_light(pp)
 	for rr in rift_rings:
 		if is_instance_valid(rr):
 			rr.rotation.z += delta * 0.8
 			rr.scale = Vector3.ONE * (1.0 + sin(Time.get_ticks_msec() * 0.003) * 0.06)
+
+
+var _pl_base := Vector2(0.0, 7.0)
+var _torch_ring: MeshInstance3D
+
+
+## A lit torch (item "fackel"): bright warm flickering light around the hero plus a glow ring on the ground.
+func _torch_light(pp: Vector3) -> void:
+	var on: bool = Game.buffs.has("fackel") and not cine
+	if on:
+		var fl := 1.0 + sin(Time.get_ticks_msec() * 0.017) * 0.06 + randf() * 0.05
+		player_light.light_energy = maxf(_pl_base.x, 1.2) * 1.5 * fl + 1.2
+		player_light.omni_range = _pl_base.y + 6.0
+		player_light.light_color = Color(1.0, 0.7, 0.4)
+	else:
+		player_light.light_energy = _pl_base.x
+		player_light.omni_range = _pl_base.y
+		player_light.light_color = Color(1.0, 0.78, 0.5)
+	if _torch_ring == null:
+		_torch_ring = MeshInstance3D.new()
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(9.0, 9.0)
+		_torch_ring.mesh = pm
+		var sm := ShaderMaterial.new()
+		var sh := Shader.new()
+		sh.code = """shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
+uniform float strength = 0.25;
+void fragment() {
+	float d = distance(UV, vec2(0.5)) * 2.0;
+	float a = smoothstep(1.0, 0.15, d);
+	ALBEDO = vec3(1.0, 0.62, 0.3);
+	ALPHA = a * strength;
+}"""
+		sm.shader = sh
+		_torch_ring.material_override = sm
+		_torch_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_torch_ring)
+	_torch_ring.visible = on
+	if on:
+		_torch_ring.position = Vector3(pp.x, ground_h(pp.x, pp.z) + 0.06, pp.z)
+		var dark := clampf(1.0 - (env.ambient_light_energy - 0.3) * 1.6, 0.25, 1.0) if not indoor else 1.0
+		(_torch_ring.material_override as ShaderMaterial).set_shader_parameter("strength", 0.22 * dark)
 
 
 ## Rift veils at sealed region borders and open rift portals (outdoor only).
@@ -1447,6 +1492,7 @@ func _update_lighting() -> void:
 	env.background_color = env.fog_light_color * 0.5
 	player_light.light_energy = nt * 1.8
 	player_light.omni_range = 7.0
+	_pl_base = Vector2(nt * 1.8, 7.0)
 	# local biome mood
 	var t: Vector2i = world.tile_at(main.player.position)
 	var under := world.get_c(t.x, t.y)
