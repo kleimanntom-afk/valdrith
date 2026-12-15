@@ -28,6 +28,12 @@ func _ready() -> void:
 			for mi in n.find_children("*", "MeshInstance3D", true, false):
 				if not str(mi.name).contains("Head"):
 					mi.visible = false
+				elif OS.get_environment("PV") != "":
+					var t: String = {"Rogue": "rogue", "Rogue_Hooded": "rogue", "Barbarian": "barbarian", "Knight": "knight", "Mage": "mage"}[p]
+					var img := Image.load_from_file("/tmp/headwork/pv_%s.png" % t)
+					var md: StandardMaterial3D = (mi as MeshInstance3D).mesh.surface_get_material(0).duplicate()
+					md.albedo_texture = ImageTexture.create_from_image(img)
+					(mi as MeshInstance3D).material_override = md
 			i += 1
 	await get_tree().process_frame
 	await get_tree().process_frame

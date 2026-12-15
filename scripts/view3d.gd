@@ -2441,7 +2441,8 @@ func make_preview() -> Dictionary:
 
 func _update_player_gear(px: Dictionary, eq: Variant = null) -> void:
 	_eq = Game.equip if eq == null else eq
-	var key := str(_eq)
+	var look: Dictionary = _eq["_look"] if _eq.has("_look") and typeof(_eq["_look"]) == TYPE_DICTIONARY else Looks.get_look()
+	var key := str(_eq) + str(look)
 	if key == px.get("gear_key", ""):
 		return
 	px["gear_key"] = key
@@ -2531,6 +2532,7 @@ func _update_player_gear(px: Dictionary, eq: Variant = null) -> void:
 		var nm2 := str(mi2.name)
 		if nm2.contains("Body") or nm2.contains("Arm") or nm2.contains("Leg") or nm2.contains("Helmet") or nm2.contains("Cape") or nm2.contains("Hooded"):
 			_tint_mesh(mi2, tint, 0.35 if at >= 4 else 0.0)
+	apply_look(px, look)
 
 
 func _sync_entities(delta: float) -> void:
@@ -3520,3 +3522,172 @@ func _animate_v2(px: Dictionary, e: Node, t: float, spd: float, body: Node3D, sc
 		_:
 			return false
 	return true
+
+
+# ------------------------------------------------------------------ v2.2 hero look
+const LOOK_SHADER := """shader_type spatial;
+render_mode diffuse_burley;
+uniform sampler2D tex : source_color, filter_linear;
+uniform sampler2D mask : filter_nearest;
+uniform vec3 hair_col : source_color;
+uniform vec3 eye_col : source_color;
+uniform vec3 skin_mul = vec3(1.0);
+uniform vec3 ref = vec3(0.5, 0.78, 0.13);
+uniform vec3 tint = vec3(1.0);
+void fragment() {
+	vec3 c = texture(tex, UV).rgb;
+	vec3 m = texture(mask, UV).rgb;
+	vec3 s = pow(c, vec3(1.0 / 2.2));
+	float l = dot(s, vec3(0.3, 0.59, 0.11));
+	vec3 hc = hair_col * clamp(l / ref.x, 0.55, 1.4);
+	vec3 sc = c * pow(skin_mul, vec3(2.2));
+	vec3 ec = eye_col * 0.8;
+	c = mix(c, hc, m.r);
+	c = mix(c, sc, m.g);
+	c = mix(c, ec, m.b);
+	ALBEDO = c * tint;
+	ROUGHNESS = 0.85;
+}"""
+var _look_shader: Shader
+var _head_cache := {}
+
+
+func _head_src(model_name: String) -> Array:
+	if not _head_cache.has(model_name):
+		var src := _inst("res://assets/chars/%s.glb" % model_name)
+		var found: Array = []
+		for mi in src.find_children("*Head*", "MeshInstance3D", true, false):
+			var m: MeshInstance3D = mi
+			if not str(m.name).contains("Hooded"):
+				found = [m.mesh, m.skin, m.transform]
+				break
+		src.free()
+		_head_cache[model_name] = found
+	return _head_cache[model_name]
+
+
+func _look_mat(texname: String, look: Dictionary) -> ShaderMaterial:
+	if _look_shader == null:
+		_look_shader = Shader.new()
+		_look_shader.code = LOOK_SHADER
+	var sm := ShaderMaterial.new()
+	sm.shader = _look_shader
+	sm.set_shader_parameter("tex", load("res://assets/chars/%s_texture.png" % texname))
+	sm.set_shader_parameter("mask", load("res://assets/chars/look_mask_%s.png" % texname))
+	var hc: Color = Looks.HAIR_COLS[clampi(int(look["hair_col"]), 0, Looks.HAIR_COLS.size() - 1)][1]
+	var ec: Color = Looks.EYE_COLS[clampi(int(look["eye"]), 0, Looks.EYE_COLS.size() - 1)][1]
+	var sk: Color = Looks.SKINS[clampi(int(look["skin"]), 0, Looks.SKINS.size() - 1)][1]
+	var base := Color(1.0, 0.86, 0.76)
+	sm.set_shader_parameter("hair_col", Vector3(hc.r, hc.g, hc.b))
+	sm.set_shader_parameter("eye_col", Vector3(ec.r, ec.g, ec.b))
+	sm.set_shader_parameter("skin_mul", Vector3(sk.r / base.r, sk.g / base.g, sk.b / base.b))
+	sm.set_shader_parameter("ref", Looks.REF[texname])
+	return sm
+
+
+## Applies the character-creation look to a hero model (own hero, preview or a co-op partner).
+func apply_look(px: Dictionary, look: Dictionary) -> void:
+	var model: Node3D = px["model"]
+	var skel: Skeleton3D = null
+	for s in model.find_children("*", "Skeleton3D", true, false):
+		skel = s
+		break
+	if skel == null:
+		return
+	for old in model.find_children("LookPart*", "Node3D", true, false):
+		old.free()
+	var hair: Array = Looks.HAIR[clampi(int(look["hair"]), 0, Looks.HAIR.size() - 1)]
+	var hooded := false
+	var helmet := false
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		var nm := str(mi.name)
+		if nm.contains("Head_Hooded"):
+			hooded = mi.visible
+			if hooded:
+				(mi as MeshInstance3D).material_override = _look_mat("rogue", look)
+		elif nm.ends_with("_Head") and not nm.begins_with("LookPart"):
+			mi.visible = false
+		elif (nm.ends_with("_Helmet") or nm.ends_with("_Hat")) and mi.visible:
+			helmet = true
+	if not hooded:
+		var hs := _head_src(hair[2])
+		if not hs.is_empty():
+			var hm := MeshInstance3D.new()
+			hm.name = "LookPartHead"
+			hm.mesh = hs[0]
+			hm.skin = hs[1]
+			hm.transform = hs[2]
+			skel.add_child(hm)
+			hm.skeleton = NodePath("..")
+			hm.material_override = _look_mat(str(hair[2]).to_lower(), look)
+	# extra parts follow the head bone
+	var ba := BoneAttachment3D.new()
+	ba.name = "LookPartBone"
+	ba.bone_name = "head"
+	skel.add_child(ba)
+	var hc: Color = Looks.HAIR_COLS[clampi(int(look["hair_col"]), 0, Looks.HAIR_COLS.size() - 1)][1]
+	var sk: Color = Looks.SKINS[clampi(int(look["skin"]), 0, Looks.SKINS.size() - 1)][1]
+	var hmat := _std(hc * 0.85)
+	hmat.roughness = 0.8
+	if not hooded and not helmet:
+		match str(hair[3]):
+			"zopf":
+				for i in 4:
+					_mesh(ba, _sphere(0.13 - i * 0.015, 0.22), hmat, Vector3(0, 0.78 - i * 0.17, -0.5 - i * 0.05))
+			"zoepfe":
+				for side in [-1.0, 1.0]:
+					for i in 4:
+						_mesh(ba, _sphere(0.09, 0.16), hmat, Vector3(side * (0.5 + i * 0.02), 0.45 - i * 0.14, -0.1 - i * 0.04))
+			"irokese":
+				for i in 5:
+					_mesh(ba, _box(Vector3(0.15, 0.42, 0.24)), hmat, Vector3(0, 1.2 - absf(i - 1.5) * 0.04, 0.36 - i * 0.2), Vector3(0.35 - i * 0.14, 0, 0))
+	var dark := _std(Color(sk.r * 0.55, sk.g * 0.32, sk.b * 0.3))
+	match int(look["scar"]):
+		1:
+			_mesh(ba, _box(Vector3(0.04, 0.2, 0.02)), dark, Vector3(0.22, 0.3, 0.53), Vector3(0, 0, 0.5))
+		2:
+			_mesh(ba, _box(Vector3(0.035, 0.32, 0.02)), dark, Vector3(-0.22, 0.47, 0.54), Vector3(0, 0, -0.12))
+		3:
+			_mesh(ba, _box(Vector3(0.035, 0.22, 0.02)), dark, Vector3(0.2, 0.3, 0.52), Vector3(0, 0, 0.7))
+			_mesh(ba, _box(Vector3(0.035, 0.22, 0.02)), dark, Vector3(0.2, 0.3, 0.52), Vector3(0, 0, -0.7))
+		4:
+			_mesh(ba, _box(Vector3(0.16, 0.035, 0.02)), dark, Vector3(0.05, 0.08, 0.5), Vector3(0, 0, 0.2))
+	if str(look["sex"]) == "m" and hair[2] != "Barbarian":
+		match int(look["beard"]):
+			1:
+				var st := _std(Color(hc.r, hc.g, hc.b, 1.0) * 0.8)
+				st.albedo_color.a = 0.45
+				st.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				_mesh(ba, _sphere(0.3, 0.6), st, Vector3(0, 0.12, 0.3), Vector3.ZERO, Vector3(1.05, 0.42, 0.72))
+			2:
+				_mesh(ba, _sphere(0.1, 0.2), hmat, Vector3(0, 0.02, 0.48), Vector3.ZERO, Vector3(1.0, 1.3, 0.8))
+			3:
+				for side in [-1.0, 1.0]:
+					_mesh(ba, _sphere(0.08, 0.16), hmat, Vector3(side * 0.08, 0.2, 0.53), Vector3(0, 0, side * 0.35), Vector3(1.4, 0.45, 0.6))
+			4:
+				_mesh(ba, _sphere(0.3, 0.6), hmat, Vector3(0, 0.04, 0.33), Vector3.ZERO, Vector3(1.05, 0.62, 0.62))
+				for side2 in [-1.0, 1.0]:
+					_mesh(ba, _sphere(0.08, 0.16), hmat, Vector3(side2 * 0.08, 0.2, 0.54), Vector3(0, 0, side2 * 0.35), Vector3(1.4, 0.45, 0.6))
+	if str(look["sex"]) == "f":
+		var gold := _std(Color(1.0, 0.8, 0.3), 0.4)
+		gold.metallic = 0.9
+		gold.roughness = 0.3
+		for side in [-1.0, 1.0]:
+			match int(look["ear"]):
+				1:
+					_mesh(ba, _sphere(0.045, 0.09), gold, Vector3(side * 0.56, 0.3, 0.02))
+				2:
+					var tm := TorusMesh.new()
+					tm.inner_radius = 0.06
+					tm.outer_radius = 0.09
+					_mesh(ba, tm, gold, Vector3(side * 0.57, 0.22, 0.02), Vector3(0, 0, PI / 2))
+				3:
+					_mesh(ba, _sphere(0.035, 0.07), gold, Vector3(side * 0.56, 0.3, 0.02))
+					_mesh(ba, _cone(0.06, 0.16), gold, Vector3(side * 0.56, 0.16, 0.02), Vector3(PI, 0, 0))
+	# build
+	var base_s: Vector3 = px.get("base_scale", model.scale)
+	px["base_scale"] = base_s
+	if str(look["sex"]) == "f":
+		model.scale = Vector3(base_s.x * 0.93, base_s.y * 0.97, base_s.z * 0.95)
+	else:
+		model.scale = base_s

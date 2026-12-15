@@ -6,7 +6,7 @@ func _ready() -> void:
 		var names := []
 		for mi in n.find_children("*", "MeshInstance3D", true, false):
 			var m: MeshInstance3D = mi
-			names.append("%s<%s> %s" % [m.name, m.get_parent().name, str(m.get_aabb().size.snapped(Vector3.ONE * 0.01))])
+			if str(m.name).contains("Head"): names.append("%s %s %s" % [m.name, str(m.get_aabb().position.snapped(Vector3.ONE * 0.01)), str(m.get_aabb().size.snapped(Vector3.ONE * 0.01))])
 		print(p, ": ", names)
 		for b in n.find_children("*", "BoneAttachment3D", true, false):
 			if str(b.name) == "head":

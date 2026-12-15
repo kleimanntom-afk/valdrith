@@ -360,13 +360,20 @@ func _on_peer_disconnected(id: int) -> void:
 	changed.emit()
 
 
+## Equipment as sent to the others, with the hero's look.
+func _eq_out() -> Dictionary:
+	var eq := Game.equip.duplicate()
+	eq["_look"] = Looks.get_look()
+	return eq
+
+
 func _on_connected() -> void:
 	_join_wait = 0.0
 	if online and _ws:
 		_ws.close()
 		_ws = null
 	_set_status("Verbunden! Warte auf den Gastgeber...")
-	var eq := Game.equip.duplicate()
+	var eq := _eq_out()
 	eq["_wv"] = Game.WORLD_VERSION
 	rpc_id(1, "h_hello", my_name, eq)
 
@@ -398,7 +405,7 @@ func h_hello(nm: String, eq: Dictionary) -> void:
 	peers[id] = {"name": nm, "map": "", "x": 0.0, "y": 0.0, "fx": 0.0, "fy": 1.0, "swing": 0.0, "hp": 1.0, "equip": eq}
 	Game.toast.emit("%s ist deinem Spiel beigetreten!" % nm, Color("a0ffa0"))
 	status = "Du bist Gastgeber. Mitspieler: %d" % peers.size()
-	var plist := {1: {"name": my_name, "equip": Game.equip.duplicate()}}
+	var plist := {1: {"name": my_name, "equip": _eq_out()}}
 	for pid in peers:
 		plist[pid] = {"name": peers[pid]["name"], "equip": peers[pid]["equip"]}
 	rpc_id(id, "sync_board", main.board())
@@ -534,9 +541,9 @@ func _process(delta: float) -> void:
 	if ek != _equip_key:
 		_equip_key = ek
 		if is_host:
-			rpc("r_equip", 1, Game.equip.duplicate())
+			rpc("r_equip", 1, _eq_out())
 		else:
-			rpc_id(1, "h_equip", Game.equip.duplicate())
+			rpc_id(1, "h_equip", _eq_out())
 	if is_host:
 		_snap_t -= delta
 		if _snap_t <= 0.0:

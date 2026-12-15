@@ -143,8 +143,12 @@ func play_intro(at_start := false) -> void:
 	var it := Intro.new()
 	it.main = self
 	layer.add_child(it)
-	get_tree().paused = false
+	# the game world stands still during the intro; only the 3D view keeps drawing the camera flight
+	get_tree().paused = true
+	view.process_mode = Node.PROCESS_MODE_ALWAYS
 	it.finished.connect(func():
+		view.process_mode = Node.PROCESS_MODE_INHERIT
+		get_tree().paused = false
 		layer.queue_free()
 		if at_start:
 			hud.show_title()

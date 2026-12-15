@@ -155,6 +155,7 @@ func _input(event: InputEvent) -> void:
 			if title:
 				title = false
 				get_tree().paused = false
+				_look_pending = _want_look()
 				Game.play_sfx("select", 0.0)
 				return
 			if dialog_active():
@@ -203,6 +204,7 @@ func _on_key(k: int) -> void:
 	if title:
 		title = false
 		get_tree().paused = false
+		_look_pending = _want_look()
 		return
 	var act := Game.action_for_key(k)
 	if dialog_active():
@@ -227,6 +229,7 @@ func _on_pad(b: int) -> void:
 	if title:
 		title = false
 		get_tree().paused = false
+		_look_pending = _want_look()
 		Game.play_sfx("select", 0.0)
 		get_viewport().set_input_as_handled()
 		return
@@ -317,7 +320,22 @@ func _press(id: String) -> void:
 
 
 # ------------------------------------------------------------------ loop
+var _look_pending := false
+
+
+func _want_look() -> bool:
+	if Game.flags.get("look_done", false):
+		return false
+	for a in OS.get_cmdline_user_args():
+		if (a.begins_with("--test") and a != "--test=looktest") or a == "--autotest":
+			return false
+	return true
+
+
 func _process(delta: float) -> void:
+	if _look_pending and not title and not dialog_active() and menu == null:
+		_look_pending = false
+		open_menu("look")
 	t += delta
 	banner_t = maxf(0.0, banner_t - delta)
 	for tt in toasts:
@@ -751,6 +769,8 @@ func _build_menu() -> void:
 		tab_list.append(["arena", "Arena"])
 	if menu_tab == "keys":
 		tab_list.append(["keys", "Steuerung"])
+	if menu_tab == "look":
+		tab_list = [["look", "Aussehen"]]
 	if menu_tab == "players" or (Net.active and not Net.peers.is_empty()):
 		tab_list.append(["players", "Spieler"])
 	if menu_tab == "tavern" or not main.pvp_invite_in.is_empty() or not main.pvp.is_empty():
@@ -819,6 +839,8 @@ func _build_menu() -> void:
 			_tab_arena(body)
 		"keys":
 			_tab_keys(body)
+		"look":
+			_tab_look(body)
 		"players":
 			_tab_players(body)
 	if menu_msg != "":
@@ -1018,7 +1040,7 @@ func _tab_char(body: Control) -> void:
 var _preview_yaw := 0.4
 
 
-func _preview_view(sz := Vector2(66, 86)) -> Control:
+func _preview_view(sz := Vector2(66, 86), face := false) -> Control:
 	# Render at the real screen resolution (the UI itself is 480x270 and scaled up),
 	# then show the texture shrunk into the small box -> sharp instead of pixelated.
 	var svc := TextureRect.new()
@@ -1050,6 +1072,9 @@ func _preview_view(sz := Vector2(66, 86)) -> Control:
 	cam.position = Vector3(0, 1.3, 5.6)
 	root3.add_child(cam)
 	cam.rotation.x = -atan2(1.3 - 1.0, 5.6)
+	if face:
+		cam.position = Vector3(0, 1.85, 3.1)
+		cam.rotation.x = -atan2(1.85 - 1.65, 3.1)
 	var floor_m := MeshInstance3D.new()
 	var disc := CylinderMesh.new()
 	disc.top_radius = 0.75
@@ -1094,6 +1119,64 @@ func _preview_view(sz := Vector2(66, 86)) -> Control:
 
 
 var craft_sel := ""
+
+
+## Character creation / appearance (Looks). Every change is applied at once and shows in the preview.
+func _tab_look(body: Control) -> void:
+	var l: Dictionary = Looks.get_look()
+	var pv := _card(body, "", 0, false)
+	pv.add_child(_preview_view(Vector2(120, 175)))
+	var pf := _card(body, "", 0, false)
+	pf.add_child(_preview_view(Vector2(100, 100), true))
+	pf.add_child(Ui.label("Ziehen zum Drehen", 7, Ui.TEXT_DIM))
+	var col := _column(body, "Dein Held", true, 170)
+	if not Game.flags.get("look_done", false):
+		var il := Ui.label("Gestalte das Aussehen deines Helden. Du kannst es später unter Optionen › Spiel ändern.", 7, Ui.TEXT_DIM)
+		il.autowrap_mode = TextServer.AUTOWRAP_WORD
+		col.add_child(il)
+	for f in Looks.FIELDS:
+		var fid: String = f[0]
+		if Looks.options(fid, str(l["sex"])).is_empty() and fid != "sex":
+			continue
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 3)
+		var nl := Ui.label(str(f[1]), 8, Ui.TEXT)
+		nl.custom_minimum_size = Vector2(52, 0)
+		row.add_child(nl)
+		var bl := _button("◀", func():
+			var l2: Dictionary = Looks.get_look()
+			Looks.step(l2, fid, -1)
+			Looks.save_look(l2)
+			_build_menu())
+		bl.custom_minimum_size = Vector2(18, 0)
+		row.add_child(bl)
+		var vl := Ui.label(Looks.value_name(l, fid), 8, Ui.GOLD)
+		vl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		vl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(vl)
+		var br := _button("▶", func():
+			var l3: Dictionary = Looks.get_look()
+			Looks.step(l3, fid, 1)
+			Looks.save_look(l3)
+			_build_menu())
+		br.custom_minimum_size = Vector2(18, 0)
+		row.add_child(br)
+		col.add_child(row)
+	var brow := HBoxContainer.new()
+	brow.add_theme_constant_override("separation", 4)
+	brow.add_child(_button("Zufällig", func():
+		var l4: Dictionary = Looks.get_look()
+		Looks.randomize_look(l4)
+		Looks.save_look(l4)
+		_build_menu()))
+	var done_b := _button("Fertig", func():
+		Looks.save_look(Looks.get_look())
+		Game.flags["look_done"] = true
+		Game.save_game()
+		close_menu())
+	done_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	brow.add_child(done_b)
+	col.add_child(brow)
 
 
 ## Character values under the 3D figure: offence, defence, magic, extras, set bonuses.
@@ -1251,6 +1334,10 @@ func _options_game(body: Control) -> void:
 	var info := Ui.label("Das Spiel speichert außerdem automatisch beim Betreten neuer Orte, beim Schließen des Menüs und beim Beenden.", 8, Ui.TEXT_DIM)
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD
 	right.add_child(info)
+	right.add_child(_button("Aussehen ändern", func():
+		menu_tab = "look"
+		menu_msg = ""
+		_build_menu()))
 	right.add_child(_button("Intro ansehen", func():
 		close_menu()
 		main.play_intro(false)))
